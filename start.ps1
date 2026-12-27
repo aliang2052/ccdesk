@@ -74,6 +74,12 @@ function Test-Python311([string]$Exe, [string[]]$PrefixArgs) {
 }
 
 function Find-Python {
+    # 优先用压缩包自带的 Python。不用 pythonw：由 sys.executable 拉起的交互终端会没有标准流。
+    $bundled = Join-Path $Here 'python\python.exe'
+    if (Test-Path -LiteralPath $bundled -PathType Leaf) {
+        $hit = Test-Python311 $bundled @()
+        if ($hit) { return $hit }
+    }
     foreach ($name in @('python.exe', 'python3.exe')) {
         foreach ($cmd in (Get-Command $name -All -ErrorAction SilentlyContinue)) {
             $hit = Test-Python311 $cmd.Source @()

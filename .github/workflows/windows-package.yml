@@ -1,0 +1,544 @@
+name: Windows Package & Screenshots
+
+on:
+  push:
+    branches: [windows]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  package-and-screenshots:
+    runs-on: windows-latest
+    timeout-minutes: 20
+
+    steps:
+      - uses: actions/checkout@v7
+        timeout-minutes: 3
+
+      - uses: actions/setup-python@v7
+        timeout-minutes: 4
+        with:
+          python-version: '3.13'
+
+      - name: Run packaging unit tests and build zip
+        shell: pwsh
+        timeout-minutes: 5
+        run: |
+          $ErrorActionPreference = 'Stop'
+          python -X utf8 -u tests/test_build_win.py -v
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -X utf8 -u tools/build_win.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $zips = @(Get-ChildItem -LiteralPath 'dist' -Filter 'CCDesk-*-win-x64.zip')
+          if ($zips.Count -ne 1) { throw "未生成唯一的发布 zip（找到 $($zips.Count) 个）" }
+          Write-Host "Built: $($zips[0].FullName) ($([math]::Round($zips[0].Length / 1MB, 2)) MB)"
+
+      - name: Smoke test unpacked zip without system Python
+        shell: pwsh
+        timeout-minutes: 6
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $zip = (Get-ChildItem -LiteralPath 'dist' -Filter 'CCDesk-*-win-x64.zip' | Select-Object -First 1).FullName
+          $stage = Join-Path $env:RUNNER_TEMP 'CCDesk 测试 目录'
+          $homeDir = Join-Path $env:RUNNER_TEMP 'ccdesk-smoke-home'
+          Remove-Item -LiteralPath $stage, $homeDir -Recurse -Force -ErrorAction SilentlyContinue
+          New-Item -ItemType Directory -Force -Path $stage, $homeDir | Out-Null
+
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          [System.IO.Compression.ZipFile]::ExtractToDirectory($zip, $stage, [System.Text.Encoding]::UTF8)
+          $app = Join-Path $stage 'CCDesk'
+          $pyw = Join-Path $app 'python\pythonw.exe'
+          $py = Join-Path $app 'python\python.exe'
+          if (-not (Test-Path -LiteralPath $pyw -PathType Leaf)) { throw "缺少 $pyw" }
+          if (-not (Test-Path -LiteralPath $py -PathType Leaf)) { throw "缺少 $py" }
+
+          # 验证 embeddable 的 python313._pth 在 -I 模式下可导入全部关键模块与标准库
+          & $py -I -X utf8 -c "import sqlite3, ssl, ctypes, tomllib, server, keeper, term, dshcli; print('EMBED_IMPORTS_OK')"
+          if ($LASTEXITCODE -ne 0) { throw "embeddable Python 导入检查失败" }
+
+          # 预填 models_at，避免空 HOME 启动外部 CLI 探测
+          $nowTs = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
+          [System.IO.File]::WriteAllText((Join-Path $app 'usage.json'), "{`"models_at`": $nowTs}", [System.Text.UTF8Encoding]::new($false))
+
+          # 分配随机可用端口（避开 47821）
+          do {
+            $l = [System.Net.Sockets.TcpListener]::new([System.Net.IPAddress]::Loopback, 0)
+            $l.Start()
+            $port = ([System.Net.IPEndPoint]$l.LocalEndpoint).Port
+            $l.Stop()
+          } while ($port -eq 47821)
+
+          # 从 PATH 去掉系统 Python 目录（保留系统目录以免影响 cmd/powershell）
+          $cleanPath = ($env:PATH -split ';' | Where-Object {
+            $_ -and ($_ -notmatch '(?i)\\Python|\\WindowsApps') `
+               -and -not (Test-Path -LiteralPath (Join-Path $_ 'python.exe')) `
+               -and -not (Test-Path -LiteralPath (Join-Path $_ 'python3.exe'))
+          }) -join ';'
+
+          $verifyScript = Join-Path $env:RUNNER_TEMP 'verify_pkg.py'
+          @'
+          import codecs, json, os, re, sys, threading, time
+          from urllib.request import Request, build_opener, ProxyHandler
+
+          port = int(sys.argv[1])
+          cwd = sys.argv[2]
+          base = f"http://127.0.0.1:{port}"
+          opener = build_opener(ProxyHandler({}))
+
+          def req(path, method="GET", body=None, headers=None, timeout=15):
+              data = json.dumps(body).encode("utf-8") if body is not None else None
+              r = Request(base + path, data=data, headers=headers or {}, method=method)
+              with opener.open(r, timeout=timeout) as resp:
+                  return resp.status, resp.read()
+
+          st, raw = req("/ping", timeout=5)
+          assert st == 200 and raw == b"claude-sessions", (st, raw)
+
+          st, html_raw = req("/", timeout=10)
+          html = html_raw.decode("utf-8")
+          m = re.search(r'TOKEN="([^"]+)"', html)
+          assert m, "首页未找到 TOKEN"
+          hdrs = {"X-Token": m.group(1), "Content-Type": "application/json"}
+
+          st, list_raw = req("/api/list", headers=hdrs, timeout=15)
+          listing = json.loads(list_raw)
+          assert listing.get("os") == "win", f"os 不是 win: {listing.get('os')}"
+
+          # 开一个普通终端并验证中文回显
+          st, sh_raw = req("/api/shell", "POST", {"do": "open", "cwd": cwd}, headers=hdrs, timeout=15)
+          sid = json.loads(sh_raw)["id"]
+          chunks = []
+          stop_read = threading.Event()
+          stream_err = []
+
+          def reader():
+              try:
+                  r = Request(f"{base}/api/term?id={sid}", headers={"X-Token": hdrs["X-Token"]})
+                  with opener.open(r, timeout=30) as resp:
+                      while not stop_read.is_set():
+                          part = resp.read(1024)
+                          if not part:
+                              break
+                          chunks.append(part)
+              except Exception as e:
+                  stream_err.append(e)
+
+          th = threading.Thread(target=reader, daemon=True)
+          th.start()
+          try:
+              # 等待 shell 初始化并输出提示符
+              t0 = time.monotonic()
+              while time.monotonic() - t0 < 8 and not chunks:
+                  time.sleep(0.15)
+              time.sleep(1.0)
+              token_out = "CCDESK_中文回显_OK"
+              cmd_line = 'Write-Output ("CCDESK_" + "中文回显" + "_OK")\r'
+              ansi_re = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)")
+              found = False
+              for attempt in range(2):
+                  req("/api/key", "POST", {"id": sid, "data": cmd_line}, headers=hdrs, timeout=10)
+                  deadline = time.monotonic() + 8
+                  while time.monotonic() < deadline:
+                      text = b"".join(chunks).decode("utf-8", "replace")
+                      clean = ansi_re.sub("", text)
+                      if token_out in clean:
+                          found = True
+                          break
+                      time.sleep(0.2)
+                  if found:
+                      break
+              assert found, f"普通终端未收到中文回显，实际输出：{b''.join(chunks).decode('utf-8', 'replace')[-600:]!r} err={stream_err}"
+          finally:
+              stop_read.set()
+              try:
+                  req("/api/shell", "POST", {"do": "close", "id": sid, "force": True}, headers=hdrs, timeout=10)
+              except Exception:
+                  pass
+              th.join(timeout=3)
+
+          # 停止服务并确认端口关闭
+          st, quit_raw = req("/api/quit", "POST", {}, headers=hdrs, timeout=10)
+          assert st == 200 and json.loads(quit_raw).get("message") == "已停止", (st, quit_raw)
+          for _ in range(80):
+              try:
+                  req("/ping", timeout=1)
+              except Exception:
+                  break
+              time.sleep(0.1)
+          else:
+              raise AssertionError("调用 /api/quit 后服务未退出")
+          print("SMOKE_OK")
+          '@ | Set-Content -LiteralPath $verifyScript -Encoding utf8NoBOM
+
+          $origEnv = @{}
+          $overrides = @{
+            PATH = $cleanPath
+            CS_PORT = "$port"
+            CCDESK_NO_BROWSER = '1'
+            HOME = $homeDir
+            USERPROFILE = $homeDir
+            LOCALAPPDATA = $homeDir
+            APPDATA = $homeDir
+            CS_RULES_HOME = $homeDir
+            DSH_HOME = (Join-Path $homeDir '.dsh')
+            CS_SPEND_DB = (Join-Path $homeDir 'spend.db')
+            CS_LIB_DB = (Join-Path $homeDir 'lib.db')
+            CCDESK_DSH_RUN = $null
+          }
+          foreach ($k in $overrides.Keys) {
+            $origEnv[$k] = [Environment]::GetEnvironmentVariable($k, 'Process')
+            [Environment]::SetEnvironmentVariable($k, $overrides[$k], 'Process')
+          }
+
+          try {
+            if (Get-Command python -ErrorAction SilentlyContinue) {
+              throw "PATH 清理后仍能找到系统 python"
+            }
+            Push-Location -LiteralPath $app
+            try {
+              & $env:COMSPEC /d /c start.cmd
+              if ($LASTEXITCODE -ne 0) { throw "start.cmd 启动失败，退出码 $LASTEXITCODE" }
+            } finally {
+              Pop-Location
+            }
+
+            # 确认确实由解压包自带的 python\python.exe 承载服务
+            $hosted = @(Get-CimInstance Win32_Process -Filter "Name='python.exe'" |
+              Where-Object { $_.ExecutablePath -and ($_.ExecutablePath.ToLowerInvariant() -eq $py.ToLowerInvariant()) })
+            if ($hosted.Count -lt 1) {
+              throw "未检测到由自带 $py 启动的服务进程"
+            }
+
+            & $py -I -X utf8 $verifyScript "$port" "$homeDir"
+            if ($LASTEXITCODE -ne 0) { throw "服务冒烟校验失败" }
+
+            # 确认自带 python.exe 服务进程已退出
+            for ($i = 0; $i -lt 50; $i++) {
+              $left = @(Get-CimInstance Win32_Process -Filter "Name='python.exe'" |
+                Where-Object { $_.ExecutablePath -and ($_.ExecutablePath.ToLowerInvariant() -eq $py.ToLowerInvariant()) })
+              if ($left.Count -eq 0) { break }
+              Start-Sleep -Milliseconds 100
+            }
+            if ($left.Count -ne 0) { throw "停止服务后自带 python.exe 仍在运行" }
+          } finally {
+            Get-CimInstance Win32_Process -ErrorAction SilentlyContinue |
+              Where-Object { $_.ExecutablePath -and $_.ExecutablePath.ToLowerInvariant().StartsWith($app.ToLowerInvariant()) } |
+              ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+            foreach ($logName in @('server.log', 'server.err.log')) {
+              $lp = Join-Path $app $logName
+              if (Test-Path -LiteralPath $lp) {
+                Write-Host "=== $logName ==="
+                Get-Content -LiteralPath $lp -Encoding UTF8 -Tail 40 -ErrorAction SilentlyContinue | Out-Host
+              }
+            }
+            foreach ($k in $origEnv.Keys) {
+              [Environment]::SetEnvironmentVariable($k, $origEnv[$k], 'Process')
+            }
+          }
+
+      - uses: actions/setup-node@v7
+        timeout-minutes: 3
+        with:
+          node-version: '22'
+
+      - name: Capture UI screenshots with headless Edge
+        shell: pwsh
+        timeout-minutes: 8
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $zip = (Get-ChildItem -LiteralPath 'dist' -Filter 'CCDesk-*-win-x64.zip' | Select-Object -First 1).FullName
+          $stage = Join-Path $env:RUNNER_TEMP 'CCDesk 截图 目录'
+          $shotHome = Join-Path $env:RUNNER_TEMP 'ccdesk-shot-home'
+          $shotDir = Join-Path $env:RUNNER_TEMP 'ccdesk-screenshots'
+          $pwDir = Join-Path $env:RUNNER_TEMP 'ccdesk-pw'
+          Remove-Item -LiteralPath $stage, $shotHome, $shotDir -Recurse -Force -ErrorAction SilentlyContinue
+          New-Item -ItemType Directory -Force -Path $stage, $shotHome, $shotDir, $pwDir | Out-Null
+
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          [System.IO.Compression.ZipFile]::ExtractToDirectory($zip, $stage, [System.Text.Encoding]::UTF8)
+          $app = Join-Path $stage 'CCDesk'
+          $py = Join-Path $app 'python\python.exe'
+
+          # 造几条假 Claude 对话（中文标题、含盘符路径和代码块，格式与 tests/test_all.py 一致）
+          $seedScript = Join-Path $env:RUNNER_TEMP 'seed_chats.py'
+          @'
+          import json, re, sys, time
+          from pathlib import Path
+
+          home = Path(sys.argv[1]).resolve()
+          app = Path(sys.argv[2]).resolve()
+          proj1 = home / "工作区" / "CCDesk演示"
+          proj2 = home / "工作区" / "接口文档"
+          proj1.mkdir(parents=True, exist_ok=True)
+          proj2.mkdir(parents=True, exist_ok=True)
+          (proj1 / "main.py").write_text("def greet(name):\n    return f'你好，{name}'\n", encoding="utf-8")
+          (proj1 / "README.md").write_text("# CCDesk 演示项目\n", encoding="utf-8")
+          (proj2 / "api.md").write_text("# 接口说明\n", encoding="utf-8")
+
+          def write_jsonl(path, rows):
+              path.parent.mkdir(parents=True, exist_ok=True)
+              with path.open("w", encoding="utf-8") as f:
+                  for r in rows:
+                      f.write(json.dumps(r, ensure_ascii=False) + "\n")
+
+          projects = home / ".claude" / "projects"
+          f1 = projects / re.sub(r"[^a-zA-Z0-9]", "-", str(proj1))
+          f2 = projects / re.sub(r"[^a-zA-Z0-9]", "-", str(proj2))
+
+          sid1 = "11111111-1111-1111-1111-111111111111"
+          sid2 = "11111111-1111-1111-1111-111111111112"
+          sid3 = "11111111-1111-1111-1111-111111111113"
+
+          write_jsonl(f1 / f"{sid1}.jsonl", [
+              {"type": "ai-title", "aiTitle": "排查 Windows 免安装打包与编码问题"},
+              {"type": "user", "uuid": "u1", "timestamp": "2026-12-26T09:10:00Z", "cwd": str(proj1), "entrypoint": "cli",
+               "message": {"role": "user", "content": f"请检查 {proj1}\\main.py 以及 python313._pth 的路径配置，确认免装 Python 能正常启动。"}},
+              {"type": "assistant", "uuid": "a1", "timestamp": "2026-12-26T09:10:15Z", "cwd": str(proj1),
+               "message": {"role": "assistant", "stop_reason": "tool_use", "content": [
+                   {"type": "text", "text": "我先读取演示项目的源码并核对打包配置。"},
+                   {"type": "tool_use", "name": "Read", "input": {"file_path": str(proj1 / "main.py")}},
+               ]}},
+              {"type": "assistant", "uuid": "a2", "timestamp": "2026-12-26T09:10:35Z", "cwd": str(proj1),
+               "message": {"role": "assistant", "stop_reason": "end_turn", "content": [
+                   {"type": "text", "text": (
+                       f"已检查 `{proj1}\\main.py`，关键要点如下：\n\n"
+                       "1. `python313._pth` 必须写入 `..` 以便导入上级目录模块，且不能带 UTF-8 BOM。\n"
+                       "2. 启动脚本优先调用 `python\\pythonw.exe`，同时显式传入 `-X utf8`。\n\n"
+                       "```python\n"
+                       "from pathlib import Path\n\n"
+                       "def check_bundle(root: Path) -> bool:\n"
+                       "    return (root / 'python' / 'pythonw.exe').is_file()\n"
+                       "```\n"
+                   )}
+               ]}},
+              {"type": "user", "uuid": "u2", "timestamp": "2026-12-26T09:12:00Z", "cwd": str(proj1),
+               "message": {"role": "user", "content": "PowerShell 下怎样确认服务已经停止？"}},
+              {"type": "assistant", "uuid": "a3", "timestamp": "2026-12-26T09:12:20Z", "cwd": str(proj1),
+               "message": {"role": "assistant", "stop_reason": "end_turn", "content": [
+                   {"type": "text", "text": (
+                       "可在网页左下角点“设置”→“停止服务”，也可以检查端口监听状态：\n\n"
+                       "```powershell\n"
+                       "Invoke-RestMethod -NoProxy http://127.0.0.1:47821/ping\n"
+                       "```\n"
+                   )}
+               ]}},
+          ])
+
+          write_jsonl(f1 / f"{sid2}.jsonl", [
+              {"type": "ai-title", "aiTitle": "梳理 ConPTY 终端中文回显流程"},
+              {"type": "user", "uuid": "u1", "timestamp": "2026-12-26T08:30:00Z", "cwd": str(proj1), "entrypoint": "cli",
+               "message": {"role": "user", "content": f"分析 {proj1}\\README.md 里提到的 ConPTY 缓冲区裁剪与 UTF-8 解码边界。"}},
+              {"type": "assistant", "uuid": "a1", "timestamp": "2026-12-26T08:30:20Z", "cwd": str(proj1),
+               "message": {"role": "assistant", "stop_reason": "end_turn", "content": [
+                   {"type": "text", "text": "使用增量 UTF-8 解码器可以避免中文多字节字符被分块截断。\n\n```python\nimport codecs\ndec = codecs.getincrementaldecoder('utf-8')('replace')\n```\n"}
+               ]}},
+          ])
+
+          write_jsonl(f2 / f"{sid3}.jsonl", [
+              {"type": "ai-title", "aiTitle": "整理磁盘浏览与此电脑盘符接口"},
+              {"type": "user", "uuid": "u1", "timestamp": "2026-12-26T07:50:00Z", "cwd": str(proj2), "entrypoint": "cli",
+               "message": {"role": "user", "content": f"帮我核对 {proj2}\\api.md 里 `/` 路径在 Windows 下返回盘符列表的格式。"}},
+              {"type": "assistant", "uuid": "a1", "timestamp": "2026-12-26T07:50:25Z", "cwd": str(proj2),
+               "message": {"role": "assistant", "stop_reason": "end_turn", "content": [
+                   {"type": "text", "text": "在 Windows 下请求 `/` 会列出 `C:` 等可用驱动器，面包屑显示为“此电脑”。"}
+               ]}},
+          ])
+
+          (app / "usage.json").write_text(json.dumps({"models_at": time.time(), "commands_at": time.time()}), encoding="utf-8")
+          '@ | Set-Content -LiteralPath $seedScript -Encoding utf8NoBOM
+
+          & $py -I -X utf8 $seedScript "$shotHome" "$app"
+          if ($LASTEXITCODE -ne 0) { throw "生成假对话失败" }
+
+          # 安装 playwright-core 到临时目录（不污染仓库）
+          Push-Location -LiteralPath $pwDir
+          try {
+            if (-not (Test-Path -LiteralPath 'package.json')) {
+              npm init -y | Out-Null
+            }
+            npm install --no-audit --no-fund playwright-core
+            if ($LASTEXITCODE -ne 0) { throw "安装 playwright-core 失败" }
+          } finally {
+            Pop-Location
+          }
+
+          $shotJs = Join-Path $pwDir 'take_shots.cjs'
+          @'
+          const path = require("path");
+          const { chromium } = require("playwright-core");
+
+          const port = process.argv[2];
+          const outDir = process.argv[3];
+          const base = `http://127.0.0.1:${port}/`;
+
+          async function setTheme(page, theme) {
+            await page.evaluate((t) => window.setTheme(t), theme);
+            await page.waitForFunction((t) => document.documentElement.dataset.theme === t, theme, { timeout: 5000 });
+            await page.waitForTimeout(250);
+          }
+
+          (async () => {
+            const errors = [];
+            const browser = await chromium.launch({ channel: "msedge", headless: true });
+            try {
+              const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 });
+              const page = await context.newPage();
+              page.on("pageerror", (err) => errors.push("pageerror: " + (err.stack || err.message)));
+              page.on("console", (msg) => {
+                if (msg.type() === "error") errors.push("console.error: " + msg.text());
+              });
+
+              // 1. 首页列表（浅色 + 深色）
+              await page.goto(base, { waitUntil: "domcontentloaded", timeout: 20000 });
+              await page.waitForFunction(
+                () => document.body.innerText.includes("排查 Windows 免安装打包与编码问题"),
+                null,
+                { timeout: 15000 }
+              );
+              await page.waitForTimeout(300);
+              await setTheme(page, "light");
+              await page.screenshot({ path: path.join(outDir, "01-home-light.png") });
+              await setTheme(page, "dark");
+              await page.screenshot({ path: path.join(outDir, "01-home-dark.png") });
+
+              // 2. 打开一个对话（浅色 + 深色）
+              await setTheme(page, "light");
+              const firstChat = page.locator('#main a[href="#11111111-1111-1111-1111-111111111111"]').first();
+              if (await firstChat.count()) {
+                await firstChat.click();
+              } else {
+                await page.evaluate(() => { location.hash = "#11111111-1111-1111-1111-111111111111"; });
+              }
+              await page.waitForSelector("#flow pre code", { timeout: 15000 });
+              await page.waitForTimeout(300);
+              await page.screenshot({ path: path.join(outDir, "02-chat-light.png") });
+              await setTheme(page, "dark");
+              await page.screenshot({ path: path.join(outDir, "02-chat-dark.png") });
+
+              // 3. 文件浏览“此电脑”层级（浅色 + 深色）
+              await setTheme(page, "light");
+              await page.evaluate(() => { location.hash = "#files:%2F"; });
+              await page.waitForFunction(
+                () => document.querySelector("#title strong")?.textContent?.trim() === "此电脑" &&
+                      document.querySelectorAll("#main .f").length > 0,
+                null,
+                { timeout: 15000 }
+              );
+              await page.waitForTimeout(300);
+              await page.screenshot({ path: path.join(outDir, "03-files-thispc-light.png") });
+              await setTheme(page, "dark");
+              await page.screenshot({ path: path.join(outDir, "03-files-thispc-dark.png") });
+
+              // 4. 设置页（浅色 + 深色）
+              await page.evaluate(() => { location.hash = ""; });
+              await page.waitForTimeout(250);
+              await page.click("#setup");
+              await page.waitForSelector("dialog#settings[open]", { timeout: 10000 });
+              await setTheme(page, "light");
+              await page.screenshot({ path: path.join(outDir, "04-settings-light.png") });
+              await setTheme(page, "dark");
+              await page.screenshot({ path: path.join(outDir, "04-settings-dark.png") });
+            } finally {
+              await browser.close();
+            }
+
+            if (errors.length) {
+              console.error("检测到前端 JS 报错：\n" + errors.join("\n"));
+              process.exit(1);
+            }
+            console.log("SCREENSHOTS_OK");
+          })().catch((e) => {
+            console.error(e);
+            process.exit(1);
+          });
+          '@ | Set-Content -LiteralPath $shotJs -Encoding utf8NoBOM
+
+          do {
+            $l = [System.Net.Sockets.TcpListener]::new([System.Net.IPAddress]::Loopback, 0)
+            $l.Start()
+            $port = ([System.Net.IPEndPoint]$l.LocalEndpoint).Port
+            $l.Stop()
+          } while ($port -eq 47821)
+
+          $cleanPath = ($env:PATH -split ';' | Where-Object {
+            $_ -and ($_ -notmatch '(?i)\\Python|\\WindowsApps') `
+               -and -not (Test-Path -LiteralPath (Join-Path $_ 'python.exe')) `
+               -and -not (Test-Path -LiteralPath (Join-Path $_ 'python3.exe'))
+          }) -join ';'
+
+          $origEnv = @{}
+          $overrides = @{
+            PATH = $cleanPath
+            CS_PORT = "$port"
+            CCDESK_NO_BROWSER = '1'
+            HOME = $shotHome
+            USERPROFILE = $shotHome
+            LOCALAPPDATA = $shotHome
+            APPDATA = $shotHome
+            CS_RULES_HOME = $shotHome
+            DSH_HOME = (Join-Path $shotHome '.dsh')
+            CS_SPEND_DB = (Join-Path $shotHome 'spend.db')
+            CS_LIB_DB = (Join-Path $shotHome 'lib.db')
+            CCDESK_DSH_RUN = $null
+          }
+          foreach ($k in $overrides.Keys) {
+            $origEnv[$k] = [Environment]::GetEnvironmentVariable($k, 'Process')
+            [Environment]::SetEnvironmentVariable($k, $overrides[$k], 'Process')
+          }
+
+          try {
+            Push-Location -LiteralPath $app
+            try {
+              & $env:COMSPEC /d /c start.cmd
+              if ($LASTEXITCODE -ne 0) { throw "截图步骤 start.cmd 启动失败，退出码 $LASTEXITCODE" }
+            } finally {
+              Pop-Location
+            }
+
+            node $shotJs "$port" "$shotDir"
+            if ($LASTEXITCODE -ne 0) { throw "无头 Edge 截图失败或检测到 JS 报错" }
+          } finally {
+            try {
+              $html = (Invoke-WebRequest -NoProxy -Uri "http://127.0.0.1:$port/" -TimeoutSec 5).Content
+              if ($html -match 'TOKEN="([^"]+)"') {
+                Invoke-RestMethod -NoProxy -Method Post -Uri "http://127.0.0.1:$port/api/quit" `
+                  -Headers @{ 'X-Token' = $Matches[1]; 'Content-Type' = 'application/json' } -Body '{}' -TimeoutSec 5 | Out-Null
+              }
+            } catch {}
+            Start-Sleep -Milliseconds 500
+            Get-CimInstance Win32_Process -ErrorAction SilentlyContinue |
+              Where-Object { $_.ExecutablePath -and $_.ExecutablePath.ToLowerInvariant().StartsWith($app.ToLowerInvariant()) } |
+              ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+            foreach ($logName in @('server.log', 'server.err.log')) {
+              $lp = Join-Path $app $logName
+              if (Test-Path -LiteralPath $lp) {
+                Copy-Item -LiteralPath $lp -Destination (Join-Path $shotDir $logName) -Force -ErrorAction SilentlyContinue
+              }
+            }
+            foreach ($k in $origEnv.Keys) {
+              [Environment]::SetEnvironmentVariable($k, $origEnv[$k], 'Process')
+            }
+          }
+
+      - name: Upload Windows zip package
+        uses: actions/upload-artifact@v7
+        timeout-minutes: 3
+        with:
+          path: dist/CCDesk-*-win-x64.zip
+          archive: false
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload UI screenshots
+        if: always()
+        uses: actions/upload-artifact@v7
+        timeout-minutes: 3
+        with:
+          name: windows-ui-screenshots
+          path: |
+            ${{ runner.temp }}/ccdesk-screenshots/*.png
+            ${{ runner.temp }}/ccdesk-screenshots/*.log
+          if-no-files-found: warn
+          retention-days: 14
