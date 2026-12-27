@@ -53,14 +53,14 @@ def _inside(path, root):
 def _allowed_real(real):
     """realpath 是否落在现有 disk.py 允许的范围（个人目录、临时目录、外置卷）内。"""
     if WIN:
-        if osapi.win_is_unc(real) or osapi.win_is_extended(real) or osapi.win_has_ads(real):
+        if not osapi.win_plain(real):
             return False
         home_real = os.path.realpath(disk.HOME)
         tmp_real = os.path.realpath(tempfile.gettempdir())
         for base in (disk.HOME, home_real, tmp_real):
-            if base and _inside(real, base):
+            if base and osapi.win_below(real, base):
                 return True
-        return bool(osapi.win_drive(real))
+        return osapi.win_drive(real) != (os.environ.get("SystemDrive") or "C:").upper() + "\\"
     home_real = os.path.realpath(disk.HOME)
     tmp_real = os.path.realpath(tempfile.gettempdir())
     for base in (disk.HOME, home_real, "/private/tmp", tmp_real):
@@ -84,6 +84,8 @@ def _validate_dir(raw, must_exist=True):
         full_p = disk.full(raw)
     except disk.Problem as e:
         raise Problem(str(e))
+    if WIN and not osapi.win_plain(full_p):
+        raise Problem("目录路径无效")
     if must_exist and not os.path.isdir(full_p):
         raise Problem("文件夹不存在：" + disk.short(full_p))
     real = os.path.realpath(full_p)
@@ -100,7 +102,7 @@ def _validate_rel_path(root_real, rel):
         if "\\" in rel or ":" in rel or rel.startswith("/") or rel.endswith("/") or "//" in rel:
             raise Problem("文件路径无效")
         parts = rel.split("/")
-        if any(p in ("", ".", "..") or bool(osapi.win_valid_name(p)) for p in parts) or parts[0].casefold() == ".git":
+        if any(p in ("", ".", "..") or bool(osapi.win_valid_name(p)) for p in parts) or any(p.lower() == ".git" for p in parts):
             raise Problem("路径超出仓库范围")
     else:
         if rel.startswith("/") or rel.endswith("/") or "//" in rel:
@@ -109,6 +111,8 @@ def _validate_rel_path(root_real, rel):
         if any(p in ("", ".", "..") for p in parts) or parts[0] == ".git":
             raise Problem("路径超出仓库范围")
     joined = os.path.join(root_real, rel)
+    if WIN and not osapi.win_below(joined, root_real):
+        raise Problem("路径超出仓库范围")
     # 沿祖先目录向上找最近存在的目录，确保没有符号链接跳出仓库根
     cur = os.path.dirname(joined)
     while cur and not os.path.lexists(cur):
@@ -844,6 +848,8 @@ def _worktree_add(root_real, main_root_real, trees, branch):
 
     container = main_root_real + "-worktrees"
     target = os.path.join(container, safe)
+    if WIN and (osapi.win_valid_name(safe) or not osapi.win_plain(target)):
+        raise Problem("目标路径无效")
     if not _allowed_real(os.path.realpath(os.path.dirname(container))):
         raise Problem("目标路径不在允许范围内")
 
@@ -909,12 +915,17 @@ def _worktree_remove(main_root_real, trees, raw_path, force, running_dirs_fn):
         norm_p = disk.full(raw_path)
     except disk.Problem as e:
         raise Problem(str(e))
+    if WIN and not osapi.win_plain(norm_p):
+        raise Problem("路径无效")
     real_p = os.path.realpath(norm_p) if os.path.exists(norm_p) else norm_p
 
     hit = None
     for t in trees:
         if WIN:
-            if osapi.win_eq(t["_real"], real_p) or osapi.win_eq(t["_raw"], norm_p) or t["path"].casefold() == disk.short(real_p).casefold():
+            if osapi.win_eq(t["_real"], real_p) and osapi.win_eq(t["_raw"], norm_p):
+                if (not _allowed_real(t["_raw"]) or not osapi.win_plain(t["_real"]) or
+                        os.path.exists(norm_p) and not os.path.samefile(norm_p, t["_raw"])):
+                    raise Problem("路径不在允许范围内")
                 hit = t
                 break
         elif t["_real"] == real_p or os.path.normpath(t["_raw"]) == norm_p or t["path"] == disk.short(real_p):

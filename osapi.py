@@ -35,7 +35,6 @@ DRIVE_FIXED = 3
 MAX_PATH = 260
 EPOCH_DIFF_100NS = 116444736000000000
 
-WM_CLOSE = 0x0010
 COINIT_APARTMENTTHREADED = 0x2
 COINIT_DISABLE_OLE1DDE = 0x4
 CLSCTX_INPROC_SERVER = 0x1
@@ -46,12 +45,13 @@ FOF_SILENT = 0x0004
 FOF_NOCONFIRMATION = 0x0010
 FOF_ALLOWUNDO = 0x0040
 FOF_NOERRORUI = 0x0400
-FOF_NOCONFIRMMKDIR = 0x0200
+FOF_NO_CONNECTED_ELEMENTS = 0x2000
+TSF_DELETE_RECYCLE_IF_POSSIBLE = 0x80
 FOFX_RECYCLEONDELETE = 0x00080000
 FOFX_EARLYFAILURE = 0x00100000
 FOFX_ADDUNDORECORD = 0x20000000
 
-_RESERVED_RE = re.compile(r"\A(?:CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])\Z", re.I)
+_RESERVED_RE = re.compile(r"\A(?:CON|PRN|AUX|NUL|CONIN\$|CONOUT\$|COM[1-9¹²³]|LPT[1-9¹²³])\Z", re.I)
 _BAD_NAME_RE = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
 _DRIVE_ABS_RE = re.compile(r"\A[A-Za-z]:[\\/]")
 _DRIVE_REL_RE = re.compile(r"\A[A-Za-z]:(?![\\/])")
@@ -68,7 +68,7 @@ _PROCS_TTL = 1.0
 
 def win_is_extended(p):
     r"""\\?\、\\.\、\??\ 等设备/扩展前缀一律拒绝，防止绕过目录校验。"""
-    return isinstance(p, str) and bool(_EXTENDED_RE.match(p))
+    return isinstance(p, str) and bool(_EXTENDED_RE.match(p.replace("/", "\\")))
 
 
 def win_is_drive_rel(p):
@@ -94,7 +94,15 @@ def win_isabs(p):
         return False
     if win_is_extended(p) or win_is_drive_rel(p) or win_has_ads(p):
         return False
-    return bool(_DRIVE_ABS_RE.match(p) or _UNC_RE.match(p))
+    if _DRIVE_ABS_RE.match(p):
+        tail = p[3:]
+    elif _UNC_RE.match(p):
+        tail = p[2:]
+        if any(win_valid_name(x) for x in re.split(r"[\\/]", tail)[:2]):
+            return False
+    else:
+        return False
+    return all(not win_valid_name(x) for x in re.split(r"[\\/]", tail) if x not in ("", ".", ".."))
 
 
 def win_norm(p):
@@ -133,7 +141,7 @@ def win_drive(p):
 
 def win_eq(a, b):
     na, nb = win_norm(a), win_norm(b)
-    return bool(na and nb) and na.casefold() == nb.casefold()
+    return bool(na and nb) and na.lower() == nb.lower()
 
 
 def win_inside(path, root):
@@ -141,7 +149,7 @@ def win_inside(path, root):
     np, nr = win_norm(path), win_norm(root)
     if not np or not nr:
         return False
-    pl, rl = np.casefold(), nr.casefold()
+    pl, rl = np.lower(), nr.lower()
     if pl == rl:
         return True
     if rl.endswith("\\"):
@@ -166,9 +174,50 @@ def win_valid_name(name):
     stem = name.split(".", 1)[0].rstrip(" ")
     if _RESERVED_RE.fullmatch(stem):
         return "不能使用系统保留名称"
-    if len(name) > 255:
+    if re.search(r"[\ud800-\udfff]", name) or len(name.encode("utf-16-le")) > 510:
         return "名字太长"
     return ""
+
+
+def win_plain(path):
+    """写入和受限读取前检查原路径，避免 realpath 先消掉短名、链接和挂载点。"""
+    if not isinstance(path, (str, os.PathLike)):
+        return False
+    raw = os.fspath(path)
+    if not _DRIVE_ABS_RE.match(raw) or not win_isabs(raw):
+        return False
+    parts = [x for x in re.split(r"[\\/]", raw[3:]) if x]
+    if any(x in (".", "..") or re.search(r"~\d+(?:\.|$)", x) for x in parts):
+        return False
+    if os.name != "nt":
+        return True
+    cur = raw[:2] + "\\"
+    try:
+        if _load_dlls()["k32"].GetDriveTypeW(cur) != DRIVE_FIXED:
+            return False
+        for part in parts:
+            cur = os.path.join(cur, part)
+            st = os.lstat(cur)
+            if st.st_file_attributes & FILE_ATTRIBUTE_REPARSE_POINT:
+                return False
+    except FileNotFoundError:
+        return True
+    except OSError:
+        return False
+    return True
+
+
+def win_below(path, root):
+    # Windows 支持单目录大小写敏感。受限访问还要确认根目录确实是同一个对象。
+    if not win_inside(path, root) or not win_plain(path):
+        return False
+    if os.name != "nt":
+        return True
+    prefix = win_norm(path)[:len(win_norm(root))]
+    try:
+        return os.path.samefile(prefix, root)
+    except OSError:
+        return False
 
 
 def win_short(p, home):
@@ -178,10 +227,10 @@ def win_short(p, home):
     np, nh = win_norm(p), win_norm(home)
     if not np or not nh:
         return p
-    if np.casefold() == nh.casefold():
+    if np.lower() == nh.lower():
         return "~"
     pref = nh.rstrip("\\") + "\\"
-    if np.casefold().startswith(pref.casefold()):
+    if np.lower().startswith(pref.lower()):
         return "~\\" + np[len(pref):]
     return np
 
@@ -193,6 +242,8 @@ def win_expand(p, home):
     if p == "~":
         return win_norm(home) or home
     if p.startswith(("~/", "~\\")):
+        if p[2:].startswith(("/", "\\")) or ":" in p[2:]:
+            return ""
         return win_norm(home.rstrip("\\/") + "\\" + p[2:])
     return win_norm(p)
 
@@ -280,9 +331,9 @@ class _PROCESSENTRY32W(ctypes.Structure):
         ("th32ModuleID", ctypes.c_uint32),
         ("cntThreads", ctypes.c_uint32),
         ("th32ParentProcessID", ctypes.c_uint32),
-        ("pcPriClassBase", ctypes.c_long),
+        ("pcPriClassBase", ctypes.c_int32),
         ("dwFlags", ctypes.c_uint32),
-        ("szExeFile", ctypes.c_wchar * MAX_PATH),
+        ("szExeFile", ctypes.c_uint16 * MAX_PATH),
     ]
 
 
@@ -311,10 +362,10 @@ class _UNICODE_STRING(ctypes.Structure):
 
 class _PROCESS_BASIC_INFORMATION(ctypes.Structure):
     _fields_ = [
-        ("ExitStatus", ctypes.c_long),
+        ("ExitStatus", ctypes.c_int32),
         ("PebBaseAddress", ctypes.c_void_p),
         ("AffinityMask", ctypes.c_size_t),
-        ("BasePriority", ctypes.c_long),
+        ("BasePriority", ctypes.c_int32),
         ("UniqueProcessId", ctypes.c_size_t),
         ("InheritedFromUniqueProcessId", ctypes.c_size_t),
     ]
@@ -327,8 +378,8 @@ class _RM_UNIQUE_PROCESS(ctypes.Structure):
 class _RM_PROCESS_INFO(ctypes.Structure):
     _fields_ = [
         ("Process", _RM_UNIQUE_PROCESS),
-        ("strAppName", ctypes.c_wchar * 256),
-        ("strServiceShortName", ctypes.c_wchar * 64),
+        ("strAppName", ctypes.c_uint16 * 256),
+        ("strServiceShortName", ctypes.c_uint16 * 64),
         ("ApplicationType", ctypes.c_uint32),
         ("AppStatus", ctypes.c_uint32),
         ("TSSessionId", ctypes.c_uint32),
@@ -346,6 +397,8 @@ class _GUID(ctypes.Structure):
 
 
 class _SHQUERYRBINFO(ctypes.Structure):
+    if ctypes.sizeof(ctypes.c_void_p) == 4:
+        _pack_ = 1
     _fields_ = [
         ("cbSize", ctypes.c_uint32),
         ("i64Size", ctypes.c_int64),
@@ -383,6 +436,7 @@ def _load_dlls():
             return _dlls
         from ctypes import wintypes
 
+        # WinDLL 实例各自缓存函数对象，不能与 plat 共用绑定了另一套结构体的实例。
         k32 = ctypes.WinDLL("kernel32", use_last_error=True)
         k32.CreateToolhelp32Snapshot.argtypes = [wintypes.DWORD, wintypes.DWORD]
         k32.CreateToolhelp32Snapshot.restype = wintypes.HANDLE
@@ -394,11 +448,11 @@ def _load_dlls():
         k32.OpenProcess.restype = wintypes.HANDLE
         k32.CloseHandle.argtypes = [wintypes.HANDLE]
         k32.CloseHandle.restype = wintypes.BOOL
-        k32.QueryFullProcessImageNameW.argtypes = [wintypes.HANDLE, wintypes.DWORD, wintypes.LPWSTR, ctypes.POINTER(wintypes.DWORD)]
+        k32.QueryFullProcessImageNameW.argtypes = [wintypes.HANDLE, wintypes.DWORD, wintypes.LPWSTR, ctypes.POINTER(ctypes.c_uint32)]
         k32.QueryFullProcessImageNameW.restype = wintypes.BOOL
         k32.GetProcessTimes.argtypes = [wintypes.HANDLE, ctypes.POINTER(_FILETIME), ctypes.POINTER(_FILETIME), ctypes.POINTER(_FILETIME), ctypes.POINTER(_FILETIME)]
         k32.GetProcessTimes.restype = wintypes.BOOL
-        k32.GetExitCodeProcess.argtypes = [wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD)]
+        k32.GetExitCodeProcess.argtypes = [wintypes.HANDLE, ctypes.POINTER(ctypes.c_uint32)]
         k32.GetExitCodeProcess.restype = wintypes.BOOL
         k32.WaitForSingleObject.argtypes = [wintypes.HANDLE, wintypes.DWORD]
         k32.WaitForSingleObject.restype = wintypes.DWORD
@@ -406,7 +460,7 @@ def _load_dlls():
         k32.TerminateProcess.restype = wintypes.BOOL
         k32.ReadProcessMemory.argtypes = [wintypes.HANDLE, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_size_t, ctypes.POINTER(ctypes.c_size_t)]
         k32.ReadProcessMemory.restype = wintypes.BOOL
-        k32.IsWow64Process.argtypes = [wintypes.HANDLE, ctypes.POINTER(wintypes.BOOL)]
+        k32.IsWow64Process.argtypes = [wintypes.HANDLE, ctypes.POINTER(ctypes.c_int)]
         k32.IsWow64Process.restype = wintypes.BOOL
         k32.GetLogicalDrives.argtypes = []
         k32.GetLogicalDrives.restype = wintypes.DWORD
@@ -424,20 +478,12 @@ def _load_dlls():
         nt.NtQueryInformationProcess.argtypes = [wintypes.HANDLE, ctypes.c_uint32, ctypes.c_void_p, ctypes.c_uint32, ctypes.POINTER(ctypes.c_uint32)]
         nt.NtQueryInformationProcess.restype = ctypes.c_long
 
-        u32 = ctypes.WinDLL("user32", use_last_error=True)
-        u32.EnumWindows.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
-        u32.EnumWindows.restype = wintypes.BOOL
-        u32.GetWindowThreadProcessId.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.DWORD)]
-        u32.GetWindowThreadProcessId.restype = wintypes.DWORD
-        u32.PostMessageW.argtypes = [wintypes.HWND, wintypes.UINT, ctypes.c_size_t, ctypes.c_ssize_t]
-        u32.PostMessageW.restype = wintypes.BOOL
-
         sh32 = ctypes.WinDLL("shell32", use_last_error=True)
         sh32.ILCreateFromPathW.argtypes = [wintypes.LPCWSTR]
         sh32.ILCreateFromPathW.restype = ctypes.c_void_p
         sh32.ILFree.argtypes = [ctypes.c_void_p]
         sh32.ILFree.restype = None
-        sh32.SHOpenFolderAndSelectItems.argtypes = [ctypes.c_void_p, wintypes.UINT, ctypes.c_void_p, wintypes.DWORD]
+        sh32.SHOpenFolderAndSelectItems.argtypes = [ctypes.c_void_p, wintypes.UINT, ctypes.POINTER(ctypes.c_void_p), wintypes.DWORD]
         sh32.SHOpenFolderAndSelectItems.restype = ctypes.c_long
         sh32.SHCreateItemFromParsingName.argtypes = [wintypes.LPCWSTR, ctypes.c_void_p, ctypes.POINTER(_GUID), ctypes.POINTER(ctypes.c_void_p)]
         sh32.SHCreateItemFromParsingName.restype = ctypes.c_long
@@ -455,18 +501,18 @@ def _load_dlls():
         rm = None
         try:
             rm = ctypes.WinDLL("rstrtmgr", use_last_error=True)
-            rm.RmStartSession.argtypes = [ctypes.POINTER(wintypes.DWORD), wintypes.DWORD, wintypes.LPWSTR]
+            rm.RmStartSession.argtypes = [ctypes.POINTER(ctypes.c_uint32), wintypes.DWORD, wintypes.LPWSTR]
             rm.RmStartSession.restype = wintypes.DWORD
-            rm.RmRegisterResources.argtypes = [wintypes.DWORD, wintypes.UINT, ctypes.POINTER(wintypes.LPCWSTR), wintypes.UINT, ctypes.c_void_p, wintypes.UINT, ctypes.c_void_p]
+            rm.RmRegisterResources.argtypes = [wintypes.DWORD, wintypes.UINT, ctypes.POINTER(wintypes.LPCWSTR), wintypes.UINT, ctypes.POINTER(_RM_UNIQUE_PROCESS), wintypes.UINT, ctypes.POINTER(wintypes.LPCWSTR)]
             rm.RmRegisterResources.restype = wintypes.DWORD
-            rm.RmGetList.argtypes = [wintypes.DWORD, ctypes.POINTER(wintypes.UINT), ctypes.POINTER(wintypes.UINT), ctypes.POINTER(_RM_PROCESS_INFO), ctypes.POINTER(wintypes.DWORD)]
+            rm.RmGetList.argtypes = [wintypes.DWORD, ctypes.POINTER(ctypes.c_uint32), ctypes.POINTER(ctypes.c_uint32), ctypes.POINTER(_RM_PROCESS_INFO), ctypes.POINTER(ctypes.c_uint32)]
             rm.RmGetList.restype = wintypes.DWORD
             rm.RmEndSession.argtypes = [wintypes.DWORD]
             rm.RmEndSession.restype = wintypes.DWORD
-        except OSError:
+        except (OSError, AttributeError):
             rm = None
 
-        _dlls.update(k32=k32, nt=nt, u32=u32, sh32=sh32, ole32=ole32, rm=rm)
+        _dlls.update(k32=k32, nt=nt, sh32=sh32, ole32=ole32, rm=rm)
         return _dlls
 
 
@@ -545,7 +591,7 @@ def procs(fresh=False):
             info = {
                 "pid": pid,
                 "ppid": int(pe.th32ParentProcessID),
-                "name": pe.szExeFile,
+                "name": bytes(pe.szExeFile).decode("utf-16-le", "replace").split("\0", 1)[0],
                 "exe": "",
                 "cmdline": "",
                 "start": 0.0,
@@ -604,7 +650,7 @@ def _peb_params_addr(k32, nt, h):
 def cwd(pid):
     """读 64 位进程的 PEB CurrentDirectory.DosPath；读不到或 32 位进程返回 ''。"""
     d = _load_dlls()
-    if not d or not isinstance(pid, int) or pid <= 0:
+    if not d or type(pid) is not int or not 0 < pid < 2**32:
         return ""
     k32, nt = d["k32"], d["nt"]
     h = k32.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_VM_READ, False, pid)
@@ -638,7 +684,7 @@ def cwd(pid):
 def env_session_id(pid):
     """只从 64 位进程环境块提取 CLAUDE_CODE_SESSION_ID，其余内容立即丢弃。"""
     d = _load_dlls()
-    if not d or not isinstance(pid, int) or pid <= 0:
+    if not d or type(pid) is not int or not 0 < pid < 2**32:
         return None
     k32, nt = d["k32"], d["nt"]
     h = k32.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_VM_READ, False, pid)
@@ -659,11 +705,11 @@ def env_session_id(pid):
         off = 0
         # 最多读 128 KB，遇到双 NUL 立即停止
         while off < 131072:
-            block = _read_mem(k32, h, env_ptr + off, 4096)
+            block = _read_mem(k32, h, env_ptr + off, 4096 - (env_ptr + off) % 4096)
             if not block:
                 break
             chunks.append(block)
-            if b"\x00\x00\x00\x00" in block:
+            if "\0\0" in b"".join(chunks[-2:]).decode("utf-16-le", "replace"):
                 break
             off += len(block)
         if not chunks:
@@ -686,12 +732,12 @@ def _rm_query_one(rm, paths):
     session = ctypes.c_uint32(0)
     key = ctypes.create_unicode_buffer(33)
     if rm.RmStartSession(ctypes.byref(session), 0, key) != 0:
-        return []
+        raise OSError("无法查询文件占用")
     try:
         sid = int(session.value)
         arr = (ctypes.c_wchar_p * len(paths))(*paths)
         if rm.RmRegisterResources(sid, len(paths), arr, 0, None, 0, None) != 0:
-            return []
+            raise OSError("无法登记文件占用")
         needed = ctypes.c_uint32(0)
         count = ctypes.c_uint32(0)
         reasons = ctypes.c_uint32(0)
@@ -699,7 +745,7 @@ def _rm_query_one(rm, paths):
         if rc == 0:
             return []
         if rc != ERROR_MORE_DATA or needed.value == 0:
-            return []
+            raise OSError("无法确认文件占用")
         for _ in range(3):
             n = int(needed.value)
             buf = (_RM_PROCESS_INFO * n)()
@@ -708,40 +754,91 @@ def _rm_query_one(rm, paths):
             if rc == 0:
                 return sorted({int(buf[i].Process.dwProcessId) for i in range(int(count.value)) if buf[i].Process.dwProcessId})
             if rc != ERROR_MORE_DATA:
-                return []
-        return []
+                break
+        raise OSError("无法确认文件占用")
     finally:
         rm.RmEndSession(int(session.value))
 
 
-def holders(paths):
-    """查哪些进程占着给定文件：{path: [pid, ...]}。"""
-    d = _load_dlls()
-    items = [str(p) for p in paths if p]
+_rm_lock = threading.Lock()
+_rm_cache = {}
+_RM_TTL = 8
+
+
+def _holders(items):
     out = {p: [] for p in items}
-    if not d or not d.get("rm") or not items:
+    if not items:
         return out
-    rm = d["rm"]
-    existing = [p for p in items if os.path.exists(p)]
-    if not existing:
-        return out
-    # 先合并查一次，绝大多数情况没有占用，省掉逐个建会话的开销
-    all_pids = _rm_query_one(rm, existing)
-    if not all_pids:
-        return out
-    if len(existing) == 1:
-        out[existing[0]] = all_pids
-        return out
-    for p in existing:
-        out[p] = _rm_query_one(rm, [p])
+    rm = _load_dlls().get("rm")
+    if rm is None:
+        raise OSError("无法查询文件占用")
+
+    def query(batch):
+        hits = _rm_query_one(rm, batch)
+        if hits:
+            if len(batch) == 1:
+                out[batch[0]] = hits
+            else:
+                mid = len(batch) // 2
+                query(batch[:mid])
+                query(batch[mid:])
+
+    for i in range(0, len(items), 256):
+        query(items[i:i+256])
     return out
+
+
+def holders(paths, strict=False):
+    items = list(dict.fromkeys(str(p) for p in paths if p))
+    try:
+        return _holders(items)
+    except OSError:
+        if strict:
+            raise
+        return {p: [] for p in items}
+
+
+def lock_holders(folder, strict=False, sid=None, cached=False):
+    """列表和新会话认领用后台快照。打开、删除等操作绕过缓存。"""
+    def scan():
+        if sid is not None:
+            if not re.fullmatch(r"[0-9a-f-]{36}", sid):
+                raise OSError("对话编号无效")
+            path = folder / (sid + ".lock")
+            try:
+                path.stat()
+            except FileNotFoundError:
+                return {}
+            return holders([path], strict)
+        paths = [p for p in folder.iterdir() if p.suffix == ".lock" and re.fullmatch(r"[0-9a-f-]{36}", p.stem)]
+        return holders(paths, strict)
+
+    if strict or not cached:
+        return scan()
+
+    def refresh():
+        data = {}
+        try:
+            data = {p: ids for p, ids in scan().items() if ids}
+        except OSError:
+            pass
+        finally:
+            with _rm_lock:
+                _rm_cache[folder] = time.monotonic(), data
+
+    with _rm_lock:
+        at, old = _rm_cache.get(folder, (float("-inf"), {}))
+        if time.monotonic() - at >= _RM_TTL:
+            _rm_cache[folder] = float("inf"), old
+            threading.Thread(target=refresh, daemon=True).start()
+        return old
 
 
 # ---------- 进程探活与安全结束 ----------
 
 def alive(pid):
     """Windows 下不能用 os.kill(pid, 0)；改用 OpenProcess + WaitForSingleObject/GetExitCodeProcess。"""
-    if not isinstance(pid, int) or pid <= 0:
+    if type(pid) is not int or not 0 < pid < 2**32:
         return False
     d = _load_dlls()
     if not d:
@@ -768,48 +865,21 @@ def alive(pid):
     return False
 
 
-def _same_start(actual, expected):
-    if expected is None or expected <= 0 or actual <= 0:
-        return False
-    return abs(actual - float(expected)) <= 2.0
-
-
-def _post_wm_close(u32, pid):
-    posted = [0]
-    WNDENUMPROC = ctypes.WINFUNCTYPE(ctypes.c_int, ctypes.c_void_p, ctypes.c_void_p)
-
-    def cb(hwnd, _lp):
-        wpid = ctypes.c_uint32(0)
-        u32.GetWindowThreadProcessId(hwnd, ctypes.byref(wpid))
-        if int(wpid.value) == pid:
-            if u32.PostMessageW(hwnd, WM_CLOSE, 0, 0):
-                posted[0] += 1
-        return 1
-
-    u32.EnumWindows(WNDENUMPROC(cb), 0)
-    return posted[0] > 0
-
-
 def end(pid, start, hard=False):
-    """先核对进程创建时间，不确定绝不结束。hard=False 仅对有窗口进程发 WM_CLOSE，无窗口返回 False。"""
-    if not isinstance(pid, int) or pid <= 0 or pid == os.getpid():
+    # HWND 可以在检查和投递 WM_CLOSE 之间被复用。只允许用同一个进程句柄核对并结束。
+    if not hard or type(pid) is not int or not 1 < pid < 2**32 or pid == os.getpid():
         return False
-    if start is None or start <= 0:
+    if type(start) not in (int, float) or not start > 0:
         return False
-    d = _load_dlls()
-    if not d:
+    k32 = _load_dlls().get("k32")
+    if not k32:
         return False
-    k32, u32 = d["k32"], d["u32"]
-    access = PROCESS_QUERY_LIMITED_INFORMATION | (PROCESS_TERMINATE if hard else 0)
-    h = k32.OpenProcess(access, False, pid)
+    h = k32.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | SYNCHRONIZE | PROCESS_TERMINATE, False, pid)
     if not h:
         return False
     try:
-        actual = _query_start(k32, h)
-        if not _same_start(actual, start):
+        if _query_start(k32, h) != start or k32.WaitForSingleObject(h, 0) != WAIT_TIMEOUT:
             return False
-        if not hard:
-            return _post_wm_close(u32, pid)
         return bool(k32.TerminateProcess(h, 1))
     finally:
         k32.CloseHandle(h)
@@ -872,23 +942,28 @@ def reveal(p):
 
 def _nuke_on_delete_enabled(k32, drive_root):
     """检查该卷是否在注册表里开启了“不移入回收站而是立即删除”（NukeOnDelete=1）。"""
-    try:
-        import winreg
-    except ImportError:
-        return False
+    import winreg
     vol = ctypes.create_unicode_buffer(64)
     if not k32.GetVolumeNameForVolumeMountPointW(drive_root, vol, len(vol)):
-        return False
+        raise OSError("无法确认回收站设置")
     m = re.search(r"Volume(\{[^}]+\})", vol.value, re.I)
     if not m:
-        return False
-    subkey = r"Software\Microsoft\Windows\CurrentVersion\Explorer\BitBucket\Volume" + "\\" + m.group(1)
-    try:
-        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, subkey) as k:
-            val, _ = winreg.QueryValueEx(k, "NukeOnDelete")
-            return bool(val)
-    except OSError:
-        return False
+        raise OSError("无法确认磁盘")
+    explorer = r"Software\Microsoft\Windows\CurrentVersion\Explorer"
+    policy = r"Software\Microsoft\Windows\CurrentVersion\Policies\Explorer"
+    for hive, key, name in (
+        (winreg.HKEY_CURRENT_USER, explorer + "\\BitBucket\\Volume\\" + m[1], "NukeOnDelete"),
+        (winreg.HKEY_CURRENT_USER, explorer + "\\BitBucket", "NukeOnDelete"),
+        (winreg.HKEY_CURRENT_USER, policy, "NoRecycleFiles"),
+        (winreg.HKEY_LOCAL_MACHINE, policy, "NoRecycleFiles"),
+    ):
+        try:
+            with winreg.OpenKey(hive, key) as k:
+                if winreg.QueryValueEx(k, name)[0]:
+                    return True
+        except FileNotFoundError:
+            continue
+    return False
 
 
 def _preflight_trash(paths, k32=None, sh32=None):
@@ -901,9 +976,9 @@ def _preflight_trash(paths, k32=None, sh32=None):
         if win_is_extended(s) or win_is_unc(s):
             raise OSError("网络路径或扩展路径无法移到回收站，未删除")
         norm = win_norm(s)
-        if not norm:
+        if not norm or norm == win_drive(norm) or not win_plain(s) or norm[3:].split("\\")[0].lower() == "$recycle.bin":
             raise OSError("路径无效，无法移到回收站")
-        if len(norm) >= MAX_PATH:
+        if len(norm.encode("utf-16-le")) >= 2 * MAX_PATH:
             raise OSError("路径过长，无法移到回收站，未删除")
         if not os.path.lexists(norm):
             raise FileNotFoundError(norm)
@@ -930,6 +1005,65 @@ def _com_vtable(ptr, idx, restype, *argtypes):
     return ctypes.WINFUNCTYPE(restype, ctypes.c_void_p, *argtypes)(fn_ptr)
 
 
+class _RecycleSink:
+    """IFileOperationProgressSink。只排队还不能证明 Shell 最终会选择回收。"""
+    def __init__(self):
+        self.refs = 1
+        self.before = self.after = 0
+        self.failed = False
+        P, D, R = ctypes.c_void_p, ctypes.c_uint32, ctypes.c_int32
+        proto = getattr(ctypes, "WINFUNCTYPE", ctypes.CFUNCTYPE)
+        def method(fn, *args, result=R):
+            return proto(result, P, *args)(fn)
+
+        ok = lambda *_: 0
+        other = lambda *_: -2147467260  # E_ABORT
+        self.methods = [
+            method(self.query, P, ctypes.POINTER(P)), method(self.add, result=D), method(self.release, result=D),
+            method(ok), method(ok, R),
+            method(other, D, P, P), method(other, D, P, P, R, P),
+            method(other, D, P, P, P), method(other, D, P, P, P, R, P),
+            method(other, D, P, P, P), method(other, D, P, P, P, R, P),
+            method(self.pre, D, P), method(self.post, D, P, R, P),
+            method(other, D, P, P), method(other, D, P, P, P, D, R, P),
+            method(ok, D, D), method(ok), method(ok), method(ok),
+        ]
+        self.table = (P * len(self.methods))(*(ctypes.cast(fn, P) for fn in self.methods))
+        self.obj = P(ctypes.addressof(self.table))
+        self.ptr = ctypes.addressof(self.obj)
+
+    def query(self, this, iid, out):
+        out[0] = None
+        if ctypes.string_at(iid, 16) not in (bytes(_guid("00000000-0000-0000-c000-000000000046")),
+                                            bytes(_guid("04b0f1a7-9490-44bc-96e1-4296a31252e2"))):
+            return -2147467262  # E_NOINTERFACE
+        out[0] = this
+        self.add(this)
+        return 0
+
+    def add(self, this):
+        self.refs += 1
+        return self.refs
+
+    def release(self, this):
+        self.refs -= 1
+        return self.refs
+
+    def pre(self, this, flags, item):
+        if self.failed or not item or not flags & TSF_DELETE_RECYCLE_IF_POSSIBLE:
+            self.failed = True
+            return -2147467260
+        self.before += 1
+        return 0
+
+    def post(self, this, flags, item, hr, recycled):
+        if self.failed or hr != 0 or not recycled:
+            self.failed = True
+            return -2147467260
+        self.after += 1
+        return 0
+
+
 def _trash_sta(d, clean):
     """在 STA 线程里通过 IFileOperation + FOFX_RECYCLEONDELETE 移入回收站。"""
     ole32, sh32 = d["ole32"], d["sh32"]
@@ -951,7 +1085,9 @@ def _trash_sta(d, clean):
             perform = _com_vtable(pfo.value, 21, ctypes.c_long)
             aborted = _com_vtable(pfo.value, 22, ctypes.c_long, ctypes.POINTER(ctypes.c_int))
 
-            flags = FOFX_RECYCLEONDELETE | FOFX_ADDUNDORECORD | FOFX_EARLYFAILURE | FOF_ALLOWUNDO | FOF_SILENT | FOF_NOERRORUI | FOF_NOCONFIRMATION
+            sink = _RecycleSink()
+            flags = (FOFX_RECYCLEONDELETE | FOFX_ADDUNDORECORD | FOFX_EARLYFAILURE | FOF_ALLOWUNDO |
+                     FOF_SILENT | FOF_NOERRORUI | FOF_NOCONFIRMATION | FOF_NO_CONNECTED_ELEMENTS)
             hr = set_flags(pfo.value, flags)
             if hr != 0:
                 raise OSError(f"设置回收站参数失败 (0x{hr & 0xffffffff:08x})")
@@ -961,7 +1097,7 @@ def _trash_sta(d, clean):
                 if hr != 0 or not item.value:
                     raise OSError(f"找不到文件：{path}")
                 try:
-                    hr = del_item(pfo.value, item.value, None)
+                    hr = del_item(pfo.value, item.value, sink.ptr)
                     if hr != 0:
                         raise OSError(f"移到回收站失败 (0x{hr & 0xffffffff:08x})")
                 finally:
@@ -970,8 +1106,9 @@ def _trash_sta(d, clean):
             if hr != 0:
                 raise OSError(f"移到回收站失败 (0x{hr & 0xffffffff:08x})")
             any_aborted = ctypes.c_int(0)
-            if aborted(pfo.value, ctypes.byref(any_aborted)) == 0 and any_aborted.value:
-                raise OSError("移到回收站被取消")
+            if (aborted(pfo.value, ctypes.byref(any_aborted)) != 0 or any_aborted.value or sink.failed
+                    or sink.before != len(clean) or sink.after != len(clean)):
+                raise OSError("回收未全部确认，请检查回收站")
         finally:
             _com_vtable(pfo.value, 2, ctypes.c_uint32)(pfo.value)
     finally:
@@ -1000,31 +1137,14 @@ def trash(paths):
 
     th = threading.Thread(target=worker, daemon=True)
     th.start()
-    th.join(timeout=60)
-    if th.is_alive():
-        raise OSError("移到回收站超时")
+    th.join()  # 不能在 Shell 仍可能移动文件时通知调用方回滚
     if err[0] is not None:
         raise err[0]
 
 
 def _resolve_argv(argv, env=None):
-    """优先使用 plat.resolve（合并后），否则自行按 PATHEXT 解析 .cmd/.bat。"""
-    try:
-        import plat
-        if hasattr(plat, "resolve"):
-            return plat.resolve(argv, env=env)
-    except ImportError:
-        pass
-    if not argv:
-        return []
-    cmd = str(argv[0])
-    path_env = (env or os.environ).get("PATH")
-    found = shutil.which(cmd, path=path_env) or cmd
-    if found.lower().endswith((".cmd", ".bat")):
-        # 用 cmd.exe /d /c 运行批处理；由 Popen 参数列表传递，不拼 shell 字符串
-        comspec = os.environ.get("ComSpec") or "cmd.exe"
-        return [comspec, "/d", "/c", found, *map(str, argv[1:])]
-    return [found, *map(str, argv[1:])]
+    import plat
+    return plat.resolve(argv, env=env)
 
 
 def open_terminal(argv, cwd, env=None):
@@ -1036,7 +1156,7 @@ def open_terminal(argv, cwd, env=None):
     resolved = _resolve_argv(list(argv), env=full_env)
     wt = shutil.which("wt.exe") or shutil.which("wt")
     # wt.exe 会把分号当多标签分隔符，且连到已有窗口时会忽略 Popen 传入的 env
-    has_special = any((";" in a or "\n" in a or "\r" in a) for a in resolved)
+    has_special = any((";" in a or "\n" in a or "\r" in a) for a in [*resolved, norm_cwd or ""])
     if wt and not env and not has_special:
         cmd = [wt]
         if norm_cwd:

@@ -39,10 +39,13 @@ def save():
         tmp.replace(SAVED)
 
 
-def shell(args, timeout=60, feed=None, until=None):
+def shell(args, timeout=60, feed=None, until=None, aid=None):
     """在登录 shell 里跑，代理等设置和平时一样。until 返回真就提前结束。"""
     if term.WIN:
-        p = term.plat.PipeProcess(args, term.environment(), HOME)
+        if aid is None:
+            aid = "agy" if args[0] == str(agy.AGYP) else args[0]
+            args = term.agents.argv(aid, args)
+        p = term.plat.PipeProcess(args, term.agent_env(aid), HOME)
         stdin = p.stdin
     else:
         r, w = os.pipe()  # 输入另走一条管道：shell 启动脚本会读掉标准输入里的内容

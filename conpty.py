@@ -57,6 +57,8 @@ def _hr(code):
 def _start(k, pc, cmd, cwd, env, job):
     size, si, pi = SIZE(), StartupEx(), ProcessInfo()
     si.info.cb = ct.sizeof(si)
+    # 和 Windows Terminal 一样显式留空三个句柄，避免继承 keeper 的 DEVNULL。
+    si.info.flags = 0x100  # STARTF_USESTDHANDLES
     k.InitializeProcThreadAttributeList(None, 1, 0, REF(size))
     storage = ct.create_string_buffer(size.value)
     si.attrs = ct.addressof(storage)

@@ -52,6 +52,13 @@ def environment():
     return env
 
 
+def agent_env(kind):
+    env = environment()
+    if kind != "shell":
+        env.update(agents.proxy_env(kind))
+    return env
+
+
 def _trim_buf(buf):
     if len(buf) <= KEEP_BYTES:
         return 0
@@ -297,7 +304,7 @@ class Term:
 
         if WIN:
             cmd = list(args)
-            if cmd[0] == sys.executable and "-I" in cmd: cmd[1:1] = ["-X", "utf8"]
+            if cmd[0] == sys.executable and "-I" in cmd and "-X" not in cmd: cmd[1:1] = ["-X", "utf8"]
         else:
             # 走登录 shell，和平时开终端一样加载 PATH、代理等设置；exec 之后进程号就是 claude 的
             run = args if kind == "shell" else ["/bin/zsh", "-lic", 'cd -- "$1" && shift && exec "$@"', "zsh", cwd, *args]
@@ -305,7 +312,7 @@ class Term:
         if _keeper.ensure():
             try:
                 res = _keeper.call({
-                    "op": "spawn", "cmd": cmd, "cwd": cwd, "env": environment(),
+                    "op": "spawn", "cmd": cmd, "cwd": cwd, "env": agent_env(kind) if WIN else environment(),
                     "cols": self.size[0], "rows": self.size[1], "meta": self._meta_json(), "shell": kind == "shell",
                 }, retry=True)
             except OSError as e:
@@ -329,7 +336,7 @@ class Term:
                 return
 
         if WIN:
-            self.proc = conpty.Process(cmd, cwd, environment(), *self.size)
+            self.proc = conpty.Process(cmd, cwd, agent_env(kind), *self.size)
             self.proc.sock.settimeout(15)
             self.fd = self.proc.sock.fileno()
             threading.Thread(target=self._read_win, daemon=True).start()

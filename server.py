@@ -421,7 +421,9 @@ def running(strict=False):
         return {}
     if WIN:
         try:
-            pmap = {x["pid"]: x for x in osapi.procs()}
+            pmap = {x["pid"]: x for x in osapi.procs(fresh=True) if x["pid"]} if strict else {x["pid"]: x for x in osapi.procs()}
+            if strict and not pmap:
+                raise OSError("进程列表不可用")
         except OSError:
             if strict:
                 raise RuntimeError("暂时确认不了它是不是还在运行，稍后再试")
@@ -465,8 +467,10 @@ def running(strict=False):
     return result
 
 
-def _running_strict(fn):
+def _running_strict(fn, sid=None):
     try:
+        if WIN and fn in (agy.running, codex.running):
+            return fn(strict=True, sid=sid)
         return fn(strict=True)
     except (RuntimeError, OSError, sqlite3.Error, subprocess.TimeoutExpired):
         raise Fail("暂时确认不了它是不是还在运行，稍后再试")
@@ -615,6 +619,8 @@ _live = {"at": 0, "value": None}
 
 def _safe_run(fn):
     try:
+        if WIN and fn in (agy.running, codex.running):
+            return fn(cached=True)
         return fn()
     except OSError:
         return {}
@@ -1541,7 +1547,7 @@ def osa(script, *args):
 
 
 def act_codex(sid, action, skip):
-    run = codex.running().get(sid)
+    run = _running_strict(codex.running, sid).get(sid) if WIN else codex.running().get(sid)
     if WIN:
         if action == "open" and run:
             if run["app"]:
@@ -1689,7 +1695,10 @@ def take_back(sid, run, kind="claude"):
     """对话被转成了 Claude 的后台代理：空闲时用官方命令停掉（记录保留），好在网页里接上。"""
     if run["status"] != "idle":  # 包括 shell：话说完了，但后台命令还在跑
         raise Fail("这个对话正在后台执行，等它做完再发")
-    usage.shell(agents.argv(kind, ["claude", "stop", run["job"]]), 30)
+    if WIN:
+        usage.shell(agents.argv(kind, ["claude", "stop", run["job"]]), 30, aid=kind)
+    else:
+        usage.shell(agents.argv(kind, ["claude", "stop", run["job"]]), 30)
     for _ in range(30):
         if sid not in running():
             return
@@ -1915,7 +1924,10 @@ def say_other(sid, kind, text, skip, images):
             raise Fail("这个对话刚刚结束，请再发一次")
         drop_lost(sid)
         return sid
-    run = (codex if kind == "codex" else pi if kind == "pi" else dsh if kind == "dsh" else agy).running().get(sid)
+    if WIN and kind in ("agy", "codex"):
+        run = _running_strict(codex.running if kind == "codex" else agy.running, sid).get(sid)
+    else:
+        run = (codex if kind == "codex" else pi if kind == "pi" else dsh if kind == "dsh" else agy).running().get(sid)
     if run:
         say_tty(sid, kind, run, text, images)
         drop_lost(sid)
@@ -2080,7 +2092,10 @@ def _turn_busy(sid, kind):
     if t:
         return t.info().get("status") in ("busy", "waiting", "")
     fam = agents.family(kind) or kind
-    run = (codex.running() if fam == "codex" else pi.running() if fam == "pi" else dsh.running() if fam == "dsh" else agy.running() if fam == "agy" else running()).get(sid)
+    if WIN and fam in ("agy", "codex"):
+        run = _running_strict(codex.running if fam == "codex" else agy.running, sid).get(sid)
+    else:
+        run = (codex.running() if fam == "codex" else pi.running() if fam == "pi" else dsh.running() if fam == "dsh" else agy.running() if fam == "agy" else running()).get(sid)
     return bool(run and run.get("status") in ("busy", "waiting"))
 
 
@@ -2336,7 +2351,10 @@ def act(sid, action, skip, model=""):
             hit = ("", dict(dsh_cache[sid]))
     if not hit or not hit[1]:
         raise Fail("找不到这个对话，可能已被清理")
-    run = (agy.running() if is_agy else pi.running() if is_pi else dsh.running() if is_dsh else running()).get(sid)
+    if WIN and is_agy:
+        run = _running_strict(agy.running, sid).get(sid)
+    else:
+        run = (agy.running() if is_agy else pi.running() if is_pi else dsh.running() if is_dsh else running()).get(sid)
     kind = "agy" if is_agy else "pi" if is_pi else "dsh" if is_dsh else (claude_agent_of(hit[0]) or "claude")
     if WIN:
         if action == "open" and run and run.get("job"):
@@ -2518,26 +2536,24 @@ def force_end(sid):
         t.stop()
         _live["at"] = 0
     look = codex.running if is_codex_id(sid) else agy.running if sid in agy_cache else pi.running if is_pi_id(sid) else dsh.running if is_dsh_id(sid) else running
-    live = look()
+    live = _running_strict(look, sid) if WIN else look()
     run = live.get(sid)
     if not run:
         return
     if run.get("app"):
         raise Fail("这个对话在 ChatGPT App 里开着，强行结束会把整个 App 关掉，请在 App 里关掉它再删除")
     if run.get("job"):
-        usage.shell(agents.argv(kind_of(sid), ["claude", "stop", run["job"]]), 30)
+        if WIN:
+            usage.shell(agents.argv(kind_of(sid), ["claude", "stop", run["job"]]), 30, aid=kind_of(sid))
+        else:
+            usage.shell(agents.argv(kind_of(sid), ["claude", "stop", run["job"]]), 30)
     else:
         pid = run.get("pid") or 0
         if pid <= 1 or pid == os.getpid() or look is codex.running and run["tty"] == "??" and run["near"] or any(r.get("pid") == pid for k, r in live.items() if k != sid):
             raise Fail("分不清它是哪个进程，怕误关别的对话，没有强制结束。请到终端里退出它再删除")
         if WIN:
-            start_ts = run.get("start") or next((x.get("start") or 0.0 for x in osapi.procs() if x["pid"] == pid), 0.0)
-            if not start_ts:
-                raise Fail("无法核对进程启动时间，怕误关别的程序，没有强制结束。请手动退出再删除")
-            osapi.end(pid, start_ts, hard=False)
-            if not gone(pid, 2):
-                osapi.end(pid, start_ts, hard=True)
-                gone(pid, 2)
+            # 锁文件也会被杀软、索引服务占用，登记文件和 cwd 也不能证明进程属于此会话。
+            raise Fail("无法确认外部进程归属，请先在终端里退出再删除")
         else:
             for sig, wait in ((signal.SIGTERM, 4), (signal.SIGHUP, 2), (signal.SIGKILL, 2)):
                 try:
@@ -2549,7 +2565,7 @@ def force_end(sid):
                 if gone(pid, wait):
                     break
     _live["at"] = 0
-    if sid in look():
+    if sid in (_running_strict(look, sid) if WIN else look()):
         raise Fail("没能结束它，请到终端里退出再删除")
 
 
@@ -2596,7 +2612,10 @@ def delete(sid):
     dst = box / path.name
     moved_main = False
     try:
-        (box / "info.json").write_text(json.dumps({"kind": kind, "path": str(path), "deleted": time.time(), "summary": summary}, ensure_ascii=False))
+        if WIN:
+            (box / "info.json").write_text(json.dumps({"kind": kind, "path": str(path), "deleted": time.time(), "summary": summary}, ensure_ascii=False), encoding="utf-8")
+        else:
+            (box / "info.json").write_text(json.dumps({"kind": kind, "path": str(path), "deleted": time.time(), "summary": summary}, ensure_ascii=False))
         shutil.move(str(path), str(dst))
         moved_main = True
         if extra.is_dir() and not extra.is_symlink():
@@ -2636,7 +2655,10 @@ def delete_pi(sid):
     dst = box / f"{sid}.jsonl"
     moved = False
     try:
-        (box / "info.json").write_text(json.dumps({"kind": "pi", "path": str(path), "deleted": time.time(), "summary": summary}, ensure_ascii=False))
+        if WIN:
+            (box / "info.json").write_text(json.dumps({"kind": "pi", "path": str(path), "deleted": time.time(), "summary": summary}, ensure_ascii=False), encoding="utf-8")
+        else:
+            (box / "info.json").write_text(json.dumps({"kind": "pi", "path": str(path), "deleted": time.time(), "summary": summary}, ensure_ascii=False))
         shutil.move(str(path), str(dst))
         moved = True
     except OSError as e:
@@ -2693,7 +2715,10 @@ def delete_dsh(sid):
     dst_dir = box / "session"
     moved = False
     try:
-        (box / "info.json").write_text(json.dumps({"kind": "dsh", "path": str(src_dir), "deleted": time.time(), "summary": summary}, ensure_ascii=False))
+        if WIN:
+            (box / "info.json").write_text(json.dumps({"kind": "dsh", "path": str(src_dir), "deleted": time.time(), "summary": summary}, ensure_ascii=False), encoding="utf-8")
+        else:
+            (box / "info.json").write_text(json.dumps({"kind": "dsh", "path": str(src_dir), "deleted": time.time(), "summary": summary}, ensure_ascii=False))
         if mirror_p and mirror_p.is_file():
             shutil.copy2(str(mirror_p), str(box / f"{sid}.jsonl"))
         shutil.move(str(src_dir), str(dst_dir))
@@ -2736,7 +2761,7 @@ def delete_codex(sid):
     """Codex 用官方归档：内容留在它自己的库里，管理台只记一笔。"""
     if term.of(sid):
         raise Fail("这个对话正在网页里运行，请先点“结束”再删除")
-    if sid in _running_strict(codex.running):
+    if sid in (_running_strict(codex.running, sid) if WIN else _running_strict(codex.running)):
         raise Fail("这个对话正在打开，请先在终端或 ChatGPT App 里关掉再删除")
     try:
         if not codex.sure(sid, False):
@@ -2749,7 +2774,10 @@ def delete_codex(sid):
         raise Fail("这个对话不在列表里，可能已归档")
     box = TRASH / sid
     box.mkdir(mode=0o700, parents=True, exist_ok=True)
-    (box / "info.json").write_text(json.dumps({"kind": "codex", "path": "", "deleted": time.time(), "summary": summary}, ensure_ascii=False))
+    if WIN:
+        (box / "info.json").write_text(json.dumps({"kind": "codex", "path": "", "deleted": time.time(), "summary": summary}, ensure_ascii=False), encoding="utf-8")
+    else:
+        (box / "info.json").write_text(json.dumps({"kind": "codex", "path": "", "deleted": time.time(), "summary": summary}, ensure_ascii=False))
     err = codex.official("archive", sid)
     try:
         archived = bool(codex.sure(sid, True))
@@ -2782,7 +2810,7 @@ def restore_codex(sid):
 def delete_agy(sid):
     if term.of(sid):
         raise Fail("这个对话正在网页里运行，请先点“结束”再删除")
-    if sid in _running_strict(agy.running):
+    if sid in (_running_strict(agy.running, sid) if WIN else _running_strict(agy.running)):
         raise Fail("这个对话正在运行，请先在终端里退出再删除")
     box = TRASH / sid
     if box.exists():
@@ -2796,7 +2824,10 @@ def delete_agy(sid):
     box.mkdir(mode=0o700)
     done = []
     try:
-        (box / "info.json").write_text(json.dumps({"kind": "agy", "path": "", "deleted": time.time(), "summary": summary}, ensure_ascii=False))
+        if WIN:
+            (box / "info.json").write_text(json.dumps({"kind": "agy", "path": "", "deleted": time.time(), "summary": summary}, ensure_ascii=False), encoding="utf-8")
+        else:
+            (box / "info.json").write_text(json.dumps({"kind": "agy", "path": "", "deleted": time.time(), "summary": summary}, ensure_ascii=False))
         for src, name in agy.files(sid):
             if src.exists():
                 shutil.move(str(src), str(box / name))

@@ -520,7 +520,7 @@ def codex_app_server_fork(thread_id, last_turn_id, timeout=None):
 
     run_cwd = str(Path.home()) if Path.home().is_dir() else str(HERE)
     if term.WIN:
-        proc = term.plat.PipeProcess(cmd, term.environment(), run_cwd)
+        proc = term.plat.PipeProcess(cmd, term.agent_env("codex"), run_cwd)
         stdin_f = proc.stdin
     elif direct:
         proc = subprocess.Popen(

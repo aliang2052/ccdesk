@@ -55,6 +55,7 @@ NOISE_DIRS = {
     "node_modules", "build", "res", "venv", ".venv", "site-packages",
     "Pods", "DerivedData", "__pycache__", "Library", ".git",
 }
+WIN_NOISE = {x.lower() for x in NOISE_DIRS} if WIN else set()
 WEB_CODE_DIRS = {"src", "assets", "dist", "public", "templates", "www"}
 SCRAP_DIRS = (tempfile.gettempdir(), os.path.realpath(tempfile.gettempdir())) if WIN else ("/tmp", "/private/tmp", "/var/folders", "/private/var/folders")
 SCRAP_NAME_RE = re.compile(r"shot|screen|screenshot|frame|debug|截图|抽帧|对比", re.I)
@@ -303,6 +304,8 @@ def is_noise_path(path):
     """判断是否落在噪音目录或管理台自身目录内；~/.codex/generated_images 与 agy brain 例外。"""
     if not path:
         return True
+    if WIN and not osapi.win_plain(path):
+        return True
     real = os.path.realpath(path)
     # 排除管理台自身目录（包含 files/、trash/、library/、thumbs/）
     app_s = os.path.normpath(str(APP_DIR))
@@ -319,7 +322,7 @@ def is_noise_path(path):
             if rel == ".":
                 return True
             for part in Path(rel).parts:
-                if part in NOISE_DIRS or part.startswith("."):
+                if part in NOISE_DIRS or part.startswith(".") or WIN and part.lower() in WIN_NOISE:
                     return True
             return False
 
@@ -336,7 +339,7 @@ def is_noise_path(path):
         parts = Path(real).parts[1:]
 
     for part in parts:
-        if part in NOISE_DIRS or part.startswith("."):
+        if part in NOISE_DIRS or part.startswith(".") or WIN and part.lower() in WIN_NOISE:
             return True
     return False
 
@@ -666,6 +669,8 @@ def sources(days=SCAN_DAYS):
     if sess.exists():
         try:
             for dirpath, _, filenames in os.walk(sess):
+                if WIN:
+                    dirnames[:] = [d for d in dirnames if d.lower() not in WIN_NOISE and osapi.win_plain(os.path.join(dirpath, d))]
                 for fn in filenames:
                     if fn.endswith(".jsonl"):
                         p = Path(dirpath) / fn
@@ -943,6 +948,8 @@ def _scan_one_source(conn, kind, sid, path, agy_cwds, codex_cwds, now_ts, git_ca
         win_hi = conv_end + 120.0
         checked_real = {}
         for cand, mts_list in mentions.items():
+            if WIN and not osapi.win_plain(cand):
+                continue
             try:
                 lst = os.stat(cand)
             except OSError:
@@ -997,6 +1004,8 @@ def _scan_codex_generated_images(conn, codex_cwds, now_ts, git_cache=None):
     except OSError:
         return
     for entry in entries:
+        if WIN and not osapi.win_plain(entry.path):
+            continue
         if not entry.is_dir() or entry.name.startswith("."):
             continue
         sid = entry.name
@@ -1004,6 +1013,8 @@ def _scan_codex_generated_images(conn, codex_cwds, now_ts, git_cache=None):
         try:
             for dirpath, dirnames, filenames in os.walk(entry.path):
                 dirnames[:] = [d for d in dirnames if not d.startswith(".") and d not in NOISE_DIRS]
+                if WIN:
+                    dirnames[:] = [d for d in dirnames if d.lower() not in WIN_NOISE and osapi.win_plain(os.path.join(dirpath, d))]
                 for fn in filenames:
                     if fn.startswith("."):
                         continue
@@ -1011,6 +1022,8 @@ def _scan_codex_generated_images(conn, codex_cwds, now_ts, git_cache=None):
                     if ext not in EXT_TYPE:
                         continue
                     fp = os.path.join(dirpath, fn)
+                    if WIN and not osapi.win_plain(fp):
+                        continue
                     try:
                         real = os.path.realpath(fp)
                         st = os.stat(real)
@@ -1043,6 +1056,8 @@ def purge_hidden(conn=None, now=None):
         ).fetchall()
         for fid, path, copied in rows:
             if copied:
+                if WIN and (not osapi.win_below(path, str(LIB_DIR)) or not os.path.isfile(path)):
+                    continue
                 real = os.path.realpath(path)
                 # 严格限定只对管理台 library/ 副本目录里的文件调用系统废纸篓
                 if _inside(real, lib_root) and not (osapi.win_eq(real, lib_root) if WIN else real == lib_root) and os.path.lexists(real):
@@ -1305,6 +1320,8 @@ def infer_project(file_path, known_dirs=(), conn=None):
 def _copy_to_lib(src_real, name):
     clean = re.sub(r"[\x00-\x1f\x7f/:\\]", "_", os.path.basename(name)).strip().lstrip(".")[-160:] or "文件"
     lib_root = Path(LIB_DIR)
+    if WIN and (osapi.win_valid_name(clean) or not osapi.win_plain(lib_root)):
+        raise Problem("资料路径无效")
     lib_root.mkdir(mode=0o700, parents=True, exist_ok=True)
     box = lib_root / (time.strftime("%Y%m%d-%H%M%S-") + secrets.token_hex(3))
     box.mkdir(mode=0o700)
@@ -1316,6 +1333,8 @@ def _copy_to_lib(src_real, name):
 def _save_bytes_to_lib(data, name):
     clean = re.sub(r"[\x00-\x1f\x7f/:\\]", "_", os.path.basename(name)).strip().lstrip(".")[-160:] or "image.png"
     lib_root = Path(LIB_DIR)
+    if WIN and (osapi.win_valid_name(clean) or not osapi.win_plain(lib_root)):
+        raise Problem("资料路径无效")
     lib_root.mkdir(mode=0o700, parents=True, exist_ok=True)
     box = lib_root / (time.strftime("%Y%m%d-%H%M%S-") + secrets.token_hex(3))
     box.mkdir(mode=0o700)
@@ -1340,7 +1359,7 @@ def add_files(paths, sid="", kind="", cwd="", known_dirs=(), db_path=None):
     try:
         for raw in paths:
             exp = _expand(raw)
-            if not exp or not os.path.lexists(exp):
+            if not exp or WIN and not osapi.win_plain(exp) or not os.path.lexists(exp):
                 errors.append("文件不在了：" + str(raw))
                 continue
             real = os.path.realpath(exp)
@@ -1911,6 +1930,8 @@ def thumb(file_id, db_path=None):
         return None
 
     real_path, ext = row
+    if WIN and not osapi.win_plain(real_path):
+        return None
     ext = (ext or "").lower()
     # html/htm 绝不交给 qlmanage（会执行网页脚本）；音视频里的音频、安装包、svg 也直接交由前端显示图标
     if ext in NO_THUMB_EXTS:

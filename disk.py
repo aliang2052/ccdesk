@@ -143,10 +143,12 @@ def movable(p, used=()):
 
     used 是所有对话用过的目录：这些目录和它们的上级一动，对话就接不上，项目也可能整个被移走。"""
     if WIN:
-        if osapi.win_is_unc(p) or osapi.win_is_extended(p) or osapi.win_has_ads(p):
+        if not osapi.win_plain(p):
             raise Problem("这个位置不能在网页里改名或删除，请到资源管理器里处理")
-        p_norm = osapi.win_norm(os.path.join(os.path.realpath(os.path.dirname(p)), os.path.basename(p)))
-        target_real = osapi.win_norm(os.path.realpath(p_norm)) or p_norm
+        p_norm = osapi.win_norm(p)
+        target_real = osapi.win_norm(os.path.realpath(p_norm))
+        if not osapi.win_eq(target_real, p_norm):
+            raise Problem("不能改名或删除链接")
         home_real = osapi.win_norm(os.path.realpath(HOME)) or osapi.win_norm(HOME)
         tmp_real = osapi.win_norm(os.path.realpath(tempfile.gettempdir())) or osapi.win_norm(tempfile.gettempdir())
         sys_drv = (os.environ.get("SystemDrive") or "C:").upper() + "\\"
@@ -163,6 +165,8 @@ def movable(p, used=()):
             raise Problem("这个位置不能在网页里改名或删除，请到资源管理器里处理")
         rel = p_norm[len(top):].strip("\\")
         parts = [x for x in rel.split("\\") if x]
+        if parts and parts[0].lower() in ("$recycle.bin", "system volume information", "windows", "program files", "program files (x86)", "programdata"):
+            raise Problem("系统目录不能改名或删除")
         if home_real and osapi.win_eq(top, home_real):
             if len(parts) < 2 or parts[0].startswith(".") or parts[0].casefold() == "appdata":
                 raise Problem("个人目录的第一层和系统文件夹不能在网页里改名或删除，请到资源管理器里处理")
@@ -233,6 +237,8 @@ def do(what, path, name=None, used=()):
         return "已在访达中显示"
     try:
         if what == "mkdir":
+            if WIN and not osapi.win_plain(p):
+                raise Problem("不能在此处新建文件夹")
             os.mkdir(os.path.join(p, valid(name)))
             return "已新建"
         if what == "rename":
@@ -396,7 +402,7 @@ def _check_one(base, raw):
                     cands.append(osapi.win_norm(HOME + "\\" + s[2:] if len(s) > 2 else HOME))
                 elif osapi.win_isabs(s):
                     cands.append(osapi.win_norm(s))
-                elif base:
+                elif base and not s.startswith(("\\", "/")):
                     cands.append(osapi.win_norm(os.path.join(base, s)))
                     if s.startswith(("a/", "b/", "a\\", "b\\")) and len(s) > 2:
                         cands.append(osapi.win_norm(os.path.join(base, s[2:])))
@@ -410,6 +416,8 @@ def _check_one(base, raw):
                 if s.startswith(("a/", "b/")) and len(s) > 2:
                     cands.append(os.path.normpath(os.path.join(base, s[2:])))
     for c in cands:
+        if WIN and not osapi.win_plain(c):
+            continue
         try:
             os.stat(c)
             real = os.path.realpath(c)

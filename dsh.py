@@ -1411,9 +1411,9 @@ def is_locked(sid):
         return False
     if WIN:
         try:
-            return bool(osapi.holders([str(lock_p)]).get(str(lock_p)))
+            return bool(osapi.holders([str(lock_p)], strict=True).get(str(lock_p)))
         except OSError:
-            return False
+            return True
     try:
         r = subprocess.run(["/usr/sbin/lsof", "-w", "-F", "p", "--", str(lock_p)],
                            capture_output=True, text=True, timeout=5)

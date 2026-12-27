@@ -719,7 +719,7 @@ def _check_proc(r, allow_empty=True):
     raise RuntimeError("暂时确认不了它是不是还在运行，稍后再试")
 
 
-def running(strict=False):
+def running(strict=False, *, sid=None, cached=False):
     """正在打开的对话都有写入锁。锁在桌面 App、后台服务或终端进程手里，后台服务代管的要再对应到终端窗口。"""
     if not ROOT.exists():
         return {}
@@ -728,8 +728,7 @@ def running(strict=False):
         if not ldir.is_dir():
             return {}
         try:
-            locks = [str(p) for p in ldir.glob("*.lock") if re.fullmatch(r"[0-9a-f-]{36}", p.stem)]
-            held = osapi.holders(locks) if locks else {}
+            held = osapi.lock_holders(ldir, strict, sid, cached)
             holder = {Path(lp).stem: int(hpids[0]) for lp, hpids in held.items() if hpids}
             if not holder:
                 return {}
@@ -914,8 +913,11 @@ def official(action, sid):
     """archive / unarchive / delete；返回错误文字，成功返回空串。delete 的确认已在网页弹窗里完成。"""
     try:
         if WIN:
-            cmd = osapi._resolve_argv(["codex", action, *(["--force"] if action == "delete" else []), sid], env=ENV)
-            r = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60, env=ENV, stdin=subprocess.DEVNULL, cwd=HOME, **osapi.nowindow_kw())
+            import agents
+            env = agents.proxy_env("codex", ENV)
+            args = agents.argv("codex", ["codex", action, *(["--force"] if action == "delete" else []), sid])
+            cmd = osapi._resolve_argv(args, env=env)
+            r = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60, env=env, stdin=subprocess.DEVNULL, cwd=HOME, **osapi.nowindow_kw())
         else:
             r = subprocess.run(["codex", action, *(["--force"] if action == "delete" else []), sid], capture_output=True, text=True, timeout=60, env=ENV, stdin=subprocess.DEVNULL, cwd=HOME)
     except (OSError, subprocess.TimeoutExpired) as e:

@@ -290,6 +290,8 @@ class FakeKernel(Isolated):
         k, job, calls = mock.Mock(), mock.Mock(), []
         def create(app, line, pa, ta, inherit, flags, block, cwd, si, pi):
             self.assertFalse(inherit)
+            self.assertEqual(si._obj.flags, 0x100)
+            self.assertEqual((si._obj.stdin, si._obj.stdout, si._obj.stderr), (None, None, None))
             self.assertEqual(flags, 0x80404)
             self.assertEqual(si._obj.cb, ct.sizeof(conpty.StartupEx))
             self.assertEqual(line.value, subprocess.list2cmdline(["a.exe", 'x y"z']))

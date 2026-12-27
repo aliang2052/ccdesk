@@ -359,7 +359,7 @@ def _check_proc(r, allow_empty=True):
     raise RuntimeError("暂时确认不了它是不是还在运行，稍后再试")
 
 
-def running(strict=False):
+def running(strict=False, *, sid=None, cached=False):
     """agy 运行时会占住 presence/<编号>.lock，据此找到进程和终端。"""
     if not ROOT.exists():
         return {}
@@ -368,8 +368,7 @@ def running(strict=False):
         if not pdir.is_dir():
             return {}
         try:
-            locks = [str(p) for p in pdir.glob("*.lock") if re.fullmatch(r"[0-9a-f-]{36}", p.stem)]
-            held = osapi.holders(locks) if locks else {}
+            held = osapi.lock_holders(pdir, strict, sid, cached)
             out = {}
             for lp, hpids in held.items():
                 if not hpids:
@@ -455,8 +454,7 @@ def opened_by(pid):
         if not pdir.is_dir():
             return ""
         try:
-            locks = [str(p) for p in pdir.glob("*.lock") if re.fullmatch(r"[0-9a-f-]{36}", p.stem)]
-            for lp, hpids in (osapi.holders(locks) if locks else {}).items():
+            for lp, hpids in osapi.lock_holders(pdir, cached=True).items():
                 if int(pid) in hpids:
                     return Path(lp).stem
         except (OSError, ValueError):

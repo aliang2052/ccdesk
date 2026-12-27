@@ -75,14 +75,18 @@ def web_page(real):
 def web_file(top, inner):
     """网页要的某个文件：只能在 top 里面，点开头的隐藏文件不给。"""
     if WIN:
-        if "\\" in inner or ":" in inner or "\0" in inner:
+        parts = inner.rstrip("/").split("/") if inner else []
+        if inner.startswith("/") or any(x.startswith(".") or osapi.win_valid_name(x) for x in parts):
             raise disk.Problem("网页要的这个文件找不到")
-        real = os.path.realpath(os.path.join(top, inner))
-        if os.path.isdir(real):
-            real = os.path.join(real, "index.html")
-        top_real = os.path.realpath(top)
-        if (any(x.startswith(".") for x in inner.split("/")) or not osapi.win_inside(real, top_real)
-                or osapi.win_eq(real, top_real) or not os.path.isfile(real)):
+        path = os.path.join(top, *parts)
+        if not osapi.win_plain(path):
+            raise disk.Problem("网页要的这个文件找不到")
+        if os.path.isdir(path):
+            path = os.path.join(path, "index.html")
+        if not osapi.win_below(path, top) or not os.path.isfile(path):
+            raise disk.Problem("网页要的这个文件找不到")
+        real = os.path.realpath(path)
+        if not osapi.win_below(real, top) or any(x.startswith(".") for x in os.path.relpath(real, top).split(os.sep)):
             raise disk.Problem("网页要的这个文件找不到")
         ext = os.path.splitext(real)[1].lower()
         return real, IMAGE.get(ext) or {".js": "text/javascript", ".mjs": "text/javascript"}.get(ext) or mimetypes.guess_type(real)[0] or "application/octet-stream"
@@ -126,7 +130,11 @@ def fetch(path):
     real, mime = hit
     if mime == "web":
         return web_file(real, inner)
+    if WIN and not osapi.win_plain(real):
+        raise disk.Problem("文件路径无效")
     if os.path.isdir(real):
+        if WIN:
+            return web_file(real, inner or "Preview.html")
         real = os.path.join(real, os.path.basename(inner) or "Preview.html")
         mime = mimetypes.guess_type(real)[0] or "application/octet-stream"
     return real, mime
@@ -147,6 +155,8 @@ def made(real, make):
         raise disk.Problem("临时文件夹不可用")
     out = WORK / stamp(real)
     with making:
+        if WIN and not osapi.win_plain(out):
+            raise disk.Problem("临时文件夹不可用")
         if not out.is_dir():
             tmp = Path(tempfile.mkdtemp(dir=WORK, prefix="new-"))
             try:
@@ -195,7 +205,10 @@ def office(real):
             if not any(d.glob("Preview.*")):
                 raise disk.Problem("Windows 暂不支持网页内预览 Office 文档，请点打开查看")
         out = made(real, make_win)
-        return next(p for p in (out / "Preview.html", *sorted(out.glob("Preview.*"))) if p.exists())
+        for p in (out / "Preview.pdf", out / "Preview.jpg"):
+            if p.is_file() and osapi.win_plain(p):
+                return p
+        raise disk.Problem("找不到预览文件")
     def make(d):
         tool("/usr/bin/qlmanage", "-o", str(d), "-p", real)
         got = next(d.glob("*.qlpreview"), None)
@@ -339,12 +352,21 @@ def create(folder, name):
     base = disk.exists(folder)
     if not os.path.isdir(base):
         raise disk.Problem("文件夹已经不在了")
-    parts = [disk.valid(x) for x in name.strip().strip("/").split("/")] if isinstance(name, str) else [disk.valid("")]
+    if WIN:
+        parts = [disk.valid(x) for x in re.split(r"[\\/]", name if isinstance(name, str) else "")]
+    else:
+        parts = [disk.valid(x) for x in name.strip().strip("/").split("/")] if isinstance(name, str) else [disk.valid("")]
     p = os.path.join(base, *parts)
+    if WIN and not osapi.win_below(p, base):
+        raise disk.Problem("不能在此处新建文件")
     try:
         os.makedirs(os.path.dirname(p), exist_ok=True)
-        with open(p, "x"):
-            pass
+        if WIN:
+            with open(p, "x", encoding="utf-8"):
+                pass
+        else:
+            with open(p, "x"):
+                pass
     except FileExistsError:
         raise disk.Problem("已经有同名的了")
     except OSError as e:
@@ -356,6 +378,8 @@ def save(path, words, known, force=False):
     """把网页里改好的文字存回原文件。known 是网页打开时的版本，中途被别人改过就不盖掉。"""
     if not isinstance(words, str) or len(words) > 5 * ROOM:
         raise disk.Problem("内容太长，没有保存")
+    if WIN and not osapi.win_plain(disk.full(path)):
+        raise disk.Problem("不能修改此路径")
     real = os.path.realpath(disk.exists(path))
     try:
         with saving:
@@ -394,6 +418,8 @@ def save(path, words, known, force=False):
 def describe(path, tail=False, known=""):
     """网页要显示这个文件所需的一切。known 是上次看到的版本，没变就只回一句没变。"""
     p = disk.exists(path)
+    if WIN and not osapi.win_plain(p):
+        raise disk.Problem("无法预览此路径")
     try:
         real = os.path.realpath(p)
         st = os.stat(real)
