@@ -118,7 +118,7 @@ jobs:
                   r = Request(f"{base}/api/term?id={sid}", headers={"X-Token": hdrs["X-Token"]})
                   with opener.open(r, timeout=30) as resp:
                       while not stop_read.is_set():
-                          part = resp.read(1024)
+                          part = resp.read1(1024)  # read 会等满 1024 字节，刚开的终端没有这么多输出
                           if not part:
                               break
                           chunks.append(part)
@@ -239,11 +239,13 @@ jobs:
           }
 
       - uses: actions/setup-node@v7
+        if: ${{ !cancelled() }}
         timeout-minutes: 3
         with:
           node-version: '22'
 
       - name: Capture UI screenshots with headless Edge
+        if: ${{ !cancelled() }}
         shell: pwsh
         timeout-minutes: 8
         run: |
