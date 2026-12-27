@@ -499,6 +499,10 @@ jobs:
               Pop-Location
             }
 
+            # 后台已带着假用户目录起来了；Edge 要用回真实环境，否则找不到自己的数据目录
+            foreach ($k in $origEnv.Keys) {
+              [Environment]::SetEnvironmentVariable($k, $origEnv[$k], 'Process')
+            }
             node $shotJs "$port" "$shotDir"
             if ($LASTEXITCODE -ne 0) { throw "无头 Edge 截图失败或检测到 JS 报错" }
           } finally {
