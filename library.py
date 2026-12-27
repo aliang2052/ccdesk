@@ -55,7 +55,7 @@ NOISE_DIRS = {
     "node_modules", "build", "res", "venv", ".venv", "site-packages",
     "Pods", "DerivedData", "__pycache__", "Library", ".git",
 }
-WIN_NOISE = {x.lower() for x in NOISE_DIRS} if WIN else set()
+WIN_NOISE = {x.lower() for x in NOISE_DIRS}
 WEB_CODE_DIRS = {"src", "assets", "dist", "public", "templates", "www"}
 SCRAP_DIRS = (tempfile.gettempdir(), os.path.realpath(tempfile.gettempdir())) if WIN else ("/tmp", "/private/tmp", "/var/folders", "/private/var/folders")
 SCRAP_NAME_RE = re.compile(r"shot|screen|screenshot|frame|debug|截图|抽帧|对比", re.I)
@@ -383,7 +383,9 @@ def is_web_code_path(path, git_cache=None):
     d = os.path.dirname(real)
     visited = []
     found = False
-    while d and (not (osapi.win_eq(d, home_r) or osapi.win_eq(d, home_s)) if WIN else (d != home_r and d != home_s)):
+    while d and d != home_r and d != home_s:
+        if WIN and (osapi.win_eq(d, home_r) or osapi.win_eq(d, home_s)):
+            break
         if git_cache is not None and d in git_cache:
             found = git_cache[d]
             break
@@ -633,6 +635,8 @@ def sources(days=SCAN_DAYS):
     found = []
 
     def add(kind, sid, p):
+        if WIN and not osapi.win_plain(p):
+            return
         try:
             st = os.stat(p)
         except OSError:
@@ -666,10 +670,11 @@ def sources(days=SCAN_DAYS):
     # 2. Codex: ~/.codex/sessions/**/*.jsonl 和 archived_sessions/*.jsonl（跳过 .zst）
     xroot = Path(CODEX_DIR)
     sess = xroot / "sessions"
-    if sess.exists():
+    if (osapi.win_plain(sess) and sess.exists() if WIN else sess.exists()):
         try:
             for dirpath, _, filenames in os.walk(sess):
                 if WIN:
+                    dirnames = _
                     dirnames[:] = [d for d in dirnames if d.lower() not in WIN_NOISE and osapi.win_plain(os.path.join(dirpath, d))]
                 for fn in filenames:
                     if fn.endswith(".jsonl"):
@@ -1060,7 +1065,7 @@ def purge_hidden(conn=None, now=None):
                     continue
                 real = os.path.realpath(path)
                 # 严格限定只对管理台 library/ 副本目录里的文件调用系统废纸篓
-                if _inside(real, lib_root) and not (osapi.win_eq(real, lib_root) if WIN else real == lib_root) and os.path.lexists(real):
+                if _inside(real, lib_root) and (not osapi.win_eq(real, lib_root) if WIN else real != lib_root) and os.path.lexists(real):
                     if WIN:
                         try:
                             osapi.trash([real])
@@ -1300,14 +1305,16 @@ def infer_project(file_path, known_dirs=(), conn=None):
         if not exp:
             continue
         rdir = os.path.realpath(exp)
-        key = (osapi.win_norm(rdir) or rdir).casefold() if WIN else rdir
         if WIN:
+            key = (osapi.win_norm(rdir) or rdir).casefold()
             ekey = (osapi.win_norm(exp) or exp).casefold()
             if ekey in pub or key in pub or key in seen:
                 continue
-        elif exp in pub or rdir in pub or rdir in seen:
-            continue
-        seen.add(key)
+            seen.add(key)
+        else:
+            if exp in pub or rdir in pub or rdir in seen:
+                continue
+            seen.add(rdir)
         if _inside(real, rdir) and (not osapi.win_eq(real, rdir) if WIN else real != rdir):
             cands.append((len(Path(rdir).parts), len(rdir), exp))
 

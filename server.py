@@ -414,6 +414,9 @@ def running(strict=False):
         for p in run_dir.glob("*.json"):
             try:
                 d = json.loads(p.read_text(encoding="utf-8") if WIN else p.read_text())
+                if WIN:
+                    d["_agent"] = aid
+                    d["_written"] = p.stat().st_mtime
                 found[int(d["pid"])] = d
             except (OSError, ValueError, KeyError, TypeError):
                 continue
@@ -421,7 +424,7 @@ def running(strict=False):
         return {}
     if WIN:
         try:
-            pmap = {x["pid"]: x for x in osapi.procs(fresh=True) if x["pid"]} if strict else {x["pid"]: x for x in osapi.procs()}
+            pmap = {x["pid"]: x for x in osapi.procs(fresh=strict) if x["pid"]}
             if strict and not pmap:
                 raise OSError("进程列表不可用")
         except OSError:
@@ -434,13 +437,14 @@ def running(strict=False):
             info = pmap.get(pid)
             if not info:
                 continue
-            hay = ((info.get("cmdline") or "") + " " + (info.get("exe") or "") + " " + (info.get("name") or "")).lower()
-            if any(c in hay for c in cmds_low):
+            exe = (info.get("name") or "").lower().removesuffix(".exe")
+            cmd = info.get("cmdline") or ""
+            if exe in cmds_low or exe == "node" and re.search(r"[\\/]claude-code[\\/]cli\.js(?:\"|\s|$)", cmd, re.I):
                 result[d.get("sessionId")] = {
                     "pid": pid, "tty": "??", "since": d.get("startedAt") or 0, "status": d.get("status") or "",
                     "name": "" if d.get("nameSource") == "derived" else d.get("name") or "",
                     "job": d.get("jobId") if d.get("kind") == "bg" else None,
-                    "start": info.get("start") or 0.0,
+                    "start": info.get("start") or 0.0, "agent": d["_agent"], "written": d["_written"],
                 }
         return result
     try:
@@ -903,7 +907,7 @@ def listing(query, auto=False, keep=None, doc_query=""):
     return {"rows": rows, "trash": trash, "live": live_list, "lost": lost_list, "web": len(web), "shells": [{"id": t.sid, "cwd": disk.short(t.cwd)} for t in term.open_shells()], "docs": docs.listing(doc_query), "models": usage.models(),
             "pi_models": pi.models(), "dsh_models": dsh.models(), "agents": agents.public(), "latest": latest(items, others, codex_items, pi_items, dsh_items),
             "places": places_list, "sides": sides, "branches": branches_list, "tasks": task_counts, "force": True, "repos": gitview.repos_of(repo_dirs),
-            "nap": {"after": nap.after(), "choices": list(nap.CHOICES)}, "os": "win" if WIN else "mac"}
+            "nap": {"after": nap.after(), "choices": list(nap.CHOICES)}}
 
 
 _list_lock, _list_last = threading.Lock(), {}
@@ -918,6 +922,8 @@ def shared_listing(*args):
             return hit[2]
         began = time.monotonic()
         data = listing(*args)
+        if WIN:
+            data["os"] = "win"
         got = data, hashlib.md5(json.dumps(data, sort_keys=True).encode()).hexdigest()
         _list_last["got"] = (args, began, got)
         return got
@@ -927,7 +933,10 @@ def trash_info(sid):
     if not isinstance(sid, str) or not UUID.fullmatch(sid):
         raise Fail("对话编号无效")
     try:
-        info = json.loads((TRASH / sid / "info.json").read_text())
+        if WIN:
+            info = json.loads((TRASH / sid / "info.json").read_text(encoding="utf-8"))
+        else:
+            info = json.loads((TRASH / sid / "info.json").read_text())
     except (OSError, ValueError):
         raise Fail("废纸篓里找不到这个对话")
     info["id"] = sid
@@ -1261,7 +1270,10 @@ def is_pi_id(sid):
     p = TRASH / sid / "info.json"
     if p.is_file():
         try:
-            return json.loads(p.read_text()).get("kind") == "pi"
+            if WIN:
+                return json.loads(p.read_text(encoding="utf-8")).get("kind") == "pi"
+            else:
+                return json.loads(p.read_text()).get("kind") == "pi"
         except (OSError, ValueError):
             pass
     return False
@@ -1275,7 +1287,10 @@ def is_dsh_id(sid):
     p = TRASH / sid / "info.json"
     if p.is_file():
         try:
-            return json.loads(p.read_text()).get("kind") == "dsh"
+            if WIN:
+                return json.loads(p.read_text(encoding="utf-8")).get("kind") == "dsh"
+            else:
+                return json.loads(p.read_text()).get("kind") == "dsh"
         except (OSError, ValueError):
             pass
     return False
@@ -1630,6 +1645,8 @@ def origin(d):
 
 def new_file(name):
     name = re.sub(r"[\x00-\x1f\x7f/:\\]", "_", os.path.basename(name)).strip().lstrip(".")[-120:] or "文件"
+    if WIN and (osapi.win_valid_name(name) or not osapi.win_plain(FILES)):
+        raise Fail("文件路径无效")
     FILES.mkdir(mode=0o700, exist_ok=True)
     box = FILES / (time.strftime("%Y%m%d-%H%M%S-") + secrets.token_hex(3))
     box.mkdir(mode=0o700)
@@ -1642,6 +1659,8 @@ def split_files(files):
     if not isinstance(files, list) or len(files) > 50:
         raise Fail("一次最多带 50 个文件")
     for p in files:
+        if WIN and not osapi.win_plain(p):
+            raise Fail("文件路径无效")
         if not isinstance(p, str) or not os.path.isabs(p) or re.search(r"[\x00-\x1f]", p) or not os.path.exists(p):
             raise Fail("文件已经不在了：" + str(p))
         ext = Path(p).suffix.lower()
@@ -1691,12 +1710,23 @@ def web_begin(sid, cwd, args, text, images, kind="claude"):
         web_start(sid, cwd, [*args, "--", text], kind)
 
 
+def _stop_job(sid, kind, run):
+    job = run.get("job")
+    fresh = _running_strict(running)
+    if (not isinstance(job, str) or not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_-]*", job)
+            or [k for k, r in fresh.items() if r.get("job") == job] != [sid]
+            or not run.get("start") or fresh[sid].get("start") != run["start"] or fresh[sid]["pid"] != run["pid"]
+            or fresh[sid].get("agent") != kind or fresh[sid].get("written", 0) < run["start"]):
+        raise Fail("无法确认后台任务，请手动退出")
+    usage.shell(agents.argv(kind, ["claude", "stop", job]), 30, aid=kind)
+
+
 def take_back(sid, run, kind="claude"):
     """对话被转成了 Claude 的后台代理：空闲时用官方命令停掉（记录保留），好在网页里接上。"""
     if run["status"] != "idle":  # 包括 shell：话说完了，但后台命令还在跑
         raise Fail("这个对话正在后台执行，等它做完再发")
     if WIN:
-        usage.shell(agents.argv(kind, ["claude", "stop", run["job"]]), 30, aid=kind)
+        _stop_job(sid, kind, run)
     else:
         usage.shell(agents.argv(kind, ["claude", "stop", run["job"]]), 30)
     for _ in range(30):
@@ -2187,7 +2217,10 @@ def web_new(cwd, text, skip, files=None, model="", kind="claude"):
     pi_model = check_pi_model(model) if kind == "pi" else ""
     dsh_model = check_dsh_model(model) if kind == "dsh" else ""
     text, images = message(text, files)
-    cwd = os.path.expanduser(cwd) if isinstance(cwd, str) else ""
+    if WIN:
+        cwd = disk.full(cwd)
+    else:
+        cwd = os.path.expanduser(cwd) if isinstance(cwd, str) else ""
     if not os.path.isabs(cwd) or not os.path.isdir(cwd):
         raise Fail("目录不存在：" + (cwd or "未选择"))
     sid = str(uuid.uuid4())
@@ -2209,7 +2242,10 @@ def web_new(cwd, text, skip, files=None, model="", kind="claude"):
 def shell(d):
     """网页里的普通终端：open 在某个文件夹里开一个，close 关掉（里面有程序在跑时先问）。"""
     if d.get("do") == "open":
-        cwd = os.path.expanduser(d["cwd"]) if isinstance(d.get("cwd"), str) else ""
+        if WIN:
+            cwd = disk.full(d.get("cwd"))
+        else:
+            cwd = os.path.expanduser(d["cwd"]) if isinstance(d.get("cwd"), str) else ""
         if not os.path.isabs(cwd) or not os.path.isdir(cwd):
             raise Fail("目录不存在：" + (cwd or "未选择"))
         sid = str(uuid.uuid4())
@@ -2316,7 +2352,10 @@ def nap_once(now=None):
 
 def theme():
     try:
-        return str(json.loads(SETTINGS.read_text()).get("theme") or "dark")
+        if WIN:
+            return str(json.loads(SETTINGS.read_text(encoding="utf-8")).get("theme") or "dark")
+        else:
+            return str(json.loads(SETTINGS.read_text()).get("theme") or "dark")
     except (OSError, ValueError, AttributeError):
         return "dark"
 
@@ -2544,7 +2583,7 @@ def force_end(sid):
         raise Fail("这个对话在 ChatGPT App 里开着，强行结束会把整个 App 关掉，请在 App 里关掉它再删除")
     if run.get("job"):
         if WIN:
-            usage.shell(agents.argv(kind_of(sid), ["claude", "stop", run["job"]]), 30, aid=kind_of(sid))
+            _stop_job(sid, kind_of(sid), run)
         else:
             usage.shell(agents.argv(kind_of(sid), ["claude", "stop", run["job"]]), 30)
     else:
@@ -3192,8 +3231,10 @@ class Handler(BaseHTTPRequestHandler):
         if u.path == "/ping" and self.allowed(False):
             return self.send(200, "claude-sessions", "text/plain")
         if u.path == "/" and self.allowed(False):
-            html = (HERE / "index.html").read_text(encoding="utf-8") if WIN else (HERE / "index.html").read_text()
-            return self.send(200, html.replace("__TOKEN__", TOKEN).replace("__THUMB__", THUMB), "text/html")
+            if WIN:
+                html = (HERE / "index.html").read_text(encoding="utf-8")
+                return self.send(200, html.replace("__TOKEN__", TOKEN).replace("__THUMB__", THUMB), "text/html")
+            return self.send(200, (HERE / "index.html").read_text().replace("__TOKEN__", TOKEN).replace("__THUMB__", THUMB), "text/html")
         if u.path in VENDOR and self.allowed(False):
             return self.send(200, (HERE / u.path[1:]).read_bytes(), VENDOR[u.path])
         if u.path == "/api/term" and self.allowed():

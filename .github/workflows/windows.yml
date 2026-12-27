@@ -12,74 +12,49 @@ permissions:
 
 jobs:
   windows:
-    runs-on: windows-latest
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
+        os: [windows-latest, windows-2022]
         python-version: ['3.11', '3.13']
 
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        timeout-minutes: 3
 
-      - name: Setup Python ${{ matrix.python-version }}
-        uses: actions/setup-python@v5
+      - uses: actions/setup-python@v5
+        timeout-minutes: 4
         with:
           python-version: ${{ matrix.python-version }}
 
-      - name: Run Windows OS tests
+      - name: Windows API, launcher and server smoke tests
         shell: pwsh
-        run: python -X utf8 -m unittest discover -s tests -p "test_win_os.py" -v
+        timeout-minutes: 5
+        run: |
+          $env:CCDESK_TEST_LOGS = Join-Path $env:RUNNER_TEMP 'ccdesk-logs'
+          New-Item -ItemType Directory -Force $env:CCDESK_TEST_LOGS | Out-Null
+          python -X utf8 -u tests/test_win_os.py -v 2>&1 | Tee-Object "$env:CCDESK_TEST_LOGS/os.txt"
+          exit $LASTEXITCODE
 
-      - name: Run Windows Terminal tests (if present)
+      - name: ConPTY and keeper tests
         if: ${{ !cancelled() }}
         shell: pwsh
+        timeout-minutes: 7
         run: |
-          if (Test-Path "tests/test_win_term.py") {
-            python -X utf8 -m unittest discover -s tests -p "test_win_term.py" -v
-          } else {
-            Write-Host "tests/test_win_term.py not present yet, skipping"
-          }
+          $logs = Join-Path $env:RUNNER_TEMP 'ccdesk-logs'
+          New-Item -ItemType Directory -Force $logs | Out-Null
+          python -X utf8 -u tests/test_win_term.py -v 2>&1 | Tee-Object "$logs/term.txt"
+          exit $LASTEXITCODE
 
-      - name: Server smoke test
-        if: ${{ !cancelled() }}
-        shell: pwsh
-        run: |
-          $ErrorActionPreference = 'Stop'
-          $tmpHome = Join-Path $env:RUNNER_TEMP ("ccdesk-smoke-" + [guid]::NewGuid().ToString('N'))
-          New-Item -ItemType Directory -Path $tmpHome | Out-Null
-          $env:USERPROFILE = $tmpHome
-          $env:HOME = $tmpHome
-          $env:CS_PORT = '48921'
-          $env:CS_RULES_HOME = $tmpHome
-          $env:CS_SPEND_DB = Join-Path $tmpHome 'spend.db'
-          $env:CS_LIB_DB = Join-Path $tmpHome 'lib.db'
-          $outLog = Join-Path $tmpHome 'server.out.log'
-          $errLog = Join-Path $tmpHome 'server.err.log'
-
-          $proc = Start-Process -FilePath python -ArgumentList @('-X', 'utf8', 'server.py') `
-            -WindowStyle Hidden -RedirectStandardOutput $outLog -RedirectStandardError $errLog -PassThru
-          try {
-            $up = $false
-            for ($i = 0; $i -lt 60; $i++) {
-              if ($proc.HasExited) { break }
-              try {
-                $r = Invoke-WebRequest -UseBasicParsing -Uri 'http://127.0.0.1:48921/ping' -TimeoutSec 2
-                if ($r.Content.Trim() -eq 'claude-sessions') { $up = $true; break }
-              } catch {}
-              Start-Sleep -Milliseconds 100
-            }
-            if (-not $up) {
-              if (Test-Path $errLog) { Get-Content $errLog }
-              throw 'server.py failed to answer /ping'
-            }
-            $html = (Invoke-WebRequest -UseBasicParsing -Uri 'http://127.0.0.1:48921/' -TimeoutSec 5).Content
-            if ($html -notmatch 'TOKEN="([^"]+)"') { throw 'missing TOKEN in index.html' }
-            $tok = $Matches[1]
-            $list = Invoke-RestMethod -Uri 'http://127.0.0.1:48921/api/list' -Headers @{ 'X-Token' = $tok } -TimeoutSec 10
-            if ($list.os -ne 'win') { throw "expected os=win, got $($list.os)" }
-            Invoke-RestMethod -Method Post -Uri 'http://127.0.0.1:48921/api/quit' -Headers @{ 'X-Token' = $tok } -Body '{}' -ContentType 'application/json' -TimeoutSec 5 | Out-Null
-            $proc.WaitForExit(10000) | Out-Null
-          } finally {
-            if (-not $proc.HasExited) { $proc.Kill() }
-          }
+      - name: Upload diagnostics
+        if: failure()
+        uses: actions/upload-artifact@v4
+        timeout-minutes: 2
+        with:
+          name: windows-${{ matrix.os }}-py${{ matrix.python-version }}
+          path: |
+            ${{ runner.temp }}/ccdesk-logs/*.txt
+            ${{ runner.temp }}/ccdesk-logs/**/server*.log
+          retention-days: 7

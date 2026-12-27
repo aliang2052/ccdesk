@@ -5,6 +5,14 @@ from contextlib import suppress
 from pathlib import Path
 from unittest import mock
 
+if sys.platform == "win32" and __name__ == "__main__":
+    # 模块导入时就会记住家目录、读配置和计算 keeper 地址。
+    _tmp = tempfile.TemporaryDirectory()
+    _home = str(Path(_tmp.name).resolve())
+    os.environ.update(HOME=_home, USERPROFILE=_home, LOCALAPPDATA=_home, APPDATA=_home,
+                      CS_RULES_HOME=_home, DSH_HOME=_home, CS_PORT="49287")
+    os.environ.pop("CCDESK_DSH_RUN", None)
+
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 import conpty, ipc, keeper, plat, term
@@ -456,6 +464,7 @@ class Windows(Isolated):
         self.assertTrue(r["ok"], r)
         kid = r["id"]
         with self.client.open_stream(kid)[0] as s:
+            s.settimeout(15)
             data = bytearray()
             while b"KEEP_ME" not in data:
                 k, payload = term._recv_frame(s)

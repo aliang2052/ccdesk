@@ -208,8 +208,10 @@ def _search_agy(files, raw_checks, low_checks, lows, cancelled):
             alive = {p.stem for p in (agy.ROOT / "conversations").glob("*.db")}
             info = {}
             if db_path.exists():
-                db_uri = db_path.resolve().as_uri() + "?mode=ro" if WIN else f"file:{db_path}?mode=ro"
-                c = sqlite3.connect(db_uri, uri=True, timeout=1)
+                if WIN:
+                    c = sqlite3.connect(db_path.resolve().as_uri() + "?mode=ro", uri=True, timeout=1)
+                else:
+                    c = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True, timeout=1)
                 try:
                     c.row_factory = sqlite3.Row
                     info = {r["conversation_id"]: dict(r) for r in c.execute(
@@ -222,8 +224,10 @@ def _search_agy(files, raw_checks, low_checks, lows, cancelled):
     elif not files and db_path.exists():
         # 索引库存在但列表为空时核对一次，以免索引库损坏被静默吞掉
         try:
-            db_uri = db_path.resolve().as_uri() + "?mode=ro" if WIN else f"file:{db_path}?mode=ro"
-            c = sqlite3.connect(db_uri, uri=True, timeout=1)
+            if WIN:
+                c = sqlite3.connect(db_path.resolve().as_uri() + "?mode=ro", uri=True, timeout=1)
+            else:
+                c = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True, timeout=1)
             try:
                 c.execute("select 1 from conversation_summaries limit 1").fetchone()
             finally:

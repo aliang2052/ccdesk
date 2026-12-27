@@ -106,6 +106,8 @@ def saved(ids=None):
 
 
 def read(p):
+    if WIN and not osapi.win_plain(p):
+        raise Problem("规则文件路径无效")
     try:
         with open(p, encoding="utf-8", newline="") as f:  # 不改动原来的换行方式
             return f.read()
@@ -143,6 +145,20 @@ def listing():
     return {"rules": d, "files": out}
 
 
+def _write_win(p, text):
+    import tempfile
+    if not osapi.win_plain(p):
+        raise Problem("规则文件路径无效")
+    p.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(dir=p.parent)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="") as f:
+            f.write(text)
+        osapi.replace_retry(tmp, p)
+    finally:
+        Path(tmp).unlink(missing_ok=True)
+
+
 def save(d):
     if not isinstance(d, dict) or not isinstance(d.get("all"), str):
         raise Problem("请求无效")
@@ -173,7 +189,15 @@ def save(d):
                 text = (rest.rstrip("\n") + "\n\n" if rest.strip() else "") + f"{HEAD}\n{body}\n{TAIL}\n"
             if text != old:
                 jobs.append((k, p, old, text))
+        if WIN:
+            if not osapi.win_plain(SAVED) or not osapi.win_plain(OLD):
+                raise Problem("规则保存路径无效")
         for k, p, old, text in jobs:
+            if WIN:
+                if old:
+                    _write_win(OLD / f"{k}-{time.strftime('%Y%m%d-%H%M%S')}-{time.time_ns()}-{p.name}", old)
+                _write_win(p, text)
+                continue
             real = Path(os.path.realpath(p))  # 是链接的话，改它指向的文件，不把链接换掉
             real.parent.mkdir(parents=True, exist_ok=True)
             if old:
@@ -184,17 +208,14 @@ def save(d):
                 f.write(text)
             if real.exists():
                 shutil.copymode(real, tmp)
-            if WIN:
-                osapi.replace_retry(tmp, real)
-            else:
-                tmp.replace(real)
+            tmp.replace(real)
         merged = {k: v for k, v in prev.items() if isinstance(v, str)}
         merged.update(new)
-        SAVED.parent.mkdir(parents=True, exist_ok=True)
-        tmp = SAVED.with_suffix(".tmp")
-        tmp.write_text(json.dumps(merged, ensure_ascii=False), encoding="utf-8")
         if WIN:
-            osapi.replace_retry(tmp, SAVED)
+            _write_win(SAVED, json.dumps(merged, ensure_ascii=False))
         else:
+            SAVED.parent.mkdir(parents=True, exist_ok=True)
+            tmp = SAVED.with_suffix(".tmp")
+            tmp.write_text(json.dumps(merged, ensure_ascii=False), encoding="utf-8")
             tmp.replace(SAVED)
     return "已保存，新开的对话都会照着做" if any(new.values()) else "已清空"

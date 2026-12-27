@@ -6,7 +6,8 @@ from pathlib import Path
 import osapi
 
 WIN = sys.platform == "win32"
-fcntl = None if WIN else __import__("fcntl")
+if not WIN:
+    import fcntl
 
 HERE = Path(__file__).resolve().parent
 HOME = Path.home()

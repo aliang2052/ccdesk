@@ -7,6 +7,8 @@ import socket
 import subprocess
 import sys
 import threading
+import tempfile
+import stat
 import time
 from http.server import ThreadingHTTPServer
 
@@ -193,18 +195,22 @@ def win_plain(path):
         return True
     cur = raw[:2] + "\\"
     try:
-        if _load_dlls()["k32"].GetDriveTypeW(cur) != DRIVE_FIXED:
+        k32 = _load_dlls().get("k32")
+        if not k32 or k32.GetDriveTypeW(cur) != DRIVE_FIXED:
             return False
         for part in parts:
-            cur = os.path.join(cur, part)
-            st = os.lstat(cur)
+            child = os.path.join(cur, part)
+            try:
+                st = os.lstat(child)
+            except FileNotFoundError:
+                break
             if st.st_file_attributes & FILE_ATTRIBUTE_REPARSE_POINT:
                 return False
-    except FileNotFoundError:
-        return True
+            cur = child
+        # 自定义的 8.3 别名可以没有波浪号。
+        return win_eq(cur, os.path.realpath(cur, strict=True))
     except OSError:
         return False
-    return True
 
 
 def win_below(path, root):
@@ -429,6 +435,13 @@ def _filetime_to_epoch(ft):
 
 def _load_dlls():
     """延迟加载并完整声明 argtypes/restype；单元测试可通过覆写 _dlls 注入假 DLL。"""
+    try:
+        return _bind_dlls()
+    except (AttributeError, OSError):
+        return {}
+
+
+def _bind_dlls():
     with _dll_lock:
         if _dlls:
             return _dlls
@@ -653,7 +666,7 @@ def cwd(pid):
     if not d or type(pid) is not int or not 0 < pid < 2**32:
         return ""
     k32, nt = d["k32"], d["nt"]
-    h = k32.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_VM_READ, False, pid)
+    h = k32.OpenProcess(PROCESS_QUERY_INFORMATION | PROCESS_VM_READ, False, pid)
     if not h:
         return ""
     try:
@@ -687,7 +700,7 @@ def env_session_id(pid):
     if not d or type(pid) is not int or not 0 < pid < 2**32:
         return None
     k32, nt = d["k32"], d["nt"]
-    h = k32.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_VM_READ, False, pid)
+    h = k32.OpenProcess(PROCESS_QUERY_INFORMATION | PROCESS_VM_READ, False, pid)
     if not h:
         return None
     try:
@@ -968,7 +981,7 @@ def _nuke_on_delete_enabled(k32, drive_root):
 
 def _preflight_trash(paths, k32=None, sh32=None):
     """回收站前置校验：网络盘、移动盘、超长路径、禁用回收站一律拒绝，绝不允许静默永久删除。"""
-    clean = []
+    clean, checked = [], set()
     for raw in paths:
         s = str(raw)
         if not s or "\0" in s:
@@ -985,6 +998,10 @@ def _preflight_trash(paths, k32=None, sh32=None):
         drv = win_drive(norm)
         if not drv:
             raise OSError("该路径不支持回收站，未删除")
+        clean.append(norm)
+        if drv in checked:
+            continue
+        checked.add(drv)
         if k32 is not None:
             if int(k32.GetDriveTypeW(drv)) != DRIVE_FIXED:
                 raise OSError("非本地固定磁盘不支持回收站，未删除")
@@ -995,7 +1012,6 @@ def _preflight_trash(paths, k32=None, sh32=None):
             info.cbSize = ctypes.sizeof(info)
             if sh32.SHQueryRecycleBinW(drv, ctypes.byref(info)) != 0:
                 raise OSError(f"{drv} 回收站不可用，未删除")
-        clean.append(norm)
     return clean
 
 
@@ -1115,6 +1131,60 @@ def _trash_sta(d, clean):
         ole32.CoUninitialize()
 
 
+_trash_lock = threading.Lock()
+
+
+def _protected_trash(d, clean):
+    # Shell 的回收标志只表示意图。先保留同卷硬链接，回收未确认时绝不移除最后一份。
+    dirs, links = [], []
+    def protect(src, dst):
+        st = os.lstat(src)
+        if getattr(st, "st_file_attributes", 0) & FILE_ATTRIBUTE_REPARSE_POINT:
+            raise OSError("不能回收链接目录")
+        if stat.S_ISDIR(st.st_mode):
+            os.mkdir(dst)
+            dirs.append((src, dst))
+            for name in os.listdir(src):
+                protect(os.path.join(src, name), os.path.join(dst, name))
+        elif stat.S_ISREG(st.st_mode):
+            os.link(src, dst)
+            links.append((src, dst, st))
+        else:
+            raise OSError("不支持回收此文件")
+
+    confirmed = False
+    try:
+        for path in clean:
+            parent, name = os.path.split(path)
+            backup = tempfile.mkdtemp(prefix=".ccdesk-save-", dir=parent)
+            dirs.append((None, backup))
+            protect(path, os.path.join(backup, name))
+        _trash_sta(d, clean)
+        confirmed = True
+    finally:
+        saved = []
+        for src, dst, st in reversed(links):
+            try:
+                cur = os.lstat(dst)
+                if (os.path.samestat(cur, st) and cur.st_nlink > st.st_nlink and
+                        (confirmed or os.path.samefile(src, dst))):
+                    os.unlink(dst)
+                    continue
+            except OSError:
+                pass
+            saved.append(dst)
+        for src, folder in reversed(dirs):
+            if src and not confirmed and not os.path.isdir(src):
+                saved.append(folder)
+                continue
+            try:
+                os.rmdir(folder)
+            except OSError:
+                pass
+        if saved:
+            raise OSError("回收未确认，已保留副本：" + saved[0])
+
+
 def trash(paths):
     """把一个或多个文件/文件夹移到 Windows 回收站；无法进回收站时抛 OSError，绝不永久删除。"""
     if isinstance(paths, (str, os.PathLike)):
@@ -1125,13 +1195,24 @@ def trash(paths):
     d = _load_dlls()
     if not d:
         raise OSError("仅支持 Windows")
-    clean = _preflight_trash(items, k32=d["k32"], sh32=d["sh32"])
     # 独立 STA 线程执行 COM，避免当前线程已处于 MTA（RPC_E_CHANGED_MODE）导致失败
     err = [None]
 
     def worker():
         try:
-            _trash_sta(d, clean)
+            with _trash_lock:
+                clean = _preflight_trash(items, k32=d["k32"], sh32=d["sh32"])
+                clean = list(dict.fromkeys(clean))
+                names = {p.lower() for p in clean}
+                if len(names) != len(clean):
+                    raise OSError("回收路径重复")
+                for path in clean:
+                    parent = os.path.dirname(path)
+                    while parent != os.path.dirname(parent):
+                        if parent.lower() in names:
+                            raise OSError("不能同时回收文件夹和其中的文件")
+                        parent = os.path.dirname(parent)
+                _protected_trash(d, clean)
         except BaseException as e:
             err[0] = e
 

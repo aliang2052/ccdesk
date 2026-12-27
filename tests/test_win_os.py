@@ -9,10 +9,20 @@ import subprocess
 import sys
 import tempfile
 import time
+import threading
+import io
 import unittest
 from pathlib import Path
 from unittest import mock
-from urllib.request import Request, urlopen
+from urllib.request import Request, build_opener, ProxyHandler
+
+if sys.platform == "win32" and __name__ == "__main__":
+    # 模块导入时就会记住家目录、读配置和计算 keeper 地址。
+    _tmp = tempfile.TemporaryDirectory()
+    _home = str(Path(_tmp.name).resolve())
+    os.environ.update(HOME=_home, USERPROFILE=_home, LOCALAPPDATA=_home, APPDATA=_home,
+                      CS_RULES_HOME=_home, DSH_HOME=_home, CS_PORT="49287")
+    os.environ.pop("CCDESK_DSH_RUN", None)
 
 ROOT = Path(__file__).resolve().parent.parent
 if str(ROOT) not in sys.path:
@@ -28,6 +38,12 @@ import look
 import nap
 import osapi
 import pi
+import plat
+import rules
+import term
+import usage
+import branch
+import library
 import server
 
 
@@ -112,6 +128,8 @@ class WinPathAndSafetyTests(unittest.TestCase):
         with mock.patch.object(disk, "WIN", True), \
              mock.patch.object(disk, "HOME", r"C:\Users\Alice"), \
              mock.patch.object(disk, "APPS", {r"C:\Users\Alice\work\claude-sessions"}), \
+             mock.patch.object(osapi, "win_plain", side_effect=osapi.win_isabs), \
+             mock.patch.object(osapi, "win_below", side_effect=osapi.win_inside), \
              mock.patch("os.path.realpath", side_effect=lambda p: p):
             for blocked in (
                 r"\\server\share\dir\file.txt",
@@ -133,7 +151,7 @@ class WinPathAndSafetyTests(unittest.TestCase):
             self.assertEqual(ok_p, r"C:\Users\Alice\Desktop\notes\todo.txt")
 
     def test_preflight_trash_never_nukes(self):
-        with mock.patch("os.path.lexists", return_value=True):
+        with mock.patch("os.path.lexists", return_value=True), mock.patch.object(osapi, "win_plain", return_value=True):
             # UNC 拒绝
             with self.assertRaises(OSError):
                 osapi._preflight_trash([r"\\server\share\a.txt"])
@@ -183,6 +201,7 @@ class WinPathAndSafetyTests(unittest.TestCase):
 
 class FakeWin32ProcessLogicTests(unittest.TestCase):
     def test_alive_and_end_verify_start_time(self):
+        self.enterContext(mock.patch.object(ctypes, "get_last_error", return_value=87, create=True))
         closed = []
         terminated = []
 
@@ -210,8 +229,12 @@ class FakeWin32ProcessLogicTests(unittest.TestCase):
             # 启动时间为空 -> 绝不结束
             self.assertFalse(osapi.end(42, None, hard=True))
             self.assertEqual(terminated, [])
-            # 启动时间吻合 -> 结束
-            self.assertTrue(osapi.end(42, 1700000100.5, hard=True))
+            self.assertFalse(osapi.end(42, 1700000100.5, hard=True))
+            self.assertFalse(osapi.end(42, 1700000100.0))
+            self.assertFalse(osapi.end(99, 1700000100.0, hard=True))
+            self.assertFalse(osapi.end(2**32 + 42, 1700000100.0, hard=True))
+            self.assertEqual(terminated, [])
+            self.assertTrue(osapi.end(42, 1700000100.0, hard=True))
             self.assertEqual(terminated, [(142, 1)])
             self.assertIn(142, closed)
 
@@ -295,6 +318,204 @@ class FakeWin32ProcessLogicTests(unittest.TestCase):
         self.assertIn("/ping", ps_text.replace("${Url}ping", "/ping"))
 
 
+class ReviewTests(unittest.TestCase):
+    def test_layout(self):
+        wide = ctypes.sizeof(ctypes.c_void_p) == 8
+        for cls, size, align in (
+            (osapi._FILETIME, 8, 4), (osapi._GUID, 16, 4),
+            (osapi._PROCESSENTRY32W, 568 if wide else 556, 8 if wide else 4),
+            (osapi._PROCESS_MEMORY_COUNTERS, 72 if wide else 40, 8 if wide else 4),
+            (osapi._PROCESS_BASIC_INFORMATION, 48 if wide else 24, 8 if wide else 4),
+            (osapi._UNICODE_STRING, 16 if wide else 8, 8 if wide else 4),
+            (osapi._RM_UNIQUE_PROCESS, 12, 4), (osapi._RM_PROCESS_INFO, 668, 4),
+            (osapi._SHQUERYRBINFO, 24 if wide else 20, 8 if wide else 1),
+        ):
+            self.assertEqual((ctypes.sizeof(cls), ctypes.alignment(cls)), (size, align), cls.__name__)
+        self.assertEqual(osapi._RM_PROCESS_INFO.ApplicationType.offset, 652)
+        self.assertEqual(osapi._PROCESSENTRY32W.szExeFile.offset, 44 if wide else 36)
+
+    def test_com_veto(self):
+        sink = osapi._RecycleSink()
+        self.assertEqual(len(sink.methods), 19)
+        self.assertLess(sink.methods[11](sink.ptr, 0, 42), 0)
+        self.assertTrue(sink.failed)
+        sink = osapi._RecycleSink()
+        self.assertEqual(sink.methods[11](sink.ptr, 0x80, 42), 0)
+        self.assertLess(sink.methods[12](sink.ptr, 0x80, 42, 0, None), 0)
+        self.assertEqual(sink.after, 0)
+
+    def test_trash_fallback(self):
+        with tempfile.TemporaryDirectory() as td:
+            folder = Path(td) / "中文"
+            folder.mkdir()
+            src = folder / "x"
+            src.write_bytes(b"data")
+            with mock.patch.object(osapi, "_trash_sta", side_effect=OSError("cancel")):
+                with self.assertRaisesRegex(OSError, "cancel"):
+                    osapi._protected_trash({}, [str(folder)])
+            self.assertEqual(list(Path(td).iterdir()), [folder])
+            self.assertEqual(src.read_bytes(), b"data")
+            with mock.patch.object(osapi, "_trash_sta", side_effect=lambda *_: src.unlink()):
+                with self.assertRaisesRegex(OSError, "已保留副本"):
+                    osapi._protected_trash({}, [str(folder)])
+            self.assertEqual(next(Path(td).glob(".ccdesk-save-*/中文/x")).read_bytes(), b"data")
+
+    def test_trash_empty_folder(self):
+        with tempfile.TemporaryDirectory() as td:
+            src = Path(td) / "empty"
+            src.mkdir()
+            def abort(*args):
+                src.rmdir()
+                raise OSError("cancel")
+            with mock.patch.object(osapi, "_trash_sta", side_effect=abort):
+                with self.assertRaisesRegex(OSError, "已保留副本"):
+                    osapi._protected_trash({}, [str(src)])
+            self.assertTrue(next(Path(td).glob(".ccdesk-save-*/empty")).is_dir())
+
+    def test_trash_move(self):
+        with tempfile.TemporaryDirectory() as td:
+            src = Path(td) / "x"
+            src.write_bytes(b"data")
+            dest = Path(td) / "recycled"
+            with mock.patch.object(osapi, "_trash_sta", side_effect=lambda *_: src.rename(dest)):
+                osapi._protected_trash({}, [str(src)])
+            self.assertEqual(list(Path(td).iterdir()), [dest])
+            self.assertEqual(dest.stat().st_nlink, 1)
+
+    def test_library_sources(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        sess = root / "sessions"
+        for sub in ("2026", "junction"):
+            (sess / sub).mkdir(parents=True)
+            (sess / sub / "test.jsonl").touch()
+        self.enterContext(mock.patch.multiple(library, WIN=True, CODEX_DIR=root, CLAUDE_DIR=root / "claude",
+                                              PI_DIR=root / "pi", AGY_DIR=root / "agy"))
+        self.enterContext(mock.patch.object(agents, "claude_roots", return_value=[]))
+        self.enterContext(mock.patch.object(dsh, "session_files", return_value=[]))
+        with mock.patch.object(osapi, "win_plain", side_effect=lambda p: "junction" not in Path(p).parts):
+            self.assertEqual([p for _, _, p in library.sources()], [sess / "2026/test.jsonl"])
+
+    def test_rm_batches(self):
+        paths = [f"{i}.lock" for i in range(1024)]
+        def probe(rm, batch):
+            return [42] if paths[300] in batch else []
+        with mock.patch.object(osapi, "_load_dlls", return_value={"rm": object()}), \
+             mock.patch.object(osapi, "_rm_query_one", side_effect=probe) as call:
+            got = osapi.holders(paths)
+            self.assertEqual([p for p in got if got[p]], [paths[300]])
+            self.assertEqual(call.call_count, 20)
+            call.side_effect = OSError("busy")
+            with self.assertRaises(OSError):
+                osapi.holders(paths, strict=True)
+
+    def test_rm_cache(self):
+        sid = "1" * 36
+        with tempfile.TemporaryDirectory() as td:
+            folder = Path(td)
+            p = folder / (sid + ".lock")
+            p.touch()
+            with mock.patch.object(osapi, "_rm_cache", {}), \
+                 mock.patch.object(osapi, "holders", return_value={str(p): []}) as probe, \
+                 mock.patch.object(threading, "Thread") as worker:
+                for _ in range(20):
+                    self.assertEqual(osapi.lock_holders(folder, cached=True), {})
+                worker.assert_called_once()
+                probe.assert_not_called()
+                worker.call_args.kwargs["target"]()
+                self.assertEqual(osapi.lock_holders(folder, cached=True), {})
+                worker.assert_called_once()
+                probe.return_value = {str(p): [42]}
+                self.assertEqual(osapi.lock_holders(folder, True, sid)[str(p)], [42])
+                self.assertEqual(probe.call_count, 2)
+
+    def test_external_pid_not_ours(self):
+        sid = "1" * 36
+        with mock.patch.object(server, "WIN", True), mock.patch.object(term, "of", return_value=None), \
+             mock.patch.object(server, "is_codex_id", return_value=True), \
+             mock.patch.object(codex, "running", return_value={sid: dict(pid=123, start=100, tty="??", near=[])}), \
+             mock.patch.object(osapi, "end") as end:
+            with self.assertRaises(server.Fail):
+                server.force_end(sid)
+            end.assert_not_called()
+
+    def test_job_reuse(self):
+        run = dict(job="abc", start=12, pid=72, agent="custom", written=14)
+        with mock.patch.object(server, "_running_strict") as fresh, mock.patch.object(usage, "shell") as shell:
+            for changed in (dict(start=13), dict(written=11), dict(agent="other"), dict(pid=71)):
+                fresh.return_value = {"a": dict(run, **changed)}
+                with self.assertRaises(server.Fail):
+                    server._stop_job("a", "custom", run)
+            shell.assert_not_called()
+            fresh.return_value = {"a": run}
+            with mock.patch.object(agents, "argv", side_effect=lambda aid, cmd: cmd):
+                server._stop_job("a", "custom", run)
+            shell.assert_called_once_with(["claude", "stop", "abc"], 30, aid="custom")
+
+    def test_agent_children(self):
+        fake = mock.Mock()
+        fake.stdin = io.StringIO()
+        fake.stdout = io.StringIO("hello\n")
+        proc = mock.Mock(return_value=fake)
+        self.enterContext(mock.patch.multiple(term, WIN=True, plat=plat, create=True))
+        self.enterContext(mock.patch.object(plat, "PipeProcess", proc))
+        self.enterContext(mock.patch.object(term, "environment", return_value={"PATH": "test"}))
+        self.enterContext(mock.patch.object(agents, "WIN", True))
+        self.enterContext(mock.patch.object(agents, "get", side_effect=lambda aid: dict(command=aid, proxy="http://" + aid)))
+        self.assertEqual(usage.shell(["claude", "-p"]), "hello\n")
+        self.assertEqual(proc.call_args.args[1]["HTTP_PROXY"], "http://claude")
+        self.assertEqual(term.agent_env("alt")["HTTP_PROXY"], "http://alt")
+        sid = "11111111-1111-1111-1111-111111111111"
+        fake.stdin = io.StringIO()
+        fake.stdout = io.StringIO(json.dumps({"id": 1, "result": {"thread": {"id": sid}}}))
+        self.assertEqual(branch.codex_app_server_fork("old", "turn"), sid)
+        self.assertEqual(proc.call_args.args[1]["HTTPS_PROXY"], "http://codex")
+        with mock.patch.object(codex, "WIN", True), mock.patch.object(osapi, "_resolve_argv", side_effect=lambda a, env: a), \
+             mock.patch.object(subprocess, "run", return_value=mock.Mock(returncode=0)) as run:
+            self.assertEqual(codex.official("archive", sid), "")
+            self.assertEqual(run.call_args.kwargs["env"]["HTTP_PROXY"], "http://codex")
+
+    def test_path_forms(self):
+        for bad in ("C:x", r"\\?/C:/x", r"//.\C:/x", r"C:/x:N", r"C:\x\COM¹.md", r"C:\a.\x", r"C:\CONOUT$"):
+            self.assertFalse(osapi.win_isabs(bad), bad)
+        self.assertFalse(osapi.win_inside(r"C:\strasse\a", r"C:\straße"))
+        self.assertFalse(osapi.win_plain(r"C:\root\GIT~1\config"))
+        self.assertFalse(osapi.win_expand(r"~\D:\else", r"C:\home"))
+        with mock.patch.object(look, "WIN", True), mock.patch.object(gitview, "WIN", True):
+            for rel in ("GIT~1/config", "a/.GiT/config", "a/b. /f", "C:x", r"..\x", "f:ads"):
+                with self.assertRaises(gitview.Problem):
+                    gitview._validate_rel_path(r"C:\repo", rel)
+            for rel in ("GIT~1/config", ".secret", "a/../x", "f:ads", "/abs", r"\\?\C:\x", "CON.txt"):
+                with self.assertRaises(disk.Problem):
+                    look.web_file(r"C:\repo", rel)
+        with mock.patch.object(agents, "WIN", True), mock.patch.object(agents, "HOME", Path(r"C:\home")):
+            cfg = dict(id="test", name="工具", color="#234567", mark="T", command="test", dir=r"C:\home\cfg")
+            for k, v in (("dir", r"~\D:\root"), ("dir", r"~\..\etc"), ("command", "C:test"), ("command", "app.exe:stream")):
+                with self.assertRaises(agents.Problem):
+                    agents._validate_custom(dict(cfg, **{k: v}), set(), set(), False)
+
+    @unittest.skipUnless(shutil.which("node"), "未安装 Node")
+    def test_frontend_separators(self):
+        html = (ROOT / "index.html").read_text(encoding="utf-8")
+        decls = "\n".join(line for line in html.splitlines() if line.startswith(("const pathBase=", "const isRelPath=", "const baseName=")))
+        decls += "\n" + html.split("/* GIT_RULES_START */")[1].split("/* GIT_RULES_END */")[0]
+        js = r"""
+const assert=require("assert");
+let isWin=false;
+""" + decls + r"""
+assert.strictEqual(pathBase("/tmp/foo\\bar"),"foo\\bar");
+assert.strictEqual(baseName("/tmp/foo\\bar"),"foo\\bar");
+assert(isRelPath("C:\\tmp"));
+assert.deepStrictEqual(gitSplitPath("/a/b\\c"),{dir:"/a",name:"b\\c"});
+assert.strictEqual(gitJoinPath("/a/b\\c","d"),"/a/b\\c/d");
+isWin=true;
+assert.strictEqual(pathBase("C:\\tmp\\文件"),"文件");
+assert.strictEqual(baseName("C:\\tmp\\文件"),"文件");
+assert(!isRelPath("C:\\tmp"));
+assert.strictEqual(gitJoinPath("C:\\tmp","a/b"),"C:\\tmp\\a\\b");
+"""
+        subprocess.run(["node", "-e", js], timeout=10, check=True, **osapi.nowindow_kw())
+
+
 @unittest.skipUnless(sys.platform == "win32", "仅在真 Windows 上运行")
 class RealWindowsAPITests(unittest.TestCase):
     def test_real_procs_and_alive_self(self):
@@ -320,17 +541,48 @@ class RealWindowsAPITests(unittest.TestCase):
 
     def test_real_holders_tempfile(self):
         with tempfile.TemporaryDirectory() as td:
-            p = os.path.join(td, "locktest.txt")
-            with open(p, "w+b") as f:
-                f.write(b"hello")
-                f.flush()
-                got = osapi.holders([p])
-                self.assertIn(os.getpid(), got[p])
-            self.assertEqual(osapi.holders([p])[p], [])
+            path = str(Path(td) / "locktest.txt")
+            code = "import sys,time; f=open(sys.argv[1],'w+b'); print('ready',flush=True); time.sleep(30)"
+            with subprocess.Popen([sys.executable, "-I", "-X", "utf8", "-c", code, path],
+                                  stdout=subprocess.PIPE, creationflags=subprocess.CREATE_NO_WINDOW) as child:
+                try:
+                    self.assertEqual(child.stdout.readline().strip(), b"ready")
+                    self.assertIn(child.pid, osapi.holders([path], strict=True)[path])
+                finally:
+                    child.kill()
+                    child.wait(timeout=5)
+            self.assertNotIn(child.pid, osapi.holders([path], strict=True)[path])
+
+    def test_independent_bindings(self):
+        k = osapi._load_dlls()["k32"]
+        self.assertIsNot(k, plat.kernel)
+        self.assertIsNot(k.Process32FirstW, plat.kernel.Process32FirstW)
+        self.assertIs(k.Process32FirstW.argtypes[1]._type_, osapi._PROCESSENTRY32W)
+        self.assertIs(plat.kernel.Process32FirstW.argtypes[1]._type_, plat.Entry)
+
+    def test_junction(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td).resolve() / "root"
+            root.mkdir()
+            outside = root.parent / "outside"
+            outside.mkdir()
+            (outside / "index.html").write_bytes(b"secret")
+            subprocess.run([os.environ["COMSPEC"], "/d", "/c", "mklink", "/J", "link", str(outside)],
+                           cwd=root, check=True, timeout=5, capture_output=True, creationflags=subprocess.CREATE_NO_WINDOW)
+            try:
+                self.assertFalse(osapi.win_plain(root / "link"))
+                with self.assertRaises(disk.Problem):
+                    look.web_file(str(root), "link/")
+                with self.assertRaises(gitview.Problem):
+                    gitview._validate_rel_path(str(root), "link/index.html")
+                with self.assertRaises(rules.Problem):
+                    rules.read(root / "link" / "index.html")
+            finally:
+                (root / "link").rmdir()
 
     def test_real_trash_tempfile(self):
         with tempfile.TemporaryDirectory() as td:
-            p = os.path.join(td, "trash_me.txt")
+            p = str(Path(td).resolve() / "trash_me.txt")
             Path(p).write_text("trash test", encoding="utf-8")
             self.assertTrue(os.path.exists(p))
             osapi.trash([p])
@@ -339,68 +591,85 @@ class RealWindowsAPITests(unittest.TestCase):
             osapi.trash([r"\\nonexistent-server\share\file.txt"])
 
     def test_real_server_smoke(self):
-        # 找一个临时空闲端口，避免碰 47821
-        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
-            s.bind(("127.0.0.1", 0))
-            port = s.getsockname()[1]
-        with tempfile.TemporaryDirectory() as fake_home:
-            env = dict(os.environ)
-            env["USERPROFILE"] = fake_home
-            env["HOME"] = fake_home
-            env["CS_PORT"] = str(port)
-            env["CS_RULES_HOME"] = fake_home
-            env["CS_SPEND_DB"] = os.path.join(fake_home, "spend.db")
-            env["CS_LIB_DB"] = os.path.join(fake_home, "lib.db")
-            proc = subprocess.Popen(
-                [sys.executable, "-X", "utf8", str(ROOT / "server.py")],
-                cwd=str(ROOT),
-                env=env,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
-            )
+        # 步骤超时来不及进 finally 时，也让 Actions 能拿到现场日志。
+        with tempfile.TemporaryDirectory(dir=os.environ.get("CCDESK_TEST_LOGS")) as td:
+            home = Path(td).resolve()
+            td = str(home)
+            app = home / "中文 install"
+            app.mkdir()
+            for src in [*ROOT.glob("*.py"), ROOT / "start.cmd", ROOT / "start.ps1"]:
+                shutil.copyfile(src, app / src.name)
+            marker = os.urandom(16).hex()
+            (app / "index.html").write_bytes((ROOT / "index.html").read_bytes() + marker.encode())
+            # 空 HOME 也会刷新模型。预填时间，测试无需启动任何 Agent。
+            (app / "usage.json").write_text(json.dumps({"models_at": time.time()}), encoding="utf-8")
+            env = dict(os.environ, CCDESK_NO_BROWSER="1", CS_RULES_HOME=td, DSH_HOME=str(home / ".dsh"),
+                       USERPROFILE=td, HOME=td, LOCALAPPDATA=td, APPDATA=td, CS_SPEND_DB=str(home / "spend.db"),
+                       CS_LIB_DB=str(home / "lib.db"))
+            env.pop("CCDESK_DSH_RUN", None)
+            request = build_opener(ProxyHandler({})).open
+            def launch():
+                p = plat.PipeProcess([env["COMSPEC"], "/d", "/c", "start.cmd"], env.copy(), app, binary=True)
+                jobs.append(p)
+                p.stdin.close()
+                return p.wait(timeout=35)
+
+            jobs = []
             try:
+                with socket.socket() as occupied:
+                    occupied.bind(("127.0.0.1", 0))
+                    port = occupied.getsockname()[1]
+                    self.assertNotEqual(port, 47821)
+                    env["CS_PORT"] = str(port)
+                    occupied.listen()
+                    self.assertNotEqual(launch(), 0)
+                    self.assertFalse((app / "server.log").exists())
+                    with socket.socket() as free:
+                        free.bind(("127.0.0.1", 0))
+                        port = free.getsockname()[1]
+                        self.assertNotEqual(port, 47821)
+                        env["CS_PORT"] = str(port)
                 base = f"http://127.0.0.1:{port}"
-                up = False
-                for _ in range(80):
-                    if proc.poll() is not None:
-                        break
-                    try:
-                        with urlopen(f"{base}/ping", timeout=1) as r:
-                            if r.read().decode("utf-8").strip() == "claude-sessions":
-                                up = True
-                                break
-                    except OSError:
-                        time.sleep(0.1)
-                self.assertTrue(up, f"server 未启动: {proc.stderr.read().decode('utf-8', 'replace') if proc.poll() is not None else 'timeout'}")
-
-                # SO_EXCLUSIVEADDRUSE 应阻止另一个 socket 绑定同一端口
-                with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s2:
-                    s2.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+                self.assertEqual(launch(), 0)
+                with request(base + "/ping", timeout=3) as r:
+                    self.assertEqual(r.read(), b"claude-sessions")
+                with socket.socket() as second:
+                    second.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
                     with self.assertRaises(OSError):
-                        s2.bind(("127.0.0.1", port))
-
-                with urlopen(f"{base}/", timeout=5) as r:
+                        second.bind(("127.0.0.1", port))
+                with request(base + "/", timeout=5) as r:
                     html = r.read().decode("utf-8")
-                m = re.search(r'TOKEN="([^"]+)"', html)
-                self.assertIsNotNone(m)
-                req = Request(f"{base}/api/list", headers={"X-Token": m.group(1)})
-                with urlopen(req, timeout=10) as r:
-                    data = json.loads(r.read().decode("utf-8"))
-                self.assertEqual(data.get("os"), "win")
-                self.assertIn("rows", data)
-
-                qreq = Request(f"{base}/api/quit", data=b"{}", headers={"X-Token": m.group(1), "Content-Type": "application/json"}, method="POST")
-                with urlopen(qreq, timeout=5) as r:
+                self.assertTrue(html.endswith(marker))
+                token = re.search(r'TOKEN="([^"]+)"', html).group(1)
+                headers = {"X-Token": token, "Content-Type": "application/json"}
+                self.assertEqual(launch(), 0)
+                with request(Request(base + "/api/list", headers=headers), timeout=15) as r:
+                    data = json.load(r)
+                self.assertEqual(data["os"], "win")
+                self.assertEqual(data["rows"], [])
+                with request(Request(base + "/api/quit", data=b"{}", headers=headers), timeout=5) as r:
                     self.assertEqual(r.status, 200)
-                proc.wait(timeout=10)
+                for _ in range(100):
+                    info = plat.Accounting()
+                    self.assertTrue(plat.kernel.QueryInformationJobObject(
+                        jobs[1].job.handle, 1, ctypes.byref(info), ctypes.sizeof(info), None))
+                    if info.active == 0:
+                        break
+                    time.sleep(.05)
+                self.assertEqual(info.active, 0)
             finally:
-                if proc.poll() is None:
-                    proc.terminate()
-                    try:
-                        proc.wait(timeout=5)
-                    except subprocess.TimeoutExpired:
-                        proc.kill()
-                        proc.wait(timeout=5)
+                for p in jobs:
+                    p.kill()
+                for p in jobs:
+                    p.wait(timeout=5)
+                    for f in (p.stdout, p.stderr):
+                        f.close()
+                for name in ("server.log", "server.err.log"):
+                    log = app / name
+                    if log.exists():
+                        print(log.read_text(encoding="utf-8", errors="replace")[-2000:])
+                        if os.environ.get("CCDESK_TEST_LOGS"):
+                            shutil.copyfile(log, Path(os.environ["CCDESK_TEST_LOGS"]) / name)
 
 
 if __name__ == "__main__":

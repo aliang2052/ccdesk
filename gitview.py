@@ -151,9 +151,8 @@ def _git_env():
 
 
 def _git_cmd(args):
-    exe = (shutil.which(GIT) or GIT) if WIN else GIT
     return [
-        exe,
+        osapi._resolve_argv(["git.exe"])[0] if WIN else GIT,
         "-c", "core.quotepath=off",
         "-c", "core.fsmonitor=false",
         "--literal-pathspecs",
@@ -189,7 +188,13 @@ def _run_git(cwd, args, timeout=TIMEOUT):
 
 def _run_git_limited(cwd, args, max_bytes, timeout=TIMEOUT):
     """读取有限字节数的 git stdout，超过上限提前结束进程，避免超大 diff 占内存。"""
-    cmd = _git_cmd(args)
+    if WIN:
+        try:
+            cmd = _git_cmd(args)
+        except OSError as e:
+            raise Problem(f"无法执行 Git：{e}")
+    else:
+        cmd = _git_cmd(args)
     try:
         if WIN:
             proc = subprocess.Popen(

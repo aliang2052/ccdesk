@@ -26,8 +26,10 @@ def index():
     """conversation_id -> 标题等；只取顶层且本机有数据的对话。读失败时沿用上次结果。"""
     global _index
     try:
-        db_uri = (ROOT / "conversation_summaries.db").resolve().as_uri() + "?mode=ro" if WIN else f"file:{ROOT}/conversation_summaries.db?mode=ro"
-        c = sqlite3.connect(db_uri, uri=True, timeout=1)
+        if WIN:
+            c = sqlite3.connect((ROOT / "conversation_summaries.db").resolve().as_uri() + "?mode=ro", uri=True, timeout=1)
+        else:
+            c = sqlite3.connect(f"file:{ROOT}/conversation_summaries.db?mode=ro", uri=True, timeout=1)
         try:
             c.row_factory = sqlite3.Row
             _index = {r["conversation_id"]: dict(r) for r in c.execute(
@@ -49,11 +51,18 @@ def typed():
         if m != _typed["mtime"]:
             ids, texts = set(), set()
             if WIN:
-                lines = p.open(encoding="utf-8", errors="ignore")
+                with p.open(encoding="utf-8", errors="ignore") as lines:
+                    for line in lines:
+                        try:
+                            d = json.loads(line)
+                        except ValueError:
+                            continue
+                        if d.get("conversationId"):
+                            ids.add(d["conversationId"])
+                        elif d.get("display"):
+                            texts.add(d["display"].strip()[:200])
             else:
-                lines = p.open(errors="ignore")
-            with lines:
-                for line in lines:
+                for line in p.open(errors="ignore"):
                     try:
                         d = json.loads(line)
                     except ValueError:
@@ -78,10 +87,9 @@ def workspace(uris):
         u = (json.loads(uris or "[]") or [""])[0]
     except ValueError:
         return ""
-    if u.startswith("file://"):
-        p = unquote(urlparse(u).path)
-        return osapi.win_file_uri_to_path(p) if WIN else p
-    return u
+    if WIN and u.startswith("file://"):
+        return osapi.win_file_uri_to_path(unquote(urlparse(u).path))
+    return unquote(urlparse(u).path) if u.startswith("file://") else u
 
 
 def user_text(d):
@@ -162,8 +170,10 @@ def context(sid):
         stamp = tuple(q.stat().st_mtime_ns if q.exists() else 0 for q in (p, Path(str(p) + "-wal")))
         if _context.get(sid, (0,))[0] == stamp:
             return _context[sid][1]
-        db_uri = p.resolve().as_uri() + "?mode=ro" if WIN else f"file:{p}?mode=ro"
-        c = sqlite3.connect(db_uri, uri=True, timeout=1)
+        if WIN:
+            c = sqlite3.connect(p.resolve().as_uri() + "?mode=ro", uri=True, timeout=1)
+        else:
+            c = sqlite3.connect(f"file:{p}?mode=ro", uri=True, timeout=1)
         try:
             rows = c.execute("select data from gen_metadata order by idx desc limit 3").fetchall()
         finally:
@@ -213,8 +223,10 @@ def _db_usage(path):
         hit = _db_usage_cache.get(sid)
         if hit and hit[0] == stamp:
             return hit[1]
-        db_uri = dbp.resolve().as_uri() + "?mode=ro" if WIN else f"file:{dbp}?mode=ro"
-        c = sqlite3.connect(db_uri, uri=True, timeout=1)
+        if WIN:
+            c = sqlite3.connect(dbp.resolve().as_uri() + "?mode=ro", uri=True, timeout=1)
+        else:
+            c = sqlite3.connect(f"file:{dbp}?mode=ro", uri=True, timeout=1)
         try:
             tables = {r[0] for r in c.execute("select name from sqlite_master where type='table'")}
             if "gen_metadata" not in tables:
@@ -454,9 +466,9 @@ def opened_by(pid):
         if not pdir.is_dir():
             return ""
         try:
-            for lp, hpids in osapi.lock_holders(pdir, cached=True).items():
-                if int(pid) in hpids:
-                    return Path(lp).stem
+            paths = [p for p, ids in osapi.lock_holders(pdir, cached=True).items() if int(pid) in ids]
+            if len(paths) == 1 and int(pid) in osapi.holders(paths)[paths[0]]:
+                return Path(paths[0]).stem
         except (OSError, ValueError):
             pass
         return ""

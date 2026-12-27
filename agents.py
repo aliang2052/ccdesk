@@ -122,15 +122,17 @@ def _validate_custom(item, used_ids, used_dirs, require_dir=True):
     name = name.strip()
     cmd = item.get("command")
     if WIN:
-        if (not isinstance(cmd, str) or not cmd.strip() or re.search(r'[\s<>"|?*\x00-\x1f]', cmd.strip())
-                or cmd.strip() in (".", "..") or osapi.win_is_extended(cmd.strip())
-                or any(seg == ".." for seg in re.split(r"[/\\]", cmd.strip()))):
-            raise Problem("命令只能是一个程序名或路径，不能带空格和参数")
-        cmd = cmd.strip()
+        if not isinstance(cmd, str) or cmd != cmd.strip() or not cmd:
+            raise Problem("命令无效")
+        if "/" in cmd or "\\" in cmd:
+            if not osapi.win_plain(osapi.win_expand(cmd, str(_home()))) or ".." in re.split(r"[/\\]", cmd):
+                raise Problem("命令路径无效")
+        elif osapi.win_valid_name(cmd) or re.search(r"\s", cmd) or cmd.startswith("~"):
+            raise Problem("命令只能是一个程序名或路径")
         raw_dir = item.get("dir")
-        rd = raw_dir.strip() if isinstance(raw_dir, str) else ""
-        if not rd or not (rd == "~" or rd.startswith(("~/", "~\\")) or osapi.win_isabs(rd)):
-            raise Problem("对话目录必须是绝对路径或以 ~ 开头")
+        if (not isinstance(raw_dir, str) or raw_dir != raw_dir.strip() or ".." in re.split(r"[/\\]", raw_dir)
+                or not osapi.win_plain(osapi.win_expand(raw_dir, str(_home())))):
+            raise Problem("对话目录无效")
     else:
         if not isinstance(cmd, str) or not CMD_RE.fullmatch(cmd.strip()) or cmd.strip() in (".", "..") or "/../" in cmd or cmd.endswith("/.."):
             raise Problem("命令只能是一个程序名或路径，不能带空格和参数")
@@ -138,7 +140,7 @@ def _validate_custom(item, used_ids, used_dirs, require_dir=True):
         raw_dir = item.get("dir")
         if not isinstance(raw_dir, str) or not (raw_dir.strip().startswith("/") or raw_dir.strip() == "~" or raw_dir.strip().startswith("~/")):
             raise Problem("对话目录必须是绝对路径或以 ~ 开头")
-    exp_dir = _expand(raw_dir.strip())
+    exp_dir = osapi.win_expand(raw_dir, str(_home())) if WIN else _expand(raw_dir.strip())
     if require_dir and not os.path.isdir(exp_dir):
         raise Problem(f"对话目录不存在：{raw_dir.strip()}")
     real_dir = os.path.realpath(exp_dir)
@@ -252,9 +254,12 @@ def of_path(path):
     if not path:
         return None
     if WIN:
-        rp = os.path.realpath(_expand(path))
+        exp = osapi.win_expand(str(path), str(_home()))
+        if not osapi.win_plain(exp):
+            return None
+        rp = os.path.realpath(exp)
         for aid, root in claude_roots():
-            if osapi.win_inside(rp, os.path.realpath(root)):
+            if osapi.win_below(rp, os.path.realpath(root)):
                 return aid
         return None
     p = Path(os.path.realpath(_expand(path)))
@@ -420,7 +425,7 @@ def detect():
         found, seen_cmd = [], set()
         for folder in roots:
             folder = Path(folder)
-            if not folder.is_dir():
+            if not osapi.win_plain(folder) or not folder.is_dir():
                 continue
             try:
                 entries = sorted(folder.iterdir(), key=lambda x: x.name)
@@ -443,7 +448,7 @@ def detect():
                     continue
                 raw_dir = m_dir.group(1) or m_dir.group(2) or m_dir.group(3)
                 exp_dir = _expand_script_dir(raw_dir)
-                if not exp_dir or not os.path.isdir(exp_dir):
+                if not osapi.win_plain(exp_dir) or not os.path.isdir(exp_dir):
                     continue
                 real_dir = (osapi.win_norm(os.path.realpath(exp_dir)) or os.path.realpath(exp_dir)).casefold()
                 if real_dir in used_dirs:
@@ -524,9 +529,16 @@ def _read_raw_for_write():
 
 def _write_raw(raw):
     p = Path(FILE)
+    if WIN and not osapi.win_plain(p):
+        raise Problem("配置文件路径无效")
     p.parent.mkdir(parents=True, exist_ok=True)
     tmp = p.with_suffix(".tmp")
-    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    if WIN:
+        import tempfile
+        fd, name = tempfile.mkstemp(dir=p.parent)
+        tmp = Path(name)
+    else:
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as f:
             json.dump(raw, f, ensure_ascii=False, indent=2)
@@ -546,8 +558,10 @@ def _write_raw(raw):
 
 def _existing_used(raw, skip_id=None):
     used_ids = set(BUILTIN_IDS)
-    norm_d = lambda d: (osapi.win_norm(os.path.realpath(d)) or os.path.realpath(d)).casefold() if WIN else os.path.realpath(d)
-    used_dirs = {norm_d(_home() / ".claude")}
+    if WIN:
+        used_dirs = {os.path.realpath(_home() / ".claude").casefold()}
+    else:
+        used_dirs = {os.path.realpath(_home() / ".claude")}
     for item in raw.get("agents") or []:
         if not isinstance(item, dict):
             continue
@@ -558,7 +572,10 @@ def _existing_used(raw, skip_id=None):
             used_ids.add(aid)
         d = item.get("dir")
         if isinstance(d, str) and d.strip():
-            used_dirs.add(norm_d(_expand(d.strip())))
+            if WIN:
+                used_dirs.add(os.path.realpath(_expand(d.strip())).casefold())
+            else:
+                used_dirs.add(os.path.realpath(_expand(d.strip())))
     return used_ids, used_dirs
 
 

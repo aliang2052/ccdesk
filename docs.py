@@ -145,15 +145,15 @@ def delete(sid):
                 name = "文档"
             q = p.with_name(f"{name} {sid}.md")
             pics = lonely(sid)
+            if not osapi.win_plain(p):
+                raise Missing("文档路径无效")
             p.rename(q)
             try:
                 osapi.trash([str(q), *map(str, pics)])
-                ok = True
-            except OSError:
-                ok = False
-            if not ok and q.exists():
-                q.rename(p)
-                raise Missing("没删掉，请重试")
+            except OSError as e:
+                if q.exists():
+                    q.rename(p)
+                raise Missing(f"回收未完成：{e}")
             return "已移到电脑的回收站"
         # 换成标题当文件名，在系统废纸篓里才认得出来
         name = re.sub(r"[/:\x00-\x1f]", "_", summary(p)[1]["title"]).strip(". ")[:60] or "无标题"

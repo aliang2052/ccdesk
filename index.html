@@ -3214,6 +3214,7 @@ setInterval(()=>{
 },1000);
 /* ---------- Git 改动对比与 Worktree ---------- */
 /* GIT_RULES_START */
+const gitIsWin=()=>typeof isWin!=="undefined"&&isWin;
 const gitBadgeText=n=>n>99?"99+":n>0?String(n):"";
 function gitStatusMeta(st){
   if(st==="U")return{label:"新",cls:"add"};
@@ -3229,7 +3230,7 @@ function gitMidEllipsis(str,max=32){
   return str.slice(0,left)+"…"+str.slice(-right);
 }
 function gitSplitPath(p){
-  if(!isWin){const i=String(p||"").lastIndexOf("/");return i<0?{dir:"",name:String(p||"")}:{dir:p.slice(0,i),name:p.slice(i+1)}}
+  if(!gitIsWin()){const i=String(p||"").lastIndexOf("/");return i<0?{dir:"",name:String(p||"")}:{dir:p.slice(0,i),name:p.slice(i+1)}}
   const s=String(p||""),i=Math.max(s.lastIndexOf("/"),s.lastIndexOf("\\"));
   return i<0?{dir:"",name:s}:{dir:s.slice(0,i),name:s.slice(i+1)};
 }
@@ -3245,7 +3246,7 @@ function gitSafeWorktreeName(branch){
 function gitWorktreePreview(mainRoot,branch){
   const safe=gitSafeWorktreeName(branch);
   if(!mainRoot||!safe||safe==="."||safe==="..")return"";
-  if(!isWin)return String(mainRoot).replace(/\/+$/,"")+"-worktrees/"+safe;
+  if(!gitIsWin())return String(mainRoot).replace(/\/+$/,"")+"-worktrees/"+safe;
   const sep=String(mainRoot).includes("\\")?"\\":"/";
   return String(mainRoot).replace(/[\\/]+$/,"")+"-worktrees"+sep+safe;
 }
@@ -3277,7 +3278,7 @@ function gitPairChanges(lines){
   return out;
 }
 function gitJoinPath(root,rel){
-  if(!isWin)return String(root||"").replace(/\/+$/,"")+"/"+String(rel||"");
+  if(!gitIsWin())return String(root||"").replace(/\/+$/,"")+"/"+String(rel||"");
   const s=String(root||""),sep=s.includes("\\")?"\\":"/";
   return s.replace(/[\\/]+$/,"")+sep+(sep==="\\"?String(rel||"").replace(/\//g,"\\"):String(rel||""));
 }
@@ -3307,7 +3308,7 @@ function gitGroupProjects(items,repoMap){
   for(const wt of wtList){
     let par=byPath.get(wt.mainPath);
     if(!par){
-      const lbl=!isWin?wt.mainPath.split("/").pop()||wt.mainPath:wt.mainPath.replace(/[\\/]+$/,"").split(/[\\/]/).pop()||wt.mainPath;
+      const lbl=!gitIsWin()?wt.mainPath.split("/").pop()||wt.mainPath:wt.mainPath.replace(/[\\/]+$/,"").split(/[\\/]/).pop()||wt.mainPath;
       par={path:wt.mainPath,label:lbl,count:0,totalCount:0,gone:wt.mainMissing,pinned:false,worktrees:[]};
       byPath.set(wt.mainPath,par);
       parents.push(par);

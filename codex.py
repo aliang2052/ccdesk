@@ -93,16 +93,20 @@ def db(name):
     if not files:
         raise sqlite3.OperationalError("没有找到 Codex 的数据")
     f = files[-1]
-    uri_base = f.resolve().as_uri() if WIN else f"file:{f}"
     try:
-        c = sqlite3.connect(f"{uri_base}?mode=ro", uri=True, timeout=2)
+        if WIN:
+            c = sqlite3.connect(f.resolve().as_uri() + "?mode=ro", uri=True, timeout=2)
+        else:
+            c = sqlite3.connect(f"file:{f}?mode=ro", uri=True, timeout=2)
         c.execute("select 1 from sqlite_master limit 1").fetchone()
         return c
     except sqlite3.OperationalError:
         wal = Path(str(f) + "-wal")
         if wal.exists() and wal.stat().st_size:
             raise
-        return sqlite3.connect(f"{uri_base}?immutable=1", uri=True, timeout=2)
+        if WIN:
+            return sqlite3.connect(f.resolve().as_uri() + "?immutable=1", uri=True, timeout=2)
+        return sqlite3.connect(f"file:{f}?immutable=1", uri=True, timeout=2)
 
 
 def query(name, sql, args=()):
@@ -733,8 +737,11 @@ def running(strict=False, *, sid=None, cached=False):
             if not holder:
                 return {}
             pmap = {x["pid"]: x for x in osapi.procs()}
-            states = dict(query("thread_history", "select thread_id, status from thread_turns where (thread_id, rollout_ordinal) in"
-                                " (select thread_id, max(rollout_ordinal) from thread_turns where thread_id in (%s) group by 1)" % ",".join("?" * len(holder)), tuple(holder)))
+            try:
+                states = dict(query("thread_history", "select thread_id, status from thread_turns where (thread_id, rollout_ordinal) in"
+                                    " (select thread_id, max(rollout_ordinal) from thread_turns where thread_id in (%s) group by 1)" % ",".join("?" * len(holder)), tuple(holder)))
+            except sqlite3.Error:
+                states = {}  # 历史库版本不符也不能丢掉已经查到的占用。
             result = {}
             for sid, pid in holder.items():
                 info = pmap.get(pid) or {}

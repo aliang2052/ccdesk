@@ -161,7 +161,7 @@ def movable(p, used=()):
                 return drv
             return None
         top = _win_top(p_norm)
-        if not top or osapi.win_eq(p_norm, top) or not _win_top(target_real):
+        if not top or osapi.win_eq(p_norm, top) or not osapi.win_below(p_norm, top):
             raise Problem("这个位置不能在网页里改名或删除，请到资源管理器里处理")
         rel = p_norm[len(top):].strip("\\")
         parts = [x for x in rel.split("\\") if x]

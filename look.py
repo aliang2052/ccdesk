@@ -25,7 +25,7 @@ ZIPS = {".zip", ".jar", ".apk", ".aab", ".aar", ".ipa", ".xapk", ".apks", ".whl"
 TARS = {".tar", ".tgz", ".tbz", ".txz", ".7z", ".rar"}
 if WIN:
     _win_user = re.sub(r"[^A-Za-z0-9_.-]", "_", os.environ.get("USERNAME") or "user")
-    WORK = Path(tempfile.gettempdir()) / f"ccdesk-look-{_win_user}"
+    WORK = Path(tempfile.gettempdir()).resolve() / f"ccdesk-look-{_win_user}"
 else:
     WORK = Path(tempfile.gettempdir()) / f"ccdesk-look-{os.getuid()}"  # 转换出来的预览，可以随时删
 # HTML、SVG 里可能有脚本，而这个网页能操作对话：一律关进沙箱，不许运行脚本，也不许联网
@@ -147,6 +147,8 @@ def stamp(real):
 
 def made(real, make):
     """转换一次，留着下次用；最多留 40 份。"""
+    if WIN and not osapi.win_plain(WORK):
+        raise disk.Problem("临时文件夹不可用")
     WORK.mkdir(mode=0o700, exist_ok=True)
     if WIN:
         if WORK.is_symlink() or osapi.is_reparse_point(WORK):
@@ -166,6 +168,8 @@ def made(real, make):
                 shutil.rmtree(tmp, ignore_errors=True)
         os.utime(out)
         for old in sorted((p for p in WORK.iterdir() if p.is_dir()), key=lambda p: p.stat().st_mtime, reverse=True)[40:]:
+            if WIN and (not re.fullmatch(r"[0-9a-f]{16}-[0-9a-f]+-[0-9a-f]+", old.name) or not osapi.win_below(old, WORK)):
+                continue
             shutil.rmtree(old, ignore_errors=True)
     return out
 

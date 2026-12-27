@@ -4,12 +4,9 @@ import os
 import signal
 import subprocess
 import sys
-import traceback
-import types
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-PEER_MODULES = {"keeper", "term", "dshcli", "branch", "usage"}
 BLOCKED_MODS = {"fcntl", "termios", "tty", "pty", "resource", "pwd", "grp"}
 DROP_OS = (
     "getuid", "geteuid", "getgid", "getegid", "killpg", "setsid",
@@ -26,7 +23,7 @@ class _BlockUnixFinder:
         return None
 
 
-def install_sim(stub_peers=False):
+def install_sim():
     # 先导入纯跨平台标准库，避免切换 sys.platform="win32" 后 Mac 版 CPython 的 shutil/subprocess 找 _winapi
     for std in (
         "shutil", "subprocess", "tempfile", "socket", "sqlite3", "http.server",
@@ -54,88 +51,25 @@ def install_sim(stub_peers=False):
                 delattr(signal, attr)
             except (AttributeError, TypeError):
                 pass
-    if stub_peers:
-        for name in PEER_MODULES:
-            mod = types.ModuleType(name)
-            mod.__file__ = str(ROOT / f"{name}.py")
-            mod.tools = {}
-            mod.MODELS = ()
-            mod.QUIET = ()
-            mod.Problem = type("Problem", (Exception,), {})
-            mod.alive = lambda: []
-            mod.commands = lambda: []
-            mod.models = lambda: []
-            mod.load = lambda: {}
-            sys.modules[name] = mod
-
-
-def _check_one_child(mod_name, stub_peers=False):
-    if str(ROOT) not in sys.path:
-        sys.path.insert(0, str(ROOT))
-    install_sim(stub_peers=stub_peers)
-    try:
-        importlib.import_module(mod_name)
-    except BaseException:
-        traceback.print_exc()
-        sys.exit(2)
-    sys.exit(0)
-
-
-def run_check(mod_name, stub_peers=False):
-    args = [sys.executable, str(Path(__file__).resolve()), "--one", mod_name]
-    if stub_peers:
-        args.append("--stub-peers")
-    r = subprocess.run(args, capture_output=True, text=True, timeout=20, cwd=str(ROOT))
-    return r.returncode == 0, (r.stderr or r.stdout).strip()
 
 
 def main():
-    if len(sys.argv) >= 3 and sys.argv[1] == "--one":
-        _check_one_child(sys.argv[2], stub_peers="--stub-peers" in sys.argv[3:])
+    if len(sys.argv) == 3 and sys.argv[1] == "--one":
+        sys.path.insert(0, str(ROOT))
+        install_sim()
+        importlib.import_module(sys.argv[2])
         return
 
     mods = sorted(p.stem for p in ROOT.glob("*.py"))
-    own = [m for m in mods if m not in PEER_MODULES]
-    peers = [m for m in mods if m in PEER_MODULES]
-
-    own_ok, own_peer_dep, own_fail = [], [], []
-    for m in own:
-        ok, err = run_check(m, stub_peers=False)
-        if ok:
-            own_ok.append(m)
-            continue
-        # 若直接导入失败，先判断是不是因为依赖了对方（Codex）尚未改造的模块
-        ok_stub, err_stub = run_check(m, stub_peers=True)
-        if ok_stub:
-            own_peer_dep.append((m, err.splitlines()[-1] if err else "peer import error"))
-        else:
-            own_fail.append((m, err_stub or err))
-
-    peer_ok, peer_fail = [], []
-    for m in peers:
-        ok, err = run_check(m, stub_peers=False)
-        if ok:
-            peer_ok.append(m)
-        else:
-            peer_fail.append((m, err.splitlines()[-1] if err else "import error"))
-
-    print(f"[winsim] 己方模块直接通过 ({len(own_ok)}): {', '.join(own_ok) or '-'}")
-    if own_peer_dep:
-        print(f"[winsim] 己方模块本身通过，但间接导入了对方未改造模块 ({len(own_peer_dep)}):")
-        for m, line in own_peer_dep:
-            print(f"  - {m}: {line}")
-    if own_fail:
-        print(f"[winsim] 己方模块导入失败 ({len(own_fail)}):")
-        for m, err in own_fail:
-            print(f"--- {m} ---\n{err}")
-
-    print(f"[winsim] 对方模块（不计入失败）通过 ({len(peer_ok)}): {', '.join(peer_ok) or '-'}")
-    if peer_fail:
-        print(f"[winsim] 对方模块（尚未改造，单独列出）({len(peer_fail)}):")
-        for m, line in peer_fail:
-            print(f"  - {m}: {line}")
-
-    sys.exit(1 if own_fail else 0)
+    failed = []
+    for name in mods:
+        args = [sys.executable, "-X", "utf8", str(Path(__file__).resolve()), "--one", name]
+        r = subprocess.run(args, capture_output=True, encoding="utf-8", timeout=20, cwd=str(ROOT))
+        if r.returncode:
+            failed.append(name)
+            print(name, r.stderr or r.stdout)
+    print(f"[winsim] 直接导入通过 {len(mods)-len(failed)}/{len(mods)}")
+    sys.exit(bool(failed))
 
 
 if __name__ == "__main__":

@@ -1,9 +1,15 @@
 ﻿# CCDesk Windows 启动脚本：检查 Python 3.11+，后台启动 server.py，待 /ping 正常后打开浏览器
 $ErrorActionPreference = 'Stop'
-$Here = Split-Path -Parent $MyInvocation.MyCommand.Path
-Set-Location $Here
+$Here = $PSScriptRoot
+Set-Location -LiteralPath $Here
 
 $Port = if ($env:CS_PORT) { $env:CS_PORT } else { '47821' }
+if ($Port -notmatch '^[0-9]{1,5}$' -or [int]$Port -lt 1 -or [int]$Port -gt 65535) {
+    Write-Host '端口无效' -ForegroundColor Red
+    exit 1
+}
+$Port = [int]$Port
+$env:CS_PORT = "$Port"
 $Url = "http://127.0.0.1:$Port/"
 $LogOut = Join-Path $Here 'server.log'
 $LogErr = Join-Path $Here 'server.err.log'
@@ -13,11 +19,13 @@ function Test-ServerUp {
     try {
         $req = [System.Net.HttpWebRequest]::Create("${Url}ping")
         $req.Proxy = $null
-        $req.Timeout = 2000
+        $req.AllowAutoRedirect = $false
+        $req.Timeout = 1000
         $req.ReadWriteTimeout = 2000
         $resp = $req.GetResponse()
         try {
-            $reader = New-Object System.IO.StreamReader($resp.GetResponseStream(), [System.Text.Encoding]::UTF8)
+            if ([int]$resp.StatusCode -ne 200 -or $resp.ContentLength -ne 15) { return $false }
+            $reader = [IO.StreamReader]::new($resp.GetResponseStream(), [Text.Encoding]::UTF8)
             $text = $reader.ReadToEnd().Trim()
             return ($text -eq 'claude-sessions')
         } finally {
@@ -29,8 +37,19 @@ function Test-ServerUp {
 }
 
 if (Test-ServerUp) {
-    Start-Process $Url
+    if ($env:CCDESK_NO_BROWSER -ne '1') { Start-Process $Url }
     exit 0
+}
+
+$probe = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, $Port)
+try {
+    $probe.ExclusiveAddressUse = $true
+    $probe.Start()
+} catch {
+    Write-Host "端口 $Port 已被占用或不可用" -ForegroundColor Red
+    exit 1
+} finally {
+    $probe.Stop()
 }
 
 function Is-StoreStub([string]$Path) {
@@ -41,15 +60,13 @@ function Is-StoreStub([string]$Path) {
 function Test-Python311([string]$Exe, [string[]]$PrefixArgs) {
     if (-not $Exe -or (Is-StoreStub $Exe)) { return $null }
     try {
-        $args = @($PrefixArgs) + @('-c', 'import sys; print(f"{sys.version_info[0]}.{sys.version_info[1]}|{sys.executable}")')
-        $out = & $Exe @args 2>$null
+        # 只让 ASCII 经过 Windows PowerShell 的控制台代码页。
+        $code = 'import base64,sys;sys.exit(1) if sys.version_info<(3,11) else print(base64.b64encode(sys.executable.encode()).decode())'
+        $probeArgs = @($PrefixArgs) + @('-I', '-X', 'utf8', '-c', $code)
+        $out = & $Exe @probeArgs 2>$null
         if ($LASTEXITCODE -ne 0 -or -not $out) { return $null }
-        $line = ($out | Select-Object -First 1).ToString().Trim()
-        $parts = $line.Split('|', 2)
-        if ($parts.Count -ne 2) { return $null }
-        $ver = [Version]$parts[0]
-        $realExe = $parts[1].Trim()
-        if ($ver -ge [Version]'3.11' -and -not (Is-StoreStub $realExe) -and (Test-Path $realExe)) {
+        $realExe = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($out))
+        if (-not (Is-StoreStub $realExe) -and (Test-Path -LiteralPath $realExe -PathType Leaf)) {
             return $realExe
         }
     } catch {}
@@ -57,16 +74,16 @@ function Test-Python311([string]$Exe, [string[]]$PrefixArgs) {
 }
 
 function Find-Python {
-    $pyCmd = Get-Command 'py.exe' -ErrorAction SilentlyContinue
-    if ($pyCmd) {
-        $hit = Test-Python311 $pyCmd.Source @('-3')
-        if ($hit) { return $hit }
-    }
     foreach ($name in @('python.exe', 'python3.exe')) {
         foreach ($cmd in (Get-Command $name -All -ErrorAction SilentlyContinue)) {
             $hit = Test-Python311 $cmd.Source @()
             if ($hit) { return $hit }
         }
+    }
+    $pyCmd = Get-Command 'py.exe' -ErrorAction SilentlyContinue
+    if ($pyCmd) {
+        $hit = Test-Python311 $pyCmd.Source @('-3')
+        if ($hit) { return $hit }
     }
     $globs = @(
         (Join-Path $env:LOCALAPPDATA 'Programs\Python\Python3*\python.exe'),
@@ -93,14 +110,10 @@ if (-not $Py) {
     exit 1
 }
 
-$PyDir = Split-Path -Parent $Py
-$PyW = Join-Path $PyDir 'pythonw.exe'
-$LaunchExe = if (Test-Path $PyW) { $PyW } else { $Py }
-$ServerPy = Join-Path $Here 'server.py'
-
+# pythonw 会让以后由 sys.executable 拉起的交互终端也没有标准流。
 try {
-    $proc = Start-Process -FilePath $LaunchExe `
-        -ArgumentList @('-X', 'utf8', $ServerPy) `
+    $proc = Start-Process -FilePath $Py `
+        -ArgumentList '-X utf8 -u server.py' `
         -WorkingDirectory $Here `
         -WindowStyle Hidden `
         -RedirectStandardOutput $LogOut `
@@ -113,7 +126,7 @@ try {
 
 for ($i = 0; $i -lt 50; $i++) {
     if (Test-ServerUp) {
-        Start-Process $Url
+        if ($env:CCDESK_NO_BROWSER -ne '1') { Start-Process $Url }
         exit 0
     }
     if ($proc.HasExited) { break }
@@ -122,8 +135,8 @@ for ($i = 0; $i -lt 50; $i++) {
 
 $reason = ''
 foreach ($lf in @($LogErr, $LogOut)) {
-    if (Test-Path $lf) {
-        $tail = (Get-Content $lf -Tail 5 -ErrorAction SilentlyContinue) -join "`n"
+    if (Test-Path -LiteralPath $lf) {
+        $tail = (Get-Content -LiteralPath $lf -Encoding UTF8 -Tail 5 -ErrorAction SilentlyContinue) -join "`n"
         if ($tail.Trim()) { $reason = $tail.Trim(); break }
     }
 }
