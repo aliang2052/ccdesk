@@ -429,6 +429,8 @@ jobs:
                 { timeout: 15000 }
               );
               await page.waitForTimeout(300);
+              const pc = await page.evaluate(() => ({ text: document.querySelector("#main").innerText, tools: document.querySelectorAll("#title button").length }));
+              if (/NaN/.test(pc.text) || !pc.text.includes("文档") || pc.text.includes("文稿") || pc.tools) throw new Error("“此电脑”显示不对：" + JSON.stringify(pc));
               await page.screenshot({ path: path.join(outDir, "03-files-thispc-light.png") });
               await setTheme(page, "dark");
               await page.screenshot({ path: path.join(outDir, "03-files-thispc-dark.png") });
