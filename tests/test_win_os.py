@@ -421,6 +421,38 @@ class ReviewTests(unittest.TestCase):
             stat.return_value.st_reparse_tag = 0xa0000003
             self.assertFalse(osapi.win_plain(r"C:\link"))
 
+    def test_phone_acl_failure(self):
+        error = subprocess.CalledProcessError(1, ["powershell", "secret"], stderr=(
+            b"secret\r\nACL key.pem owner RuntimeException 80131501\r\npassword=secret"))
+        with tempfile.TemporaryDirectory() as td, mock.patch.object(phone, "DIR", Path(td)), \
+             mock.patch.object(osapi, "win_plain", return_value=True), \
+             mock.patch.dict(os.environ, SystemRoot=td, PsModulePath="ps7"), \
+             mock.patch.object(sys, "stderr", new_callable=io.StringIO) as log, \
+             mock.patch.object(subprocess, "run", side_effect=error) as run:
+            phone._key_file().write_bytes(b"secret")
+            with self.assertRaisesRegex(phone.Problem, "^无法保护手机访问密钥$"):
+                phone._private_dir(phone.DIR)
+            env = run.call_args.kwargs["env"]
+            self.assertNotIn("PSMODULEPATH", {k.upper() for k in env})
+            self.assertEqual(os.environ["PsModulePath"], "ps7")
+            self.assertEqual(env["CCDESK_CERT_FILES"], "key.pem")
+            self.assertIn("key.pem owner RuntimeException 80131501", log.getvalue())
+            run.side_effect = None
+            run.return_value.stdout = b"secret"
+            with self.assertRaises(phone.Problem):
+                phone._private_dir(phone.DIR)
+            self.assertNotIn("secret", log.getvalue())
+            run.return_value.stdout = b"ACL OK\r\n"
+            phone._private_dir(phone.DIR)
+
+    def test_windows_shell_modules(self):
+        with mock.patch.object(plat, "WIN", True), mock.patch.object(plat, "_registry", return_value=[]), \
+             mock.patch.object(plat, "_find", side_effect=lambda name, env: Path(name)):
+            for name in ("PowerShell.EXE", "pwsh.exe", "agent.exe"):
+                env = {"PSModulePath": "ps7"}
+                plat.resolve([name], env)
+                self.assertEqual(env.get("PSMODULEPATH"), None if name == "PowerShell.EXE" else "ps7")
+
     def test_phone_no_downgrade(self):
         with mock.patch.object(phone, "WIN", True), mock.patch.object(plat, "resolve", side_effect=FileNotFoundError()), \
              mock.patch.object(Path, "is_file", return_value=False), mock.patch.object(phone, "PhoneServer") as listener, \
@@ -645,10 +677,47 @@ class RealWindowsAPITests(unittest.TestCase):
         self.assertTrue(osapi.win_eq(got, os.getcwd()), f"{got!r} != {os.getcwd()!r}")
 
     def test_real_phone_cert(self):
-        with tempfile.TemporaryDirectory() as td, mock.patch.object(phone, "DIR", Path(td) / "证书 test"):
+        with tempfile.TemporaryDirectory() as td, mock.patch.object(phone, "DIR", Path(td) / "证书 test"), \
+             mock.patch.dict(os.environ, PSModulePath=str(Path(td) / "ps7")):
+            phone.DIR.mkdir(mode=0o700)
+            phone._data_file().write_bytes(b"{}")
+            ps = Path(os.environ["SystemRoot"]) / "System32/WindowsPowerShell/v1.0/powershell.exe"
+            env = {k: v for k, v in os.environ.items() if k.upper() != "PSMODULEPATH"}
+            env["TEST_PHONE_DIR"] = str(phone.DIR.resolve())
+            def run(script):
+                return subprocess.run([str(ps), "-NoProfile", "-NonInteractive", "-Command", script],
+                                      cwd=phone.DIR, env=env, check=True, timeout=10, capture_output=True,
+                                      **osapi.nowindow_kw()).stdout.strip()
+            # 只在临时目录模拟提升后的组所有权，记录机器实际采用的默认值。
+            owner = run("""
+$ErrorActionPreference='Stop'
+$id=[Security.Principal.WindowsIdentity]::GetCurrent()
+$dir=[IO.DirectoryInfo]::new($env:TEST_PHONE_DIR)
+$acl=$dir.GetAccessControl()
+$admins=[Security.Principal.SecurityIdentifier]::new('S-1-5-32-544')
+if ($acl.GetOwner([Security.Principal.SecurityIdentifier]).Equals($admins)) { 'admins' }
+elseif ([Security.Principal.WindowsPrincipal]::new($id).IsInRole($admins)) {
+    $acl.SetOwner($admins)
+    $dir.SetAccessControl($acl)
+    'forced'
+} else { 'user' }
+""")
+            print("手机目录所有者", owner.decode("ascii"))
             paths = phone.ensure_cert(["192.168.1.3"], "")
             phone._build_ssl_context(*paths[:2])
             self.assertEqual(phone._read_cert_sans(paths[0]), paths[2])
+            self.assertEqual(run("""
+$ErrorActionPreference='Stop'
+$sid=[Security.Principal.WindowsIdentity]::GetCurrent().User
+foreach ($name in '.', 'key.pem', 'cert.pem', 'phone.json') {
+    $acl=Get-Acl -LiteralPath ([IO.Path]::Combine($env:TEST_PHONE_DIR,$name))
+    $rules=$acl.GetAccessRules($true,$true,[Security.Principal.SecurityIdentifier])
+    if (!$acl.AreAccessRulesProtected -or $rules.Count -ne 1 -or
+        $rules[0].IdentityReference.Value -ne $sid.Value -or $rules[0].AccessControlType -ne 'Allow' -or
+        $rules[0].FileSystemRights -ne 'FullControl') { exit 1 }
+}
+'ok'
+"""), b"ok")
             self.assertIsInstance(osapi.adapter_ips(), list)
 
     def test_real_drives(self):

@@ -85,10 +85,13 @@ def resolve(argv, env=None):
             k, v = args.pop(0).split("=", 1)
             values[k.upper()] = v
         if not args: raise OSError("缺少启动命令")
+    exe = _find(args[0], values)
+    if exe.name.lower() == "powershell.exe":
+        # 经 Python 中转时，PowerShell 7 不会替 5.1 移除不兼容的模块路径。
+        values.pop("PSMODULEPATH", None)
     if env is not None and env is not os.environ:
         env.clear()
         env.update(values)
-    exe = _find(args[0], values)
     if exe.suffix.lower() not in (".cmd", ".bat"):
         return [str(exe), *args[1:]]
     with exe.open("rb") as f:

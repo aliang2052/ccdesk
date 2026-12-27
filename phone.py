@@ -107,33 +107,97 @@ def _win_ssl(args, timeout=5):
 
 
 def _private_dir(p):
-    # Windows 的 chmod 不会限制其他用户读取。先锁定目录再生成密钥，旧文件也要去掉显式授权。
-    ps = Path(os.environ["SystemRoot"]) / "System32/WindowsPowerShell/v1.0/powershell.exe"
+    # 提升后新建对象可能归 Administrators，所有者和允许读取密钥的账户要分开检查。
     script = """
 $ErrorActionPreference='Stop'
-$sid=[Security.Principal.WindowsIdentity]::GetCurrent().User
-foreach ($name in '.', 'key.pem', 'cert.pem', 'phone.json') {
-    $path=Join-Path $env:CCDESK_CERT_DIR $name
-    if ($name -ne '.' -and !(Test-Path -LiteralPath $path)) { continue }
-    $f=Get-Item -Force -LiteralPath $path
-    $acl=$f.GetAccessControl()
-    if ($acl.GetOwner([Security.Principal.SecurityIdentifier]).Value -ne $sid.Value) { exit 1 }
-    $flags=if ($f.PSIsContainer) { 'OICI' } else { '' }
-    $acl.SetSecurityDescriptorSddlForm("D:P(A;$flags;FA;;;$($sid.Value))",[Security.AccessControl.AccessControlSections]::Access)
-    $f.SetAccessControl($acl)
-    $check=$f.GetAccessControl()
-    $rules=$check.GetAccessRules($true,$true,[Security.Principal.SecurityIdentifier])
-    if (!$check.AreAccessRulesProtected -or $rules.Count -ne 1 -or $rules[0].IdentityReference.Value -ne $sid.Value) { exit 1 }
+$name='.'
+$stage='identity'
+try {
+    $sid=[Security.Principal.WindowsIdentity]::GetCurrent().User
+    $admins='S-1-5-32-544'
+    $type=[Security.Principal.SecurityIdentifier]
+    $items=@([IO.DirectoryInfo]::new($env:CCDESK_CERT_DIR))
+    foreach ($name in $env:CCDESK_CERT_FILES -split ',') {
+        if ($name) { $items+=[IO.FileInfo]::new([IO.Path]::Combine($env:CCDESK_CERT_DIR,$name)) }
+    }
+    foreach ($f in $items) {
+        $name=if ($f -is [IO.DirectoryInfo]) { '.' } else { $f.Name }
+        $stage='read'
+        $owner=$f.GetAccessControl().GetOwner($type).Value
+        $stage='owner'
+        if ($owner -notin $sid.Value,$admins) { throw 'owner' }
+    }
+    foreach ($f in $items) {
+        $dir=$f -is [IO.DirectoryInfo]
+        $name=if ($dir) { '.' } else { $f.Name }
+        $flags=if ($dir) { 'OICI' } else { '' }
+        $stage='acl'
+        $acl=$f.GetAccessControl()
+        $owner=$acl.GetOwner($type).Value
+        if ($owner -notin $sid.Value,$admins) { $stage='owner'; throw 'owner' }
+        $acl.SetSecurityDescriptorSddlForm(('D:P(A;'+$flags+';FA;;;'+$sid.Value+')'),[Security.AccessControl.AccessControlSections]::Access)
+        $f.SetAccessControl($acl)
+        if ($owner -eq $admins) {
+            $stage='set-owner'
+            $acl=$f.GetAccessControl()
+            $acl.SetOwner($sid)
+            try { $f.SetAccessControl($acl) }
+            catch [UnauthorizedAccessException] {}
+        }
+        $stage='verify-owner'
+        $check=$f.GetAccessControl()
+        if ($check.GetOwner($type).Value -notin $sid.Value,$admins) { throw 'owner' }
+        $stage='verify-acl'
+        $rules=$check.GetAccessRules($true,$true,$type)
+        if (!$check.AreAccessRulesProtected -or $rules.Count -ne 1) { throw 'acl' }
+        $stage='verify-rule'
+        $rule=$rules[0]
+        if ($rule.IdentityReference.Value -ne $sid.Value -or $rule.IsInherited -or
+            $rule.AccessControlType -ne 'Allow' -or $rule.FileSystemRights -ne 'FullControl' -or
+            $rule.PropagationFlags -ne 'None' -or [int]$rule.InheritanceFlags -ne (3 * [int]$dir)) { throw 'rule' }
+    }
+    [Console]::Out.WriteLine('ACL OK')
+} catch {
+    $e=$_.Exception.GetBaseException()
+    [Console]::Error.WriteLine(('ACL {0} {1} {2} {3:X8}' -f $name,$stage,$e.GetType().Name,$e.HResult))
+    exit 1
 }
 """
     try:
+        files = []
         for f in (_key_file(), _cert_file(), _data_file()):
-            if not osapi.win_plain(f) or os.path.lexists(f) and (not f.is_file() or f.stat().st_nlink != 1):
+            exists = os.path.lexists(f)
+            if not osapi.win_plain(f) or exists and (not f.is_file() or f.stat().st_nlink != 1):
+                print(f"[phone] 路径或链接无效 {f.name}", file=sys.stderr)
                 raise Problem("手机访问文件路径无效")
-        subprocess.run([str(ps), "-NoProfile", "-NonInteractive", "-Command", script], cwd=p,
-                       env=dict(os.environ, CCDESK_CERT_DIR=str(p)), stdin=subprocess.DEVNULL,
-                       capture_output=True, check=True, timeout=10, **osapi.nowindow_kw())
-    except (OSError, subprocess.SubprocessError):
+            if exists:
+                files.append(f.name)
+        ps = Path(os.environ["SystemRoot"]) / "System32/WindowsPowerShell/v1.0/powershell.exe"
+        env = {k: v for k, v in os.environ.items() if k.upper() != "PSMODULEPATH"}
+        env.update(CCDESK_CERT_DIR=str(p), CCDESK_CERT_FILES=",".join(files))
+        r = subprocess.run([str(ps), "-NoProfile", "-NonInteractive", "-Command", script], cwd=p,
+                           env=env, stdin=subprocess.DEVNULL, capture_output=True, check=True, timeout=10,
+                           **osapi.nowindow_kw())
+        if r.stdout.strip() != b"ACL OK":
+            print("[phone] PowerShell 未确认密钥权限", file=sys.stderr)
+            raise Problem("无法保护手机访问密钥")
+    except (KeyError, OSError, subprocess.SubprocessError) as e:
+        # 只接受脚本约定的诊断字段，不能把命令、环境和原始输出写进日志。
+        if isinstance(e, subprocess.CalledProcessError):
+            detail = f"PowerShell 退出码 {e.returncode}"
+            for line in (e.stderr or b"").splitlines():
+                if re.fullmatch(rb"ACL (?:\.|key\.pem|cert\.pem|phone\.json) "
+                                rb"(?:identity|read|owner|acl|set-owner|verify-owner|verify-acl|verify-rule) "
+                                rb"[A-Za-z]+Exception [0-9A-F]{8}", line):
+                    detail += " " + line.decode("ascii")
+                    break
+        elif isinstance(e, subprocess.TimeoutExpired):
+            detail = "PowerShell 超时"
+        elif isinstance(e, KeyError):
+            detail = "缺少 SystemRoot"
+        else:
+            detail = f"{type(e).__name__} 错误 {getattr(e, 'winerror', e.errno)}"
+        print(f"[phone] 密钥保护失败 {detail}", file=sys.stderr, flush=True)
         raise Problem("无法保护手机访问密钥") from None
 
 
@@ -636,6 +700,9 @@ def ensure_cert(ips=None, local=None):
                 os.unlink(tmp_cnf)
             except OSError:
                 pass
+        if WIN:
+            # 同目录临时文件继承了私有权限，替换后再核对成品并尝试收回组所有权。
+            _private_dir(p)
         return cert_path, key_path, desired
 
 
