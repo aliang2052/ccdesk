@@ -1,5 +1,5 @@
 """ConPTY 的同步管道各占一个线程，调用方只收发 socket。"""
-import codecs, ctypes as ct, os, re, socket, subprocess, threading
+import codecs, ctypes as ct, os, re, select, socket, threading, time
 from contextlib import ExitStack, suppress
 from ctypes import wintypes as wt
 
@@ -66,7 +66,7 @@ def _start(k, pc, cmd, cwd, env, job):
     try:
         # PROC_THREAD_ATTRIBUTE_PSEUDOCONSOLE 接收 HPCON 本身。
         checked(k.UpdateProcThreadAttribute(si.attrs, 0, 0x20016, pc, ct.sizeof(H), None, None))
-        line = ct.create_unicode_buffer(subprocess.list2cmdline(cmd))
+        line = ct.create_unicode_buffer(plat.command_line(cmd))
         block = ct.create_unicode_buffer(env_block(env)[:-1])
         flags = 0x80000 | 0x400 | 4  # EXTENDED_STARTUPINFO_PRESENT | CREATE_UNICODE_ENVIRONMENT | CREATE_SUSPENDED
         checked(k.CreateProcessW(cmd[0], line, None, None, False, flags, block, cwd, REF(si.info), REF(pi)))
@@ -117,6 +117,7 @@ class Queries:
                 reply(q[:-2] + pos)
             elif q.endswith(b"5n"): reply(q[:-2] + b"0n")
             elif q.startswith(b"\x1b[>"): reply(b"\x1b[>0;0;0c")
+            elif q.startswith(b"\x1b[="): reply(b"\x1bP!|00000000\x1b\\")
             else: reply(b"\x1b[?1;2c")
         self._track(data[start:])
         return bytes(buf) + data[start:]
@@ -130,6 +131,9 @@ class Bridge:
         self.sock.setblocking(False)
         self.pending, self.lock = bytearray(), threading.Lock()
         self.peer.settimeout(0.1)
+        self.wake, self.notify = socket.socketpair()
+        self.notify.setblocking(False)
+        self.workers = 2
         self.read_thread = threading.Thread(target=self._read, daemon=True)
         self.write_thread = threading.Thread(target=self._write, daemon=True)
         self.write_thread.start()
@@ -137,7 +141,22 @@ class Bridge:
 
     def reply(self, data):
         with self.lock:
-            if len(self.pending) < 4096: self.pending += data
+            if data == b"\x03":
+                self.pending[:0] = data
+            elif len(self.pending) + len(data) <= 4096:
+                self.pending += data
+            else:
+                return
+            with suppress(OSError): self.notify.send(b"!")
+
+    def _finished(self):
+        # 两个方向都不再使用句柄后才能 closesocket。
+        with self.lock:
+            self.workers -= 1
+            if not self.workers:
+                self.peer.close()
+                self.notify.close()
+                self.wake.close()
 
     def _read(self):
         try:
@@ -155,6 +174,7 @@ class Bridge:
         finally:
             os.close(self.reader)
             with suppress(OSError): self.peer.shutdown(socket.SHUT_WR)
+            self._finished()
 
     def _write(self):
         try:
@@ -162,6 +182,10 @@ class Bridge:
                 with self.lock:
                     buf, self.pending = self.pending, bytearray()
                 if not buf:
+                    ready = select.select([self.peer, self.wake], [], [])[0]
+                    if self.wake in ready:
+                        self.wake.recv(4096)
+                        continue
                     try: buf = self.peer.recv(65536)
                     except TimeoutError: continue
                     if not buf: break
@@ -174,11 +198,15 @@ class Bridge:
         finally:
             os.close(self.writer)
             with suppress(OSError): self.peer.shutdown(socket.SHUT_RD)
+            self._finished()
+
+    def abort(self):
+        # selector 仍然登记着这个 socket，后台超时线程只能唤醒它。
+        with suppress(OSError): self.sock.shutdown(socket.SHUT_RDWR)
 
     def close(self):
-        with suppress(OSError): self.sock.shutdown(socket.SHUT_RDWR)
+        self.abort()
         self.sock.close()
-        self.peer.close()
 
 
 class Process:
@@ -189,7 +217,7 @@ class Process:
         cmd = plat.resolve(cmd, env)
         self.pc, self.lock, self.code = H(), threading.Lock(), None
         self.rlock, self.pending, self.resizing = threading.Lock(), None, False
-        self.done = threading.Event()
+        self.done, self.disconnected = threading.Event(), threading.Event()
         self.job = plat.Job()
         self.job.stop = self.signal
         try:
@@ -218,7 +246,11 @@ class Process:
     def _disconnect(self):
         with self.lock:
             pc, self.pc = self.pc, None
-        if pc: self.k.ClosePseudoConsole(pc)
+        if pc:
+            try: self.k.ClosePseudoConsole(pc)
+            finally: self.disconnected.set()
+        else:
+            self.disconnected.wait()
 
     def _wait(self):
         code = D()
@@ -228,11 +260,20 @@ class Process:
             else:
                 self.code = -1
         finally:
+            # 包装器先退出时，给仍在收尾的子进程短暂的排空机会。
+            end = time.monotonic() + .4
+            while time.monotonic() < end and self.job.pids():
+                time.sleep(.02)
             self.job.close()
             self.k.CloseHandle(self.pi.process)
-            self.done.set()
-            # 旧系统可能一直等待读端，不能占着 keeper 的 selector。
-            self._disconnect()
+            # Resize 和 Close 必须串行。无人再读 socket 时解除反压，避免 conhost 永久堵住。
+            timer = threading.Timer(3, self.bridge.abort)
+            timer.start()
+            try:
+                self._disconnect()
+            finally:
+                timer.cancel()
+                self.done.set()
 
     def resize(self, cols, rows):
         # conhost 输出拥塞时 resize 也可能等待。selector 必须能继续读。
@@ -259,7 +300,9 @@ class Process:
         if sig not in (1, 15): raise ValueError
         # 关闭控制台先给客户端 CTRL_CLOSE_EVENT，超时再结束整个 Job。
         def stop():
-            if not self.done.wait(2): self.job.kill()
+            if not self.done.wait(2):
+                self.job.kill()
+                if not self.done.wait(2): self.bridge.abort()
         with self.rlock:
             if not self.pc or getattr(self, "stopping", False): return
             self.stopping = True
@@ -276,6 +319,29 @@ class Process:
     def close(self):
         self.job.close()
         self.bridge.close()
+        if not self.disconnected.is_set():
+            threading.Thread(target=self._disconnect, daemon=True).start()
+
+
+class CloseHandler:
+    def __init__(self, client):
+        self.client, self.finished = client, threading.Event()
+
+    def handle(self, event):
+        if event not in (2, 5, 6):
+            return False
+        self.client.running = False
+        self.finished.wait(1.8)
+        return True
+
+    def __enter__(self):
+        self.callback = ct.WINFUNCTYPE(B, D)(self.handle)
+        self.set_handler = plat.bind(plat.kernel, [("SetConsoleCtrlHandler", B, P, B)]).SetConsoleCtrlHandler
+        checked(self.set_handler(self.callback, True))
+
+    def __exit__(self, *args):
+        self.finished.set()
+        self.set_handler(self.callback, False)
 
 
 class Console:
@@ -289,7 +355,7 @@ class Console:
         self.input, self.output = msvcrt.get_osfhandle(0), msvcrt.get_osfhandle(1)
         self.modes = ExitStack()
         try:
-            for h, clear, add in ((self.input, 0x47, 0x280), (self.output, 0, 5)):
+            for h, clear, add in ((self.input, 0x47, 0x280), (self.output, 0, 0x0d)):
                 # 清掉 PROCESSED_INPUT、行输入、回显和快速编辑，Ctrl+C 才会变成按键。
                 mode = D()
                 checked(self.k.GetConsoleMode(h, REF(mode)))

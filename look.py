@@ -85,7 +85,7 @@ def web_file(top, inner):
             path = os.path.join(path, "index.html")
         if not osapi.win_below(path, top) or not os.path.isfile(path):
             raise disk.Problem("网页要的这个文件找不到")
-        real = os.path.realpath(path)
+        real = osapi.win_long(path)
         if not osapi.win_below(real, top) or any(x.startswith(".") for x in os.path.relpath(real, top).split(os.sep)):
             raise disk.Problem("网页要的这个文件找不到")
         ext = os.path.splitext(real)[1].lower()
@@ -361,7 +361,7 @@ def create(folder, name):
     else:
         parts = [disk.valid(x) for x in name.strip().strip("/").split("/")] if isinstance(name, str) else [disk.valid("")]
     p = os.path.join(base, *parts)
-    if WIN and not osapi.win_below(p, base):
+    if WIN and (not osapi.win_plain(p, fixed=True) or not osapi.win_below(p, base)):
         raise disk.Problem("不能在此处新建文件")
     try:
         os.makedirs(os.path.dirname(p), exist_ok=True)
@@ -382,7 +382,7 @@ def save(path, words, known, force=False):
     """把网页里改好的文字存回原文件。known 是网页打开时的版本，中途被别人改过就不盖掉。"""
     if not isinstance(words, str) or len(words) > 5 * ROOM:
         raise disk.Problem("内容太长，没有保存")
-    if WIN and not osapi.win_plain(disk.full(path)):
+    if WIN and not osapi.win_plain(disk.full(path), fixed=True):
         raise disk.Problem("不能修改此路径")
     real = os.path.realpath(disk.exists(path))
     try:
@@ -425,7 +425,7 @@ def describe(path, tail=False, known=""):
     if WIN and not osapi.win_plain(p):
         raise disk.Problem("无法预览此路径")
     try:
-        real = os.path.realpath(p)
+        real = osapi.win_long(p) if WIN else os.path.realpath(p)
         st = os.stat(real)
         if stat.S_ISDIR(st.st_mode):
             raise disk.Problem("这是一个文件夹")
@@ -502,12 +502,18 @@ def _what(real, ext, size, magic, tail):
         return {"type": "hex", "text": hexed(f.read(4096)), "cut": size > 4096, "note": note}
 
 
+def is_web_ticket(k):
+    """取件号是否对应网页预览（sandbox 里带不上 cookie，允许只凭取件号访问）。"""
+    with lock:
+        return tickets.get(k, ("", ""))[1] == "web"
+
+
 def send(handler, path):
     """把文件发给网页，支持只取一段：视频拖动进度要用。"""
     real, mime = fetch(path)
     k = path[len("/file/"):].partition("/")[0]
-    web = tickets.get(k, ("", ""))[1] == "web"
-    rules = WEB.format(f"http://{handler.headers.get('Host')}/file/{k}/") if web else CAGE
+    web = is_web_ticket(k)
+    rules = WEB.format(f"{getattr(handler, 'scheme', 'http')}://{handler.headers.get('Host')}/file/{k}/") if web else CAGE
     if web and mime == "text/html":
         return send_page(handler, real, rules)
     try:

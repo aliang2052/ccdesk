@@ -466,8 +466,9 @@ def opened_by(pid):
         if not pdir.is_dir():
             return ""
         try:
-            paths = [p for p, ids in osapi.lock_holders(pdir, cached=True).items() if int(pid) in ids]
-            if len(paths) == 1 and int(pid) in osapi.holders(paths)[paths[0]]:
+            pids = set(pid) if isinstance(pid, list) else {int(pid)}
+            paths = [p for p, ids in osapi.lock_holders(pdir, cached=True).items() if pids.intersection(ids)]
+            if len(paths) == 1 and pids.intersection(osapi.holders(paths)[paths[0]]):
                 return Path(paths[0]).stem
         except (OSError, ValueError):
             pass

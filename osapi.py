@@ -30,6 +30,7 @@ ERROR_ACCESS_DENIED = 5
 ERROR_INVALID_PARAMETER = 87
 ERROR_MORE_DATA = 234
 INVALID_HANDLE_VALUE = ctypes.c_void_p(-1).value
+FILE_ATTRIBUTE_READONLY = 0x0001
 FILE_ATTRIBUTE_REPARSE_POINT = 0x0400
 INVALID_FILE_ATTRIBUTES = 0xFFFFFFFF
 
@@ -181,47 +182,66 @@ def win_valid_name(name):
     return ""
 
 
-def win_plain(path):
-    """写入和受限读取前检查原路径，避免 realpath 先消掉短名、链接和挂载点。"""
+def _surrogate(st):
+    # OneDrive 占位符也有重解析标记，但不重定向路径。
+    return bool(getattr(st, "st_reparse_tag", 0) & 0x20000000)
+
+
+def win_long(path, fixed=False):
     if not isinstance(path, (str, os.PathLike)):
-        return False
+        return ""
     raw = os.fspath(path)
     if not _DRIVE_ABS_RE.match(raw) or not win_isabs(raw):
-        return False
+        return ""
     parts = [x for x in re.split(r"[\\/]", raw[3:]) if x]
-    if any(x in (".", "..") or re.search(r"~\d+(?:\.|$)", x) for x in parts):
-        return False
+    if any(x in (".", "..") for x in parts):
+        return ""
     if os.name != "nt":
-        return True
+        return "" if any(re.search(r"~\d+(?:\.|$)", x) for x in parts) else win_norm(raw)
     cur = raw[:2] + "\\"
     try:
         k32 = _load_dlls().get("k32")
-        if not k32 or k32.GetDriveTypeW(cur) != DRIVE_FIXED:
-            return False
-        for part in parts:
+        if not k32 or fixed and k32.GetDriveTypeW(cur) != DRIVE_FIXED:
+            return ""
+        for i, part in enumerate(parts):
             child = os.path.join(cur, part)
             try:
                 st = os.lstat(child)
             except FileNotFoundError:
+                # 待创建的文件仍要展开已存在的祖先，避免短名绕过保护目录。
+                if any(re.search(r"~\d+(?:\.|$)", x) for x in parts[i:]):
+                    return ""
                 break
-            if st.st_file_attributes & FILE_ATTRIBUTE_REPARSE_POINT:
-                return False
+            if _surrogate(st):
+                return ""
             cur = child
-        # 自定义的 8.3 别名可以没有波浪号。
-        return win_eq(cur, os.path.realpath(cur, strict=True))
+        else:
+            i = len(parts)
+        buf = ctypes.create_unicode_buffer(max(260, len(cur) + 1))
+        n = k32.GetLongPathNameW(cur, buf, len(buf))
+        if n >= len(buf):
+            buf = ctypes.create_unicode_buffer(n)
+            n = k32.GetLongPathNameW(cur, buf, len(buf))
+        if not 0 < n < len(buf):
+            return ""
+        return win_norm(os.path.join(buf.value, *parts[i:]))
     except OSError:
-        return False
+        return ""
+
+
+def win_plain(path, fixed=False):
+    return bool(win_long(path, fixed))
 
 
 def win_below(path, root):
-    # Windows 支持单目录大小写敏感。受限访问还要确认根目录确实是同一个对象。
-    if not win_inside(path, root) or not win_plain(path):
+    # Windows 支持单目录大小写敏感，还要确认根目录确实是同一个对象。
+    path, root = win_long(path), win_long(root)
+    if not win_inside(path, root):
         return False
     if os.name != "nt":
         return True
-    prefix = win_norm(path)[:len(win_norm(root))]
     try:
-        return os.path.samefile(prefix, root)
+        return os.path.samefile(path[:len(root)], root)
     except OSError:
         return False
 
@@ -477,6 +497,8 @@ def _bind_dlls():
         k32.IsWow64Process.restype = wintypes.BOOL
         k32.GetLogicalDrives.argtypes = []
         k32.GetLogicalDrives.restype = wintypes.DWORD
+        k32.GetLongPathNameW.argtypes = [wintypes.LPCWSTR, wintypes.LPWSTR, wintypes.DWORD]
+        k32.GetLongPathNameW.restype = wintypes.DWORD
         k32.GetDriveTypeW.argtypes = [wintypes.LPCWSTR]
         k32.GetDriveTypeW.restype = wintypes.UINT
         k32.GetFileAttributesW.argtypes = [wintypes.LPCWSTR]
@@ -917,11 +939,13 @@ def drives():
 
 def is_reparse_point(path):
     """判断路径是否为 NTFS junction 或符号链接。"""
-    d = _load_dlls()
-    if not d:
-        return os.path.islink(path)
-    attr = int(d["k32"].GetFileAttributesW(str(path)))
-    return attr != INVALID_FILE_ATTRIBUTES and bool(attr & FILE_ATTRIBUTE_REPARSE_POINT)
+    try:
+        st = os.lstat(path)
+        return _surrogate(st) or stat.S_ISLNK(st.st_mode)
+    except FileNotFoundError:
+        return False
+    except OSError:
+        return True
 
 
 def open_path(p):
@@ -988,8 +1012,8 @@ def _preflight_trash(paths, k32=None, sh32=None):
             raise OSError("路径无效")
         if win_is_extended(s) or win_is_unc(s):
             raise OSError("网络路径或扩展路径无法移到回收站，未删除")
-        norm = win_norm(s)
-        if not norm or norm == win_drive(norm) or not win_plain(s) or norm[3:].split("\\")[0].lower() == "$recycle.bin":
+        norm = win_long(s)
+        if not norm or norm == win_drive(norm) or norm[3:].split("\\")[0].lower() == "$recycle.bin":
             raise OSError("路径无效，无法移到回收站")
         if len(norm.encode("utf-16-le")) >= 2 * MAX_PATH:
             raise OSError("路径过长，无法移到回收站，未删除")
@@ -1027,21 +1051,21 @@ class _RecycleSink:
         self.refs = 1
         self.before = self.after = 0
         self.failed = False
+        self.trace = {}
         P, D, R = ctypes.c_void_p, ctypes.c_uint32, ctypes.c_int32
         proto = getattr(ctypes, "WINFUNCTYPE", ctypes.CFUNCTYPE)
         def method(fn, *args, result=R):
             return proto(result, P, *args)(fn)
 
         ok = lambda *_: 0
-        other = lambda *_: -2147467260  # E_ABORT
         self.methods = [
             method(self.query, P, ctypes.POINTER(P)), method(self.add, result=D), method(self.release, result=D),
             method(ok), method(ok, R),
-            method(other, D, P, P), method(other, D, P, P, R, P),
-            method(other, D, P, P, P), method(other, D, P, P, P, R, P),
-            method(other, D, P, P, P), method(other, D, P, P, P, R, P),
+            method(ok, D, P, P), method(ok, D, P, P, R, P),
+            method(ok, D, P, P, P), method(ok, D, P, P, P, R, P),
+            method(ok, D, P, P, P), method(ok, D, P, P, P, R, P),
             method(self.pre, D, P), method(self.post, D, P, R, P),
-            method(other, D, P, P), method(other, D, P, P, P, D, R, P),
+            method(ok, D, P, P), method(ok, D, P, P, P, D, R, P),
             method(ok, D, D), method(ok), method(ok), method(ok),
         ]
         self.table = (P * len(self.methods))(*(ctypes.cast(fn, P) for fn in self.methods))
@@ -1066,6 +1090,7 @@ class _RecycleSink:
         return self.refs
 
     def pre(self, this, flags, item):
+        self.trace["pre.dwFlags"] = flags
         if self.failed or not item or not flags & TSF_DELETE_RECYCLE_IF_POSSIBLE:
             self.failed = True
             return -2147467260
@@ -1073,7 +1098,9 @@ class _RecycleSink:
         return 0
 
     def post(self, this, flags, item, hr, recycled):
-        if self.failed or hr != 0 or not recycled:
+        self.trace.update({"post.dwFlags": flags, "hrDelete": hr, "回收项": int(bool(recycled))})
+        # HRESULT 的成功码不只 S_OK，仍须拿到实际回收项。
+        if self.failed or hr < 0 or not recycled or self.after >= self.before:
             self.failed = True
             return -2147467260
         self.after += 1
@@ -1104,27 +1131,32 @@ def _trash_sta(d, clean):
             sink = _RecycleSink()
             flags = (FOFX_RECYCLEONDELETE | FOFX_ADDUNDORECORD | FOFX_EARLYFAILURE | FOF_ALLOWUNDO |
                      FOF_SILENT | FOF_NOERRORUI | FOF_NOCONFIRMATION | FOF_NO_CONNECTED_ELEMENTS)
-            hr = set_flags(pfo.value, flags)
-            if hr != 0:
-                raise OSError(f"设置回收站参数失败 (0x{hr & 0xffffffff:08x})")
+            def failure():
+                details = " ".join(f"{name}=0x{code & 0xffffffff:08x}" for name, code in sink.trace.items())
+                return OSError(f"回收未确认（{sink.before}/{sink.after}/{len(clean)}）{details}")
+
+            sink.trace["SetFlags"] = set_flags(pfo.value, flags)
+            if sink.trace["SetFlags"] < 0:
+                raise failure()
             for path in clean:
                 item = ctypes.c_void_p(0)
                 hr = sh32.SHCreateItemFromParsingName(path, None, ctypes.byref(IID_IShellItem), ctypes.byref(item))
-                if hr != 0 or not item.value:
-                    raise OSError(f"找不到文件：{path}")
+                sink.trace["Item"] = hr
+                if hr < 0 or not item.value:
+                    raise failure()
                 try:
-                    hr = del_item(pfo.value, item.value, sink.ptr)
-                    if hr != 0:
-                        raise OSError(f"移到回收站失败 (0x{hr & 0xffffffff:08x})")
+                    sink.trace["Delete"] = del_item(pfo.value, item.value, sink.ptr)
+                    if sink.trace["Delete"] < 0:
+                        raise failure()
                 finally:
                     _com_vtable(item.value, 2, ctypes.c_uint32)(item.value)
-            hr = perform(pfo.value)
-            if hr != 0:
-                raise OSError(f"移到回收站失败 (0x{hr & 0xffffffff:08x})")
+            sink.trace["Perform"] = perform(pfo.value)
             any_aborted = ctypes.c_int(0)
-            if (aborted(pfo.value, ctypes.byref(any_aborted)) != 0 or any_aborted.value or sink.failed
+            sink.trace["Aborted"] = aborted(pfo.value, ctypes.byref(any_aborted))
+            if (sink.trace["Perform"] < 0 or sink.trace["Aborted"] != 0 or any_aborted.value or sink.failed
                     or sink.before != len(clean) or sink.after != len(clean)):
-                raise OSError("回收未全部确认，请检查回收站")
+                sink.trace["取消"] = any_aborted.value
+                raise failure()
         finally:
             _com_vtable(pfo.value, 2, ctypes.c_uint32)(pfo.value)
     finally:
@@ -1135,30 +1167,19 @@ _trash_lock = threading.Lock()
 
 
 def _protected_trash(d, clean):
-    # Shell 的回收标志只表示意图。先保留同卷硬链接，回收未确认时绝不移除最后一份。
-    dirs, links = [], []
-    def protect(src, dst):
-        st = os.lstat(src)
-        if getattr(st, "st_file_attributes", 0) & FILE_ATTRIBUTE_REPARSE_POINT:
-            raise OSError("不能回收链接目录")
-        if stat.S_ISDIR(st.st_mode):
-            os.mkdir(dst)
-            dirs.append((src, dst))
-            for name in os.listdir(src):
-                protect(os.path.join(src, name), os.path.join(dst, name))
-        elif stat.S_ISREG(st.st_mode):
-            os.link(src, dst)
-            links.append((src, dst, st))
-        else:
-            raise OSError("不支持回收此文件")
-
+    # 不遍历目录树。普通单文件尽量留一个同卷硬链接，云端占位符可能不支持。
+    links = []
     confirmed = False
     try:
-        for path in clean:
-            parent, name = os.path.split(path)
-            backup = tempfile.mkdtemp(prefix=".ccdesk-save-", dir=parent)
-            dirs.append((None, backup))
-            protect(path, os.path.join(backup, name))
+        for src in clean:
+            st = os.lstat(src)
+            if _surrogate(st):
+                raise OSError("不能回收链接")
+            if stat.S_ISDIR(st.st_mode) or getattr(st, "st_file_attributes", 0) & (FILE_ATTRIBUTE_REPARSE_POINT | FILE_ATTRIBUTE_READONLY):
+                continue
+            dst = os.path.join(os.path.dirname(src), ".ccdesk-save-" + os.urandom(12).hex())
+            os.link(src, dst)
+            links.append((src, dst, st))
         _trash_sta(d, clean)
         confirmed = True
     finally:
@@ -1173,16 +1194,9 @@ def _protected_trash(d, clean):
             except OSError:
                 pass
             saved.append(dst)
-        for src, folder in reversed(dirs):
-            if src and not confirmed and not os.path.isdir(src):
-                saved.append(folder)
-                continue
-            try:
-                os.rmdir(folder)
-            except OSError:
-                pass
         if saved:
-            raise OSError("回收未确认，已保留副本：" + saved[0])
+            reason = sys.exc_info()[1] or "回收副本未清理"
+            raise OSError(f"已保留副本：{saved[0]}（{reason}）")
 
 
 def trash(paths):
@@ -1238,6 +1252,10 @@ def open_terminal(argv, cwd, env=None):
     wt = shutil.which("wt.exe") or shutil.which("wt")
     # wt.exe 会把分号当多标签分隔符，且连到已有窗口时会忽略 Popen 传入的 env
     has_special = any((";" in a or "\n" in a or "\r" in a) for a in [*resolved, norm_cwd or ""])
+    import plat
+    if isinstance(resolved, plat.Batch):
+        subprocess.Popen(plat.command_line(resolved), cwd=norm_cwd, env=full_env, creationflags=NEW_CONSOLE, close_fds=True)
+        return
     if wt and not env and not has_special:
         cmd = [wt]
         if norm_cwd:
@@ -1251,3 +1269,54 @@ def open_terminal(argv, cwd, env=None):
 def thumb(src, dst, size=480):
     """缩略图生成：暂返回 False，由前端显示文件图标（未在真 Windows 上验证 IShellItemImageFactory + GDI+，避免服务内崩溃）。"""
     return False
+
+
+# 只读到 OperStatus，后续字段随系统版本变化。
+class _Adapter(ctypes.Structure):
+    _fields_ = [("length", ctypes.c_uint32), ("index", ctypes.c_uint32),
+                ("next", ctypes.c_void_p), ("name", ctypes.c_void_p), ("first", ctypes.c_void_p),
+                ("unused", ctypes.c_void_p * 6), ("mac", ctypes.c_ubyte * 8),
+                ("size", ctypes.c_uint32), ("flags", ctypes.c_uint32), ("mtu", ctypes.c_uint32),
+                ("kind", ctypes.c_uint32), ("status", ctypes.c_uint32)]
+
+
+class _Unicast(ctypes.Structure):
+    _fields_ = [("header", ctypes.c_uint64), ("next", ctypes.c_void_p),
+                ("addr", ctypes.c_void_p), ("length", ctypes.c_int)]
+
+
+def _adapter_ips(query):
+    n = ctypes.c_uint32(15 * 1024)
+    for _ in range(3):
+        buf = ctypes.create_string_buffer(n.value)
+        rc = query(socket.AF_INET, 0x0e, None, buf, ctypes.byref(n))
+        if rc == 111:  # ERROR_BUFFER_OVERFLOW，网卡列表可能刚变
+            continue
+        if rc:
+            return []
+        ips = []
+        ptr = ctypes.addressof(buf)
+        while ptr:
+            a = _Adapter.from_address(ptr)
+            ptr = a.next
+            if a.length < _Adapter.status.offset + 4 or a.status != 1 or a.kind not in (6, 71):
+                continue
+            cur = a.first
+            while cur:
+                u = _Unicast.from_address(cur)
+                cur = u.next
+                if u.addr and u.length >= 16 and ctypes.c_uint16.from_address(u.addr).value == socket.AF_INET:
+                    ips.append(socket.inet_ntoa(ctypes.string_at(u.addr + 4, 4)))
+        return list(dict.fromkeys(ips))
+    return []
+
+
+def adapter_ips():
+    try:
+        query = ctypes.WinDLL("iphlpapi", use_last_error=True).GetAdaptersAddresses
+        D, P = ctypes.c_uint32, ctypes.c_void_p
+        query.argtypes = [D, D, P, P, ctypes.POINTER(D)]
+        query.restype = D
+        return _adapter_ips(query)
+    except (OSError, AttributeError):
+        return []

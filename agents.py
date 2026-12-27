@@ -529,7 +529,7 @@ def _read_raw_for_write():
 
 def _write_raw(raw):
     p = Path(FILE)
-    if WIN and not osapi.win_plain(p):
+    if WIN and not osapi.win_plain(p, fixed=True):
         raise Problem("配置文件路径无效")
     p.parent.mkdir(parents=True, exist_ok=True)
     tmp = p.with_suffix(".tmp")

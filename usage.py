@@ -45,7 +45,23 @@ def shell(args, timeout=60, feed=None, until=None, aid=None):
         if aid is None:
             aid = "agy" if args[0] == str(agy.AGYP) else args[0]
             args = term.agents.argv(aid, args)
-        p = term.plat.PipeProcess(args, term.agent_env(aid), HOME)
+        env = term.agent_env(aid)
+        inline = "--settings" in args and args[args.index("--settings")+1].startswith("{")
+        if (inline or "--system-prompt" in args) and isinstance(term.plat.resolve(args[:1], env), term.plat.Batch):
+            # 自定义批处理不能无损转发 JSON 引号和多行提示。临时文件只放固定参数。
+            import tempfile
+            with tempfile.TemporaryDirectory() as tmp:
+                args = list(args)
+                for flag in ("--settings", "--system-prompt"):
+                    if flag in args and (flag != "--settings" or inline):
+                        i = args.index(flag)
+                        path = Path(tmp) / (flag[2:] + ".json")
+                        path.write_text(args[i+1], encoding="utf-8", newline="")
+                        args[i+1] = str(path)
+                        if flag == "--system-prompt":
+                            args[i] += "-file"
+                return shell(args, timeout, feed, until, aid=aid)
+        p = term.plat.PipeProcess(args, env, HOME)
         stdin = p.stdin
     else:
         r, w = os.pipe()  # 输入另走一条管道：shell 启动脚本会读掉标准输入里的内容

@@ -111,7 +111,7 @@ def _validate_rel_path(root_real, rel):
         if any(p in ("", ".", "..") for p in parts) or parts[0] == ".git":
             raise Problem("路径超出仓库范围")
     joined = os.path.join(root_real, rel)
-    if WIN and not osapi.win_below(joined, root_real):
+    if WIN and (not osapi.win_below(joined, root_real) or ".git" in osapi.win_long(joined).lower().split("\\")):
         raise Problem("路径超出仓库范围")
     # 沿祖先目录向上找最近存在的目录，确保没有符号链接跳出仓库根
     cur = os.path.dirname(joined)
@@ -853,7 +853,7 @@ def _worktree_add(root_real, main_root_real, trees, branch):
 
     container = main_root_real + "-worktrees"
     target = os.path.join(container, safe)
-    if WIN and (osapi.win_valid_name(safe) or not osapi.win_plain(target)):
+    if WIN and (osapi.win_valid_name(safe) or not osapi.win_plain(target, fixed=True)):
         raise Problem("目标路径无效")
     if not _allowed_real(os.path.realpath(os.path.dirname(container))):
         raise Problem("目标路径不在允许范围内")
@@ -920,7 +920,7 @@ def _worktree_remove(main_root_real, trees, raw_path, force, running_dirs_fn):
         norm_p = disk.full(raw_path)
     except disk.Problem as e:
         raise Problem(str(e))
-    if WIN and not osapi.win_plain(norm_p):
+    if WIN and not osapi.win_plain(norm_p, fixed=True):
         raise Problem("路径无效")
     real_p = os.path.realpath(norm_p) if os.path.exists(norm_p) else norm_p
 

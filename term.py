@@ -190,11 +190,12 @@ class _KeeperClient:
                 except OSError as e:
                     err = e
                     break
-                deadline = time.monotonic() + 1.5
+                deadline = time.monotonic() + (5 if WIN else 1.5)
                 while time.monotonic() < deadline:
                     time.sleep(0.04)
                     try:
-                        self._sock = self._connect(2.0)
+                        self._sock = self._connect(.3 if WIN else 2.0)
+                        if WIN: self._sock.settimeout(5)
                         return True
                     except (OSError, ValueError) as e:
                         err = e
@@ -236,7 +237,7 @@ class _KeeperClient:
 
     def open_writer(self):
         if WIN:
-            s = ipc.connect(KEEP_SOCK, 15.0)
+            s = ipc.connect(KEEP_SOCK, 60.0)
         else:
             s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
             s.settimeout(15.0)
@@ -260,6 +261,19 @@ def stop_keeper():
     """让 keeper 退出，并短暂等待 socket 关闭。"""
     if not _keeper.connect_existing():
         return
+    if WIN:
+        # 等已认证的进程退出，避免反复打开即将删除的地址文件。
+        k = plat.kernel
+        h = k.OpenProcess(0x100000, False, _keeper.pid)
+        try:
+            try:
+                _keeper.call({"op": "quit"})
+            except OSError:
+                pass
+            _keeper.close()
+            return bool(h and k.WaitForSingleObject(h, 4000) == 0)
+        finally:
+            if h: k.CloseHandle(h)
     try:
         _keeper.call({"op": "quit"})
     except OSError:
@@ -268,16 +282,17 @@ def stop_keeper():
     deadline = time.monotonic() + 1.5
     while time.monotonic() < deadline:
         try:
-            if WIN:
-                s = ipc.connect(KEEP_SOCK, 0.2)
-            else:
-                s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-                s.settimeout(0.2)
-                s.connect(str(KEEP_SOCK))
+            s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+            s.settimeout(0.2)
+            s.connect(str(KEEP_SOCK))
             s.close()
             time.sleep(0.04)
         except OSError:
             break
+
+
+class InputError(OSError):
+    pass
 
 
 class Term:
@@ -337,7 +352,7 @@ class Term:
 
         if WIN:
             self.proc = conpty.Process(cmd, cwd, agent_env(kind), *self.size)
-            self.proc.sock.settimeout(15)
+            self.proc.sock.settimeout(60)
             self.fd = self.proc.sock.fileno()
             threading.Thread(target=self._read_win, daemon=True).start()
             return
@@ -355,6 +370,7 @@ class Term:
         threading.Thread(target=self.read, daemon=True).start()
 
     def _init_restored(self, item, meta):
+        if WIN: self._owner = meta.get("owner")
         self.sid = str(meta.get("sid") or self.sid)
         self.cwd = str(meta.get("cwd") or self.cwd)
         self.kind = str(meta.get("kind") or self.kind)
@@ -414,6 +430,7 @@ class Term:
 
     def _meta_json(self):
         return json.dumps({
+            **({"owner": getattr(self, "_owner", None)} if WIN else {}),
             "sid": self.sid, "cwd": self.cwd, "kind": self.kind, "known": self.known,
             "old": sorted(self.old), "had": sorted(self.had), "skip": self.skip,
             "at": self.at, "first": self.first, "ready": self.ready,
@@ -539,6 +556,37 @@ class Term:
             self.view.feed(self.half.decode(data))
             return self.view.text()
 
+    def _job_pids(self):
+        if not self.kid:
+            return self.proc.job.pids()
+        try:
+            r = _keeper.call({"op": "pids", "id": self.kid})
+            return r.get("pids", []) if r and r.get("ok") else []
+        except OSError:
+            return []
+
+    def _registration(self, read):
+        # 包装器可能启动多个 Agent。认过的进程可切换会话，其他候选不能抢走它。
+        pids = self._job_pids()
+        owner = getattr(self, "_owner", None)
+        hits = {}
+        for pid in ([owner] if owner in pids else pids):
+            try:
+                d = read(pid)
+            except (OSError, ValueError):
+                continue
+            if isinstance(d, dict) and d.get("pid") == pid and (d.get("sessionId") or self.kind == "dsh"):
+                hits[pid] = d
+        match = [p for p, d in hits.items() if d.get("sessionId") == self.sid]
+        if len(match) == 1:
+            owner = match[0]
+        elif len(hits) == 1 and (not self.known or owner in hits):
+            owner = next(iter(hits))
+        else:
+            return {}
+        self._owner = owner
+        return hits[owner]
+
     def info(self):
         """Claude（含套壳）自己登记的状态：当前对话编号（/clear 之后会变）、空闲还是忙。"""
         if self.kind == "shell":
@@ -549,7 +597,14 @@ class Term:
         run_dir = (Path(a["dir"]) / "sessions") if a else RUNNING
         try:
             if WIN:
-                d = json.loads((run_dir / f"{self.proc.pid}.json").read_text(encoding="utf-8"))
+                def read(pid):
+                    p = run_dir / f"{pid}.json"
+                    if p.stat().st_mtime < self.at - 1:
+                        return {}
+                    return json.loads(p.read_text(encoding="utf-8"))
+                d = self._registration(read)
+                if not d:
+                    return {}
             else:
                 d = json.loads((run_dir / f"{self.proc.pid}.json").read_text())
         except (OSError, ValueError):
@@ -573,7 +628,7 @@ class Term:
         self.seen = (time.time(), self.seen[1])
         tool, d = tools[self.kind], {}
         if self.kind == "dsh":
-            reg = tool.run_info(self.proc.pid)
+            reg = self._registration(tool.run_info) if WIN else tool.run_info(self.proc.pid)
             if reg:
                 now = str(reg.get("sessionId") or "").lower()
                 if not self.known and now:
@@ -614,7 +669,10 @@ class Term:
                                 t.sid, t.known = now, True
                                 t._save_meta()
                     else:
-                        now = tool.opened_by(self.proc.pid) if self.kind == "agy" else tool.born(self.cwd, self.at - 1, {t.sid for t in terms})
+                        if WIN and self.kind == "agy":
+                            now = tool.opened_by(self._job_pids())
+                        else:
+                            now = tool.opened_by(self.proc.pid) if self.kind == "agy" else tool.born(self.cwd, self.at - 1, {t.sid for t in terms})
                         if now and now not in self.had:
                             self.old.add(self.sid)
                             self.sid, self.known = now, True
@@ -673,7 +731,49 @@ class Term:
                     self._save_meta()
         return self.write(data)
 
+    def _put_win(self, data):
+        if not self.alive:
+            raise OSError("已结束")
+        if not data:
+            return
+        if self.kid:
+            kid = self.kid.encode()
+            head = struct.pack(">H", len(kid)) + kid
+        try:
+            if self.kid is None:
+                for i in range(0, len(data), 16384):
+                    self.proc.sock.sendall(data[i:i+16384])
+                return
+            if self._wsock is None:
+                self._wsock = _keeper.open_writer()
+            s = self._wsock
+            for i in range(0, len(data), 16384):
+                _send_frame(s, T_WRITE, head + data[i:i+16384])
+                kind, payload = _recv_frame(s)
+                r = json.loads(payload) if kind == T_JSON else {}
+                if not r.get("ok"):
+                    raise InputError("输入过多" if r.get("err") == "输入过多" else "终端输入已关闭")
+        except (OSError, ValueError) as e:
+            if self._wsock:
+                self._wsock.close()
+                self._wsock = None
+            # 不重发已写入的正文，避免重复执行命令。
+            if self._in_paste or b"\x1b[200~" in data or b"\x1b[201~" in data:
+                self._in_paste = False
+                try:
+                    if self.kid is None:
+                        self.proc.sock.send(b"\x1b[201~")
+                    else:
+                        with _keeper.open_writer() as reset:
+                            _send_frame(reset, T_WRITE, head + b"\x1b[201~")
+                except OSError:
+                    pass
+            if isinstance(e, InputError): raise
+            if isinstance(e, TimeoutError): raise InputError("输入超时，请检查终端画面") from None
+            raise InputError("终端连接已断开") from None
+
     def put(self, data):
+        if WIN: return self._put_win(data)
         if self.kid is not None:
             if not self.alive:
                 raise OSError("已结束")
@@ -698,9 +798,6 @@ class Term:
                     self._wsock = None
                 raise OSError("已结束")
             return
-        if WIN:
-            if self.fd < 0: raise OSError("已结束")
-            return self.proc.sock.sendall(data)
         while data:
             if self.fd < 0:
                 raise OSError("已结束")
@@ -1050,6 +1147,7 @@ def serve_guests():
         try: s, key = ipc.listen(DOOR)
         except OSError: return None
 
+        s.settimeout(1)
         pending = threading.BoundedSemaphore(32)
         def accept(c):
             try: ok = ipc.authenticate(c, key)
@@ -1070,9 +1168,22 @@ def serve_guests():
         s.listen(8)
 
     def loop():
+        if WIN: check = time.monotonic() + 1
         while True:
             try:
-                c, _ = s.accept()
+                if WIN:
+                    if time.monotonic() >= check:
+                        check = time.monotonic() + 1
+                        port = s.getsockname()[1]
+                        try: addr = ipc.address(DOOR)
+                        except OSError: addr = None
+                        if addr != (port, key):
+                            try: ipc.publish(DOOR, port, key)
+                            except OSError: pass
+                    try: c, _ = s.accept()
+                    except TimeoutError: continue
+                else:
+                    c, _ = s.accept()
             except OSError:
                 break
             if WIN:

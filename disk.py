@@ -143,9 +143,9 @@ def movable(p, used=()):
 
     used 是所有对话用过的目录：这些目录和它们的上级一动，对话就接不上，项目也可能整个被移走。"""
     if WIN:
-        if not osapi.win_plain(p):
+        if not osapi.win_plain(p, fixed=True):
             raise Problem("这个位置不能在网页里改名或删除，请到资源管理器里处理")
-        p_norm = osapi.win_norm(p)
+        p_norm = osapi.win_long(p)
         target_real = osapi.win_norm(os.path.realpath(p_norm))
         if not osapi.win_eq(target_real, p_norm):
             raise Problem("不能改名或删除链接")
@@ -237,7 +237,7 @@ def do(what, path, name=None, used=()):
         return "已在访达中显示"
     try:
         if what == "mkdir":
-            if WIN and not osapi.win_plain(p):
+            if WIN and not osapi.win_plain(p, fixed=True):
                 raise Problem("不能在此处新建文件夹")
             os.mkdir(os.path.join(p, valid(name)))
             return "已新建"

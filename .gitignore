@@ -24,3 +24,4 @@ docs/
 __pycache__/
 .tmp/
 dshlog/
+phone/

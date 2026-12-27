@@ -537,6 +537,7 @@ class DshClient:
             self.running = False
             return False
         if WIN:
+            self._err_done = False
             def pump(proc, stream):
                 try:
                     while chunk := os.read(stream.fileno(), 16384):
@@ -667,6 +668,7 @@ class DshClient:
                     return
                 chunk = b""
         if not chunk:
+            if WIN: self._err_done = True
             try:
                 self.sel.unregister(self.proc.stderr)
             except (KeyError, ValueError):
@@ -713,12 +715,27 @@ class DshClient:
             if isinstance(msg, dict):
                 self._handle_acp_msg(msg)
 
+    def _finish_win(self):
+        # stdout EOF 不代表进程已退出，stderr 读线程也可能还在排队。
+        try: self.proc.stdin.close()
+        except OSError: pass
+        end = time.monotonic() + .5
+        while not self._err_done and time.monotonic() < end:
+            try: proc, stream, chunk = self.events.get(timeout=.05)
+            except queue.Empty: continue
+            if proc is self.proc and stream is proc.stderr:
+                self.chunk = chunk
+                self._read_acp_stderr()
+            elif proc is None and not chunk:
+                self.running = False
+        try: self.proc.wait(timeout=.5)
+        except subprocess.TimeoutExpired: self.proc.kill()
+
     def _on_proc_exit(self):
         code = None
         if self.proc:
             if WIN:
-                self.proc.kill()
-                self.proc.stdin.close()
+                self._finish_win()
             elif self.proc.stderr:
                 for _ in range(32):
                     try:
@@ -1440,7 +1457,7 @@ class DshClient:
 
     def _run_win(self):
         self.events = queue.Queue(256)
-        with conpty.Console() as self.console:
+        with conpty.Console() as self.console, conpty.CloseHandler(self):
             self._update_cols()
             self.console.listen(lambda data: self.events.put((None, None, data)))
             try:
@@ -1466,8 +1483,10 @@ class DshClient:
                         self._draw_status()
                 return 0
             finally:
-                self._kill_proc(graceful=True)
-                self._remove_reg()
+                try:
+                    self._kill_proc(graceful=True)
+                finally:
+                    self._remove_reg()
                 self.sel.close()
                 self._clear_bottom()
                 self._finish_stream_block()

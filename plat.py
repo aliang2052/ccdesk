@@ -63,6 +63,16 @@ _SHIM = re.compile(r'(?im)(?:^|&)\s*@?"?(?:%_prog%|node(?:\.exe)?|%(?:dp0%|~dp0)
                    r'\s+"%(?:dp0%|~dp0)[\\/]?(node_modules[\\/][^"%\r\n]+\.[cm]?js)"\s+%\*\s*$')
 
 
+class Batch(list):
+    """保留参数列表，交给 CreateProcess 前才按 cmd 的规则拼接。"""
+
+
+def command_line(cmd):
+    if isinstance(cmd, Batch):
+        return subprocess.list2cmdline(cmd[:5]) + " " + " ".join('"' + a + '"' for a in cmd[5:])
+    return subprocess.list2cmdline(cmd)
+
+
 def resolve(argv, env=None):
     args = list(map(os.fspath, argv))
     if not WIN: return args
@@ -91,13 +101,14 @@ def resolve(argv, env=None):
             node = exe.parent / "node.exe"
             if not node.is_file(): node = _find("node.exe", values)
             return [str(node), str(js), *args[1:]]
-    # cmd 的引号规则不同于 CRT。call 让 /c 后不以引号起头，两轮解析都只允许普通字符。
+    # CRT 不会替逗号和等号加引号。call 会二次展开，不能仅依赖引号挡住元字符。
     tail = [str(exe), *args[1:]]
-    if any(not re.fullmatch(r"[A-Za-z0-9\u3400-\u9fff _+.,:@/\\=-]*", a)
-           or (" " in a and a.endswith("\\")) for a in tail) or len(subprocess.list2cmdline(tail)) > 8000:
-        raise OSError("批处理无法安全传递这些参数，请改用 exe 或 npm 命令")
     cmd = Path(values.get("SYSTEMROOT", r"C:\Windows")) / "System32/cmd.exe"
-    return [str(cmd), "/d", "/v:off", "/c", "call", *tail]
+    batch = Batch([str(cmd), "/d", "/v:off", "/c", "call", *tail])
+    if (any(re.search(r'[\x00-\x1f"&|<>^%!]', a) or a.endswith("\\") for a in tail)
+            or len(command_line(batch).encode("utf-16-le")) > 16000):
+        raise OSError("批处理无法安全传递这些参数，请改用 exe 或 npm 命令")
+    return batch
 
 
 # Mac 上 wintypes.DWORD 随 C long 变成了 8 字节，固定宽度才能在两边校验布局。
@@ -123,11 +134,6 @@ class Entry(ct.Structure):
                 ("threads", D), ("parent", D), ("priority", ct.c_int32), ("flags", D), ("exe", ct.c_uint16 * 260)]
 
 
-class ThreadEntry(ct.Structure):
-    _fields_ = [("size", D), ("usage", D), ("tid", D), ("owner", D),
-                ("base", ct.c_int32), ("delta", ct.c_int32), ("flags", D)]
-
-
 def bind(k, specs):
     for name, result, *args in specs:
         fn = getattr(k, name)
@@ -147,8 +153,7 @@ def _kernel():
         ("WaitForSingleObject", D, H, D), ("CloseHandle", B, H),
         ("CreateToolhelp32Snapshot", H, D, D), ("Process32FirstW", B, H, ct.POINTER(Entry)),
         ("Process32NextW", B, H, ct.POINTER(Entry)),
-        ("Thread32First", B, H, ct.POINTER(ThreadEntry)), ("Thread32Next", B, H, ct.POINTER(ThreadEntry)),
-        ("OpenThread", H, D, B, D), ("GetProcessIdOfThread", D, H), ("ResumeThread", D, H),
+        ("ResumeThread", D, H),
     ])
 
 
@@ -178,6 +183,21 @@ class Job:
         with _lock:
             self.pid = pid
             _jobs[pid] = self
+
+    def pids(self):
+        # JobObjectBasicProcessIdList 的 PID 是 ULONG_PTR，列表在查询过程中还可能增长。
+        with _lock:
+            n = 16
+            while self.handle and n <= 65536:
+                buf = ct.create_string_buffer(8 + n * ct.sizeof(SIZE))
+                ok = kernel.QueryInformationJobObject(self.handle, 3, buf, ct.sizeof(buf), None)
+                assigned, count = (D * 2).from_buffer(buf)
+                if ok and assigned == count <= n:
+                    return list((SIZE * count).from_buffer(buf, 8))
+                if not ok and ct.get_last_error() != 234:
+                    break
+                n = max(n * 2, assigned)
+            return []
 
     def busy(self):
         info = Accounting()
@@ -269,49 +289,62 @@ def kill_tree(pid, hard=False):
         for h in handles.values(): kernel.CloseHandle(h)
 
 
-def _resume(pid):
-    # Popen 已经关了主线程句柄，只恢复这个挂起进程唯一的线程。
-    snap = kernel.CreateToolhelp32Snapshot(4, 0)
-    checked(snap != H(-1).value)
+def _resume(job, pid, process, thread):
     try:
-        t, ids = ThreadEntry(), []
-        t.size = ct.sizeof(t)
-        more = kernel.Thread32First(snap, REF(t))
-        while more:
-            if t.owner == pid: ids.append(t.tid)
-            t.size = ct.sizeof(t)
-            more = kernel.Thread32Next(snap, REF(t))
-    finally:
-        kernel.CloseHandle(snap)
-    if len(ids) != 1: raise OSError("无法确认启动线程")
-    h = checked(kernel.OpenThread(0x802, False, ids[0]))
-    try:
-        if kernel.GetProcessIdOfThread(h) != pid or kernel.ResumeThread(h) != 1:
+        job.assign(pid, process)
+        if kernel.ResumeThread(thread) != 1:
             raise OSError("无法恢复启动线程")
+    except BaseException:
+        kernel.TerminateProcess(process, 1)
+        raise
     finally:
-        kernel.CloseHandle(h)
+        kernel.CloseHandle(thread)
 
 
 class PipeProcess(subprocess.Popen):
-    """app-server 可能再启动原生程序，超时只关 node 会一直等不到管道 EOF。"""
-    def __init__(self, args, env, cwd, binary=False):
+    """只替换 CPython Windows 启动步骤，以便在 Popen 关闭主线程句柄前进 Job。"""
+    def __init__(self, args, env, cwd, binary=False, *, keep_job=False):
         self.job = Job()
+        self.keep_job = keep_job
         try:
-            super().__init__(resolve(args, env), env=env, cwd=cwd, stdin=subprocess.PIPE,
+            cmd = resolve(args, env)
+            super().__init__(command_line(cmd), executable=cmd[0], env=env, cwd=cwd, stdin=subprocess.PIPE,
                              stdout=subprocess.PIPE, stderr=subprocess.PIPE if binary else subprocess.DEVNULL,
                              creationflags=subprocess.CREATE_NO_WINDOW | 4,
                              **({} if binary else dict(encoding="utf-8", errors="replace")))
-            self.job.assign(self.pid, int(self._handle))
-            _resume(self.pid)
         except BaseException:
             self.job.close()
-            if getattr(self, "_child_created", False):
-                super().kill()
-                self.wait()
-                self.stdin.close()
-                self.stdout.close()
-                if self.stderr: self.stderr.close()
             raise
+
+    def _execute_child(self, args, executable, preexec_fn, close_fds, pass_fds, cwd, env,
+                       startupinfo, creationflags, shell, ri, wi, ro, wo, re_, we, *unused):
+        import _winapi
+        si = subprocess.STARTUPINFO(dwFlags=subprocess.STARTF_USESTDHANDLES,
+                                    hStdInput=ri, hStdOutput=wo, hStdError=we)
+        si.lpAttributeList = {"handle_list": self._filter_handle_list([ri, wo, we])}
+        cwd = os.fsdecode(cwd)
+        sys.audit("subprocess.Popen", executable, args, cwd, env)
+        try:
+            hp, ht, pid, _ = _winapi.CreateProcess(executable, args, None, None, True, creationflags, env, cwd, si)
+        finally:
+            self._close_pipe_fds(ri, wi, ro, wo, re_, we)
+        self._handle, self.pid = subprocess.Handle(hp), pid
+        self._child_created = True
+        _resume(self.job, pid, hp, ht)
+
+    def wait(self, *args, **kw):
+        code = super().wait(*args, **kw)
+        if not self.keep_job: self.job.close()
+        return code
+
+    def poll(self):
+        code = super().poll()
+        if code is not None and not self.keep_job: self.job.close()
+        return code
 
     def kill(self):
         self.job.close()
+
+    def __del__(self):
+        if hasattr(self, "job"): self.job.close()
+        super().__del__()

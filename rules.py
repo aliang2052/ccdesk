@@ -147,7 +147,7 @@ def listing():
 
 def _write_win(p, text):
     import tempfile
-    if not osapi.win_plain(p):
+    if not osapi.win_plain(p, fixed=True):
         raise Problem("规则文件路径无效")
     p.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp = tempfile.mkstemp(dir=p.parent)

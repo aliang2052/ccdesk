@@ -33,6 +33,7 @@ if str(REPO) not in sys.path:
 
 import agents
 import agy
+import asks
 import branch
 import codex
 import disk
@@ -40,8 +41,11 @@ import docs
 import fulltext
 import gitview
 import library
+import look
 import nap
+import phone
 import pi
+import qr
 import rules
 import server
 import share
@@ -72,6 +76,7 @@ side.FILE = TEST_DATA / "sides.json"
 branch.FILE = TEST_DATA / "branches.json"
 tasks.FILE = TEST_DATA / "tasks.json"
 nap.FILE = TEST_DATA / "nap.json"
+phone.DIR = TEST_DATA / "phone"
 usage.SAVED = TEST_DATA / "usage.json"
 usage.data["models_at"] = time.time()
 usage.data["commands_at"] = time.time()
@@ -8178,6 +8183,1246 @@ class TestNap(unittest.TestCase):
                     pass
             term.KEEP_SOCK = orig_keep
             term.KEEPER_SCRIPT = orig_script
+
+
+class TestAsks(unittest.TestCase):
+    """从终端画面里认出“在等你选”的提问，和替用户选一项。"""
+    R, D = "─" * 80, "╌" * 80
+
+    def bash(self, cmd=" W=$PWD; touch $W/.t && rm $W/.t", on=1, extra="", top=True):
+        opts = ["1. Yes", "2. Yes, and switch to auto mode · auto mode handles these prompts for you", "3. No"]
+        return "\n".join(["⏺ Bash(x)", "", *([self.R, " Bash command", " 建一个临时文件", "", self.D] if top else []), cmd, self.D, "",
+                          " A variable in this command can't be checked before it runs", "", " Do you want to proceed?",
+                          *((" ❯ " if i + 1 == on else "   ") + o for i, o in enumerate(opts)), *([extra] if extra else []), "", " tab to amend · esc to cancel", "", ""])
+
+    def test_bash(self):
+        c = asks.parse(self.bash())
+        self.assertEqual((c["title"], c["note"], c["body"], c["ask"], c["on"], c["more"]), ("Bash command", "建一个临时文件", "W=$PWD; touch $W/.t && rm $W/.t", "Do you want to proceed?", 0, 0))
+        self.assertIn("can't be checked", c["why"])
+        self.assertEqual([o["label"][:3] for o in c["options"]], ["Yes", "Yes", "No"])
+        moved = asks.parse(self.bash(on=3))
+        self.assertEqual((moved["sig"], moved["on"]), (c["sig"], 2))  # 光标挪动不算换了提问
+        self.assertNotEqual(asks.parse(self.bash(" rm -rf x"))["sig"], c["sig"])
+        self.assertEqual((asks.moves(c, 2), asks.moves(c, 0), asks.moves(moved, 0)), ("\x1b[B" * 2, "", "\x1b[A" * 2))
+
+    def test_cut_command_is_completed_from_record(self):
+        c = asks.parse(self.bash(" │ row 9\n │ EOF", extra=" ↑ 65 more lines", top=False))
+        self.assertEqual((c["more"], c["body"]), (65, "row 9\nEOF"))
+        cmd = "cat <<EOF\nrow 8\nrow 9\nEOF"
+        self.assertEqual((asks.whole(c, ["别的", cmd])["body"], asks.whole(c, [cmd])["more"]), (cmd, 0))
+        self.assertEqual(asks.whole(c, ["别的"])["more"], 65)
+        self.assertEqual(asks.whole(c, [cmd, "echo row 9\nEOF"])["more"], 65)  # 有两条都对得上，就不替换
+        full = asks.parse(self.bash(" echo 很长的\n 命令"))
+        self.assertEqual(asks.whole(full, ["echo 很长的命令"])["body"], "echo 很长的命令")
+        self.assertEqual(asks.whole(full, ["rm x; echo 很长的命令"])["body"], "echo 很长的\n命令")  # 没说被截断，就要整条一样
+
+    def test_question_and_multi(self):
+        q = "\n".join([self.R, "  Ask · 晚饭", "", "  晚饭吃什么？", "  ❯ 1. 面条", "       十几分钟", "    2. 饺子", "       包的", "    3. Type something else", "", "  ↑/↓ to navigate · enter to select · esc to cancel"])
+        c = asks.parse(q)
+        self.assertEqual((c["title"], c["ask"], c["options"][1]), ("Ask · 晚饭", "晚饭吃什么？", {"label": "饺子", "note": "包的"}))
+        self.assertTrue(c["options"][2]["write"])
+        self.assertIsNone(asks.parse(q.replace("1. 面", "1. [ ] 面").replace("2. 饺", "2. [ ] 饺")))
+
+    def test_codex_and_trust(self):
+        c = asks.parse("\n".join(["  Would you like to run the following command?", "", "  Environment: local", "", "  Reason: 沙箱只读", "", "  $ touch a", "", "› 1. Yes, proceed (y)", "  2. Yes, and don't ask again for commands that start with `touch a` (p)", "  3. No, and tell Codex what to do differently (esc)", "", "  Press enter to confirm or esc to cancel"]))
+        self.assertEqual((c["ask"], c["why"], c["body"], len(c["options"])), ("Would you like to run the following command?", "沙箱只读", "touch a", 3))
+        c = asks.parse("\n".join([self.R, " Trust this folder?", "", " │ /tmp/x", "", " Files here can run code without asking.", "", " ❯ No, exit", "   Yes, I trust this folder", "", " enter to confirm · esc to cancel"]))
+        self.assertEqual((c["ask"], c["body"], c["on"], [o["label"] for o in c["options"]]), ("Trust this folder?", "/tmp/x", 0, ["No, exit", "Yes, I trust this folder"]))
+
+    def test_codex_folder(self):
+        c = asks.parse("\n".join(["  Folder access", "  /tmp/x", "", "  Trust this folder? Codex can read, edit, and run files here. Folder", "  settings can run code.", "", "› 1. Trust and continue", "  2. Back to Agent Command Center", "", "  enter continue · esc back · ⌃c quit"]))
+        self.assertEqual((c["ask"], c["why"], c["body"], len(c["options"])), ("Trust this folder?", "Codex can read, edit, and run files here. Folder settings can run code.", "/tmp/x", 2))
+
+    def test_not_asking(self):
+        for t in ("", "❯ 1. 第一件事\n  2. 第二件\n\n  ? for shortcuts", self.bash() + "\n⏺ 好了\n\n" + self.R + "\n❯\n" + self.R + "\n  ? for shortcuts",
+                  "> 说点什么\n⣾ Loading...\n" + self.R + "\n>\n" + self.R + "\nesc to cancel"):
+            self.assertIsNone(asks.parse(t), t)
+
+    def test_answer(self):
+        me, sent = self, []
+
+        class T:
+            kind, page = "claude", 1
+
+            def look(self):
+                return me.bash(on=self.page) if self.page else "❯\n? for shortcuts"
+
+            def key(self, k):
+                sent.append(k)
+                self.page = 0 if k == "\r" else self.page + k.count("\x1b[B") - k.count("\x1b[A")
+        t, sig = T(), asks.parse(self.bash())["sig"]
+        with mock.patch.object(server.term, "of", lambda sid: t):
+            with self.assertRaises(server.Fail):
+                server.answer({"id": "x", "n": 0, "sig": "旧的"})
+            with self.assertRaises(server.Fail):
+                server.answer({"id": "x", "n": 3, "sig": sig})
+            self.assertEqual(sent, [])  # 对不上就一个键也不按
+            self.assertEqual(server.answer({"id": "x", "n": 2, "sig": sig}), "")
+            self.assertEqual(sent, ["\x1b[B\x1b[B", "\r"])
+        typed, page = [], [self.bash()]
+
+        def osa(script, dev, *rest):
+            if script == server.PEEK:
+                return "ok" + page[0]
+            typed.append((dev, *rest))
+            page[0] = "❯"
+            return "ok"
+        runs = [{"x": {"tty": "ttys9", "status": "waiting"}}, {}, {}, {}, {}]
+        with mock.patch.object(server.term, "of", lambda sid: None), mock.patch.object(server, "live_all", lambda: runs), mock.patch.object(server, "osa", osa):
+            self.assertEqual(server.ask_card("x", {"on": False})["sig"], sig)
+            self.assertEqual(server.answer({"id": "x", "n": 1, "sig": sig}), "")
+            self.assertEqual(typed, [("/dev/ttys9", "\x1b[B")])
+            page[0] = self.bash()
+            with self.assertRaises(server.Fail):  # 手机上不能替你操作电脑终端里的窗口
+                server.answer({"id": "x", "n": 1, "sig": sig}, True)
+            self.assertEqual(len(typed), 1)
+            runs[0]["x"]["status"] = "busy"
+            with self.assertRaises(server.Fail):
+                server.answer({"id": "x", "n": 1, "sig": sig})
+def _decode_qr_matrix(rows):
+    """独立的 ISO/IEC 18004 二维码解码校验器（支持版本 1–10 纠错等级 M 字节模式）。"""
+    n = len(rows)
+    assert n >= 21 and (n - 17) % 4 == 0 and all(len(r) == n for r in rows)
+    ver = (n - 17) // 4
+    assert 1 <= ver <= 10
+    mat = [[1 if ch == "1" else 0 for ch in r] for r in rows]
+
+    # 校验三个定位图案
+    for r0, c0 in ((0, 0), (0, n - 7), (n - 7, 0)):
+        for dr in range(7):
+            for dc in range(7):
+                want = 1 if (dr in (0, 6) or dc in (0, 6) or (2 <= dr <= 4 and 2 <= dc <= 4)) else 0
+                assert mat[r0 + dr][c0 + dc] == want, f"finder mismatch at {(r0 + dr, c0 + dc)}"
+    # 校验时序图案与固定黑点
+    for i in range(8, n - 8):
+        assert mat[6][i] == ((i + 1) & 1)
+        assert mat[i][6] == ((i + 1) & 1)
+    assert mat[n - 8][8] == 1
+
+    # 读取两份格式信息并做 BCH 校验
+    f1 = 0
+    for c in (0, 1, 2, 3, 4, 5, 7, 8):
+        f1 = (f1 << 1) | mat[8][c]
+    for r in (7, 5, 4, 3, 2, 1, 0):
+        f1 = (f1 << 1) | mat[r][8]
+    f2 = 0
+    for i in range(7):
+        f2 = (f2 << 1) | mat[n - 1 - i][8]
+    for i in range(8):
+        f2 = (f2 << 1) | mat[8][n - 8 + i]
+    assert f1 == f2, f"format copies differ: {f1:#x} vs {f2:#x}"
+    raw_fmt = f1 ^ 0x5412
+    rem = raw_fmt
+    for i in range(14, 9, -1):
+        if rem & (1 << i):
+            rem ^= 0x537 << (i - 10)
+    assert rem == 0, f"format BCH failed: {raw_fmt:#x}"
+    ec_bits = (raw_fmt >> 13) & 3
+    mask_id = (raw_fmt >> 10) & 7
+    assert ec_bits == 0b00, f"expected level M (00), got {ec_bits:02b}"
+
+    # 版本 >= 7 读取两份版本信息并做 BCH 校验
+    if ver >= 7:
+        v1 = v2 = 0
+        for i in range(18):
+            a, b = divmod(i, 3)
+            v1 |= mat[n - 11 + b][a] << i
+            v2 |= mat[a][n - 11 + b] << i
+        assert v1 == v2 and (v1 >> 12) == ver
+        vrem = v1
+        for i in range(17, 11, -1):
+            if vrem & (1 << i):
+                vrem ^= 0x1F25 << (i - 12)
+        assert vrem == 0, f"version BCH failed: {v1:#x}"
+
+    # 标记功能区
+    func = [[False] * n for _ in range(n)]
+    for r0, c0 in ((0, 0), (0, n - 7), (n - 7, 0)):
+        for dr in range(-1, 8):
+            for dc in range(-1, 8):
+                if 0 <= r0 + dr < n and 0 <= c0 + dc < n:
+                    func[r0 + dr][c0 + dc] = True
+    for i in range(n):
+        func[6][i] = func[i][6] = True
+    align = ((), (), (6, 18), (6, 22), (6, 26), (6, 30), (6, 34), (6, 22, 38), (6, 24, 42), (6, 26, 46), (6, 28, 50))[ver]
+    for r0 in align:
+        for c0 in align:
+            if not func[r0][c0]:
+                for dr in range(-2, 3):
+                    for dc in range(-2, 3):
+                        func[r0 + dr][c0 + dc] = True
+    for i in range(9):
+        func[8][i] = func[i][8] = True
+    for i in range(n - 8, n):
+        func[8][i] = True
+    for i in range(n - 7, n):
+        func[i][8] = True
+    func[n - 8][8] = True
+    if ver >= 7:
+        for a in range(6):
+            for b in range(3):
+                func[n - 11 + b][a] = func[a][n - 11 + b] = True
+
+    mask_fns = (
+        lambda r, c: (r + c) % 2 == 0,
+        lambda r, c: r % 2 == 0,
+        lambda r, c: c % 3 == 0,
+        lambda r, c: (r + c) % 3 == 0,
+        lambda r, c: ((r // 2) + (c // 3)) % 2 == 0,
+        lambda r, c: ((r * c) % 2) + ((r * c) % 3) == 0,
+        lambda r, c: (((r * c) % 2) + ((r * c) % 3)) % 2 == 0,
+        lambda r, c: (((r + c) % 2) + ((r * c) % 3)) % 2 == 0,
+    )
+    mfn = mask_fns[mask_id]
+
+    bits = []
+    up = True
+    col = n - 1
+    while col > 0:
+        if col == 6:
+            col -= 1
+        for r in (range(n - 1, -1, -1) if up else range(n)):
+            for c in (col, col - 1):
+                if not func[r][c]:
+                    bits.append(mat[r][c] ^ (1 if mfn(r, c) else 0))
+        up = not up
+        col -= 2
+
+    # 解析码字并拆块校验 Reed-Solomon 伴随式全部为 0
+    spec = (
+        None,
+        (16, 10, 1, 16, 0, 0),
+        (28, 16, 1, 28, 0, 0),
+        (44, 26, 1, 44, 0, 0),
+        (64, 18, 2, 32, 0, 0),
+        (86, 24, 2, 43, 0, 0),
+        (108, 16, 4, 27, 0, 0),
+        (124, 18, 4, 31, 0, 0),
+        (154, 22, 2, 38, 2, 39),
+        (182, 22, 3, 36, 2, 37),
+        (216, 26, 4, 43, 1, 44),
+    )[ver]
+    data_cw, ec_len, g1_n, g1_d, g2_n, g2_d = spec
+    total_cw = data_cw + (g1_n + g2_n) * ec_len
+    cws = []
+    for i in range(total_cw):
+        v = 0
+        for b in bits[i * 8:(i + 1) * 8]:
+            v = (v << 1) | b
+        cws.append(v)
+
+    sizes = [g1_d] * g1_n + [g2_d] * g2_n
+    d_blocks = [[] for _ in sizes]
+    pos = 0
+    for i in range(max(sizes)):
+        for bi, sz in enumerate(sizes):
+            if i < sz:
+                d_blocks[bi].append(cws[pos])
+                pos += 1
+    e_blocks = [[] for _ in sizes]
+    for i in range(ec_len):
+        for bi in range(len(sizes)):
+            e_blocks[bi].append(cws[pos])
+            pos += 1
+
+    # 独立 GF(256) 验证每个码块在 alpha^0 .. alpha^(ec_len-1) 处的伴随式均为 0
+    gf_exp = [1]
+    for _ in range(255):
+        nxt = gf_exp[-1] << 1
+        gf_exp.append(nxt ^ 0x11D if nxt & 0x100 else nxt)
+    gf_log = {v: i for i, v in enumerate(gf_exp[:255])}
+    for db, eb in zip(d_blocks, e_blocks):
+        full = db + eb
+        for j in range(ec_len):
+            val = 0
+            root = gf_exp[j]
+            for coef in full:
+                if val:
+                    val = gf_exp[(gf_log[val] + gf_log[root]) % 255]
+                val ^= coef
+            assert val == 0, f"RS syndrome non-zero for V{ver} root={j}"
+
+    dbits = []
+    for db in d_blocks:
+        for byte in db:
+            for i in range(7, -1, -1):
+                dbits.append((byte >> i) & 1)
+    mode = 0
+    for b in dbits[:4]:
+        mode = (mode << 1) | b
+    assert mode == 0b0100, f"expected byte mode 0100, got {mode:04b}"
+    lw = 8 if ver <= 9 else 16
+    blen = 0
+    for b in dbits[4:4 + lw]:
+        blen = (blen << 1) | b
+    out = bytearray()
+    off = 4 + lw
+    for i in range(blen):
+        byte = 0
+        for b in dbits[off + i * 8:off + (i + 1) * 8]:
+            byte = (byte << 1) | b
+        out.append(byte)
+    return bytes(out).decode("utf-8")
+
+
+class TestPhoneLan(unittest.TestCase):
+    def setUp(self):
+        self.root = Path(tempfile.mkdtemp(prefix="ccdesk_phone_", dir=TMP_BASE))
+        self.orig_dir = phone.DIR
+        self.orig_ifconfig = phone._ifconfig
+        self.orig_default = phone._default_iface
+        self.orig_local = phone._local_hostname
+        self.orig_comp = phone._computer_name
+        self.orig_env_port = os.environ.get("CS_PHONE_PORT")
+        phone.stop()
+        phone.DIR = self.root / "phone"
+        phone.clear_pair_code()
+        phone._clear_data_cache()
+        phone._last_error = ""
+        phone._online.clear()
+        phone.invalidate_addrs()
+        os.environ["CS_PHONE_PORT"] = "0"
+        self.fake_ip = "192.168.50.10"
+        self.fake_local = "test-mac.local"
+        phone._ifconfig = lambda: (
+            f"en0: flags=8863<UP,BROADCAST,SMART,RUNNING,SIMPLEX,MULTICAST> mtu 1500\n"
+            f"\tinet {self.fake_ip} netmask 0xffffff00 broadcast 192.168.50.255\n"
+            f"\tstatus: active\n"
+        )
+        phone._default_iface = lambda: "en0"
+        phone._local_hostname = lambda: self.fake_local
+        phone._computer_name = lambda: "测试的 Mac"
+        phone.configure(server.Handler, server.PORT)
+
+    def tearDown(self):
+        phone.stop()
+        phone.clear_pair_code()
+        phone.DIR = self.orig_dir
+        phone._clear_data_cache()
+        phone._ifconfig = self.orig_ifconfig
+        phone._default_iface = self.orig_default
+        phone._local_hostname = self.orig_local
+        phone._computer_name = self.orig_comp
+        phone.invalidate_addrs()
+        if self.orig_env_port is None:
+            os.environ.pop("CS_PHONE_PORT", None)
+        else:
+            os.environ["CS_PHONE_PORT"] = self.orig_env_port
+        shutil.rmtree(self.root, ignore_errors=True)
+
+    def _https(self, port, method, path, headers=None, body=None, host=None):
+        import ssl as _ssl
+        ctx = _ssl.create_default_context()
+        ctx.check_hostname = False
+        ctx.verify_mode = _ssl.CERT_NONE
+        conn = http.client.HTTPSConnection("127.0.0.1", port, context=ctx, timeout=5)
+        hdrs = dict(headers or {})
+        hdrs.setdefault("Host", host if host is not None else f"{self.fake_ip}:{port}")
+        if isinstance(body, (dict, list)):
+            body = json.dumps(body).encode("utf-8")
+            hdrs.setdefault("Content-Type", "application/json")
+        elif isinstance(body, str):
+            body = body.encode("utf-8")
+        if body is not None:
+            hdrs.setdefault("Content-Length", str(len(body)))
+        conn.request(method, path, body=body, headers=hdrs)
+        resp = conn.getresponse()
+        data = resp.read()
+        resp_hdrs = {k.lower(): v for k, v in resp.getheaders()}
+        set_cookies = resp.headers.get_all("Set-Cookie") or []
+        conn.close()
+        return resp.status, data, resp_hdrs, set_cookies
+
+    def _pair_device(self, port, ua="Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X)"):
+        st = phone.action({"do": "code"})
+        code = st["code"]
+        self.assertTrue(code)
+        host = f"{self.fake_ip}:{port}"
+        status, data, _, cookies = self._https(
+            port, "POST", "/pair",
+            headers={"Origin": f"https://{host}", "User-Agent": ua},
+            body={"code": code},
+        )
+        self.assertEqual(status, 200, data)
+        self.assertTrue(cookies)
+        cookie_val = cookies[0].split(";", 1)[0]
+        # 访问首页取每台设备专属令牌
+        s2, html, _, _ = self._https(port, "GET", "/", headers={"Cookie": cookie_val})
+        self.assertEqual(s2, 200)
+        text = html.decode("utf-8")
+        m = re.search(r'const TOKEN="([^"]+)",THUMB="([^"]+)",PHONE="([^"]*)"==="1"', text)
+        self.assertIsNotNone(m)
+        self.assertEqual(m.group(3), "1")
+        dev_id = cookie_val.split("=", 1)[1].split(".", 1)[0]
+        return dev_id, cookie_val, m.group(1), m.group(2)
+
+    def test_qr_encoder_all_versions_and_decoding(self):
+        samples = [
+            "",
+            "a",
+            "hello world 12",
+            "https://192.168.5.46:47822/pair#" + "A" * 32,
+            "中文测试二维码内容😀",
+            "x" * 14,
+            "x" * 15,
+            "x" * 26,
+            "x" * 42,
+            "x" * 62,
+            "x" * 84,
+            "x" * 106,
+            "x" * 122,
+            "x" * 152,
+            "x" * 180,
+            "x" * 181,
+            "x" * 213,
+        ]
+        seen_versions = set()
+        for s in samples:
+            mat = qr.encode(s)
+            seen_versions.add((len(mat) - 17) // 4)
+            decoded = _decode_qr_matrix(mat)
+            self.assertEqual(decoded, s)
+        self.assertEqual(seen_versions, set(range(1, 11)))
+        with self.assertRaises(ValueError):
+            qr.encode("x" * 214)
+
+    def test_ifconfig_parse_and_device_names(self):
+        sample = (
+            "lo0: flags=8049<UP,LOOPBACK,RUNNING,MULTICAST> mtu 16384\n"
+            "\tinet 127.0.0.1 netmask 0xff000000\n"
+            "utun4: flags=8051<UP,POINTOPOINT,RUNNING,MULTICAST> mtu 9000\n"
+            "\tinet 198.18.0.1 --> 198.18.0.1 netmask 0xfffffffc\n"
+            "bridge0: flags=8863<UP,BROADCAST,SMART,RUNNING,SIMPLEX,MULTICAST> mtu 1500\n"
+            "\tinet 192.168.2.1 netmask 0xffffff00\n"
+            "en2: flags=8863<UP,BROADCAST,SMART,RUNNING,SIMPLEX,MULTICAST> mtu 1500\n"
+            "\tinet 172.16.0.5 netmask 0xffff0000\n"
+            "\tstatus: inactive\n"
+            "en1: flags=8863<UP,BROADCAST,SMART,RUNNING,SIMPLEX,MULTICAST> mtu 1500\n"
+            "\tinet 169.254.10.20 netmask 0xffff0000\n"
+            "\tinet 8.8.8.8 netmask 0xffffff00\n"
+            "\tinet 10.20.30.40 netmask 0xff000000\n"
+            "\tstatus: active\n"
+            "en0: flags=8863<UP,BROADCAST,SMART,RUNNING,SIMPLEX,MULTICAST> mtu 1500\n"
+            "\tinet 192.168.5.46 netmask 0xffffff00\n"
+            "\tstatus: active\n"
+        )
+        self.assertEqual(phone.parse_ifconfig(sample, "en0"), ["192.168.5.46", "10.20.30.40"])
+        self.assertEqual(phone.parse_ifconfig(sample, "en1"), ["10.20.30.40", "192.168.5.46"])
+        self.assertEqual(phone.guess_device_name("Mozilla/5.0 (iPhone; CPU iPhone OS 17_0)"), "iPhone")
+        self.assertEqual(phone.guess_device_name("Mozilla/5.0 (iPad; CPU OS 17_0)"), "iPad")
+        self.assertEqual(phone.guess_device_name("Mozilla/5.0 (Linux; Android 14; Pixel 8 Build/AP1A) AppleWebKit/537.36"), "Pixel 8")
+        self.assertEqual(phone.guess_device_name("Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36"), "手机")
+        self.assertEqual(phone.guess_device_name("curl/8.0"), "手机")
+        long_ua = "Mozilla/5.0 (Linux; Android 14; " + ("VeryLongModelName" * 5) + "\r\n<script>)"
+        guessed = phone.guess_device_name(long_ua)
+        self.assertLessEqual(len(guessed), 40)
+        self.assertNotIn("\n", guessed)
+
+    def test_unpaired_blocks_every_route_and_bad_host(self):
+        st = phone.action({"do": "on"})
+        self.assertTrue(st["on"])
+        port = st["port"]
+        # 遍历 server.py 中 do_GET / do_POST 全部路径字面量
+        src = (REPO / "server.py").read_text(encoding="utf-8")
+        g_pos = src.index("def do_GET(self):")
+        p_pos = src.index("def do_POST(self):")
+        end_pos = src.index('if __name__ == "__main__":')
+        get_paths = sorted(set(re.findall(r'"(/[^"]*)"', src[g_pos:p_pos])))
+        post_paths = sorted(set(re.findall(r'"(/[^"]*)"', src[p_pos:end_pos])))
+        get_paths.extend(["/vendor/xterm.js", "/vendor/xterm.css", "/file/nonexistent/a.png", "/lib-thumb/1", "/api/phone", "/unknown"])
+        post_paths.extend(["/api/quit", "/api/phone", "/api/upload", "/unknown"])
+
+        for path in dict.fromkeys(get_paths):
+            if path in ("/", "/pair"):
+                continue
+            code, _, hdrs, _ = self._https(port, "GET", path)
+            self.assertEqual(code, 403, f"unpaired GET {path} got {code}")
+            self.assertEqual(hdrs.get("referrer-policy"), "no-referrer")
+            self.assertEqual(hdrs.get("x-content-type-options"), "nosniff")
+
+        for path in dict.fromkeys(post_paths):
+            if path == "/pair":
+                continue
+            code, _, hdrs, _ = self._https(port, "POST", path, body={})
+            self.assertEqual(code, 403, f"unpaired POST {path} got {code}")
+            self.assertEqual(hdrs.get("referrer-policy"), "no-referrer")
+            self.assertEqual(hdrs.get("x-content-type-options"), "nosniff")
+
+        # 没配对访问 / 返回引导小网页；/pair 返回配对小网页
+        c_root, body_root, hdrs_root, _ = self._https(port, "GET", "/")
+        self.assertEqual(c_root, 200)
+        self.assertIn("设置 → 手机访问", body_root.decode("utf-8"))
+        self.assertEqual(hdrs_root.get("referrer-policy"), "no-referrer")
+
+        c_pair, body_pair, _, _ = self._https(port, "GET", "/pair")
+        self.assertEqual(c_pair, 200)
+        ptxt = body_pair.decode("utf-8")
+        self.assertIn("连接这台电脑？", ptxt)
+        self.assertIn("history.replaceState", ptxt)
+        for bad_word in ("TLS", "token", "cookie", "证书指纹"):
+            self.assertNotIn(bad_word.lower(), ptxt.lower())
+
+        # 伪造 Host 一律 403
+        for bad_host in (f"127.0.0.1:{port}", f"evil.com:{port}", f"192.168.99.99:{port}"):
+            for p in ("/", "/pair", "/api/list", "/ping"):
+                c, _, _, _ = self._https(port, "GET", p, host=bad_host)
+                self.assertEqual(c, 403, f"fake host {bad_host} GET {p} got {c}")
+
+    def test_pairing_lifecycle_limits_and_daily_seen(self):
+        st = phone.action({"do": "on"})
+        port = st["port"]
+        host = f"{self.fake_ip}:{port}"
+        st_code = phone.action({"do": "code"})
+        code = st_code["code"]
+        self.assertTrue(st_code["qr"])
+        self.assertGreater(st_code["left"], 0)
+        self.assertEqual(_decode_qr_matrix(st_code["qr"]), f"https://{host}/pair#{code}")
+
+        # 缺少 Origin / 错误 Origin -> 403
+        c, _, _, _ = self._https(port, "POST", "/pair", body={"code": code})
+        self.assertEqual(c, 403)
+        c, _, _, _ = self._https(port, "POST", "/pair", headers={"Origin": f"http://{host}"}, body={"code": code})
+        self.assertEqual(c, 403)
+        c, _, _, _ = self._https(port, "POST", "/pair", headers={"Origin": "https://evil.com"}, body={"code": code})
+        self.assertEqual(c, 403)
+        # Content-Length > 1KB -> 400
+        c, _, _, _ = self._https(port, "POST", "/pair", headers={"Origin": f"https://{host}"}, body="x" * 1025)
+        self.assertEqual(c, 400)
+
+        # 连续错 10 次让当前码作废
+        for i in range(10):
+            c, _, _, _ = self._https(port, "POST", "/pair", headers={"Origin": f"https://{host}"}, body={"code": f"wrong-{i}"})
+            self.assertEqual(c, 400)
+        c, _, _, _ = self._https(port, "POST", "/pair", headers={"Origin": f"https://{host}"}, body={"code": code})
+        self.assertEqual(c, 400)
+
+        # 过期失效
+        code2 = phone.action({"do": "code"})["code"]
+        phone._pair["exp"] = time.monotonic() - 1
+        c, _, _, _ = self._https(port, "POST", "/pair", headers={"Origin": f"https://{host}"}, body={"code": code2})
+        self.assertEqual(c, 400)
+
+        # nocode 关闭弹窗作废
+        code3 = phone.action({"do": "code"})["code"]
+        phone.action({"do": "nocode"})
+        c, _, _, _ = self._https(port, "POST", "/pair", headers={"Origin": f"https://{host}"}, body={"code": code3})
+        self.assertEqual(c, 400)
+
+        # 正常配对成功，且不可重复用
+        code4 = phone.action({"do": "code"})["code"]
+        c, data, _, cookies = self._https(
+            port, "POST", "/pair",
+            headers={"Origin": f"https://{host}", "User-Agent": "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0)"},
+            body={"code": code4},
+        )
+        self.assertEqual(c, 200, data)
+        self.assertIn("__Host-ccphone=", cookies[0])
+        for attr in ("Secure", "HttpOnly", "SameSite=Lax", "Path=/"):
+            self.assertIn(attr, cookies[0])
+        # 第二次用同一个码被拒
+        c2, _, _, _ = self._https(port, "POST", "/pair", headers={"Origin": f"https://{host}"}, body={"code": code4})
+        self.assertEqual(c2, 400)
+
+        # 检查权限、phone.json 不存明文 secret、GET 状态可见新设备且 code 清空
+        self.assertEqual(phone.DIR.stat().st_mode & 0o777, 0o700)
+        for fn in ("phone.json", "key.pem", "cert.pem"):
+            self.assertEqual((phone.DIR / fn).stat().st_mode & 0o777, 0o600)
+        raw_secret = cookies[0].split(";", 1)[0].split(".", 1)[1]
+        self.assertNotIn(raw_secret, (phone.DIR / "phone.json").read_text(encoding="utf-8"))
+        after = phone.status()
+        self.assertEqual(after["code"], "")
+        self.assertEqual(len(after["devices"]), 1)
+        self.assertEqual(after["devices"][0]["name"], "iPhone")
+
+        # 同一天访问不写盘，隔天访问更新 seen 并顺延 cookie
+        cookie_kv = cookies[0].split(";", 1)[0]
+        pfile = phone.DIR / "phone.json"
+        mtime1 = pfile.stat().st_mtime_ns
+        dev_id, refresh1 = phone.authenticate_cookie(cookie_kv, now=time.time())
+        self.assertIsNotNone(dev_id)
+        self.assertIsNone(refresh1)
+        self.assertEqual(pfile.stat().st_mtime_ns, mtime1)
+        dev_id2, refresh2 = phone.authenticate_cookie(cookie_kv, now=time.time() + 2 * 86400)
+        self.assertEqual(dev_id2, dev_id)
+        self.assertIsNotNone(refresh2)
+        self.assertIn("Max-Age=34560000", refresh2)
+
+    def test_per_device_tokens_and_phone_restrictions(self):
+        st = phone.action({"do": "on"})
+        port = st["port"]
+        dev_a, ck_a, tok_a, _ = self._pair_device(port, "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0)")
+        dev_b, ck_b, tok_b, _ = self._pair_device(port, "Mozilla/5.0 (iPad; CPU OS 17_0)")
+        self.assertNotEqual(tok_a, tok_b)
+        self.assertNotEqual(tok_a, server.TOKEN)
+        self.assertNotEqual(tok_b, server.TOKEN)
+
+        # 自己令牌可用，别的设备令牌与本机 TOKEN 无效
+        c, _, _, _ = self._https(port, "GET", "/api/list", headers={"Cookie": ck_a, "X-Token": tok_a})
+        self.assertEqual(c, 200)
+        for bad_tok in (tok_b, server.TOKEN, ""):
+            c, _, _, _ = self._https(port, "GET", "/api/list", headers={"Cookie": ck_a, "X-Token": bad_tok})
+            self.assertEqual(c, 403, f"expected 403 for tok={bad_tok!r}")
+        # Origin 不对 -> 403
+        c, _, _, _ = self._https(port, "GET", "/api/list", headers={"Cookie": ck_a, "X-Token": tok_a, "Origin": "https://evil.com"})
+        self.assertEqual(c, 403)
+
+        # 手机上禁止 /api/quit 与 /api/phone，必须返回 400（不能返回 403）
+        for m, p in (("POST", "/api/quit"), ("GET", "/api/phone"), ("POST", "/api/phone")):
+            c, data, _, _ = self._https(port, m, p, headers={"Cookie": ck_a, "X-Token": tok_a}, body={} if m == "POST" else None)
+            self.assertEqual(c, 400, f"{m} {p} got {c}")
+            self.assertIn("电脑", json.loads(data.decode("utf-8"))["error"])
+
+    def test_drop_revokes_requests_and_active_stream(self):
+        import ssl as _ssl
+        st = phone.action({"do": "on"})
+        port = st["port"]
+        dev_a, ck_a, tok_a, _ = self._pair_device(port)
+
+        fake_t = types.SimpleNamespace(
+            more=threading.Condition(),
+            alive=True,
+            base=0,
+            buf=bytearray(b"HELLO-TERM"),
+            size=(80, 24),
+        )
+        orig_web_term = server.web_term
+        server.web_term = lambda sid: fake_t
+        try:
+            ctx = _ssl.create_default_context()
+            ctx.check_hostname = False
+            ctx.verify_mode = _ssl.CERT_NONE
+            conn = http.client.HTTPSConnection("127.0.0.1", port, context=ctx, timeout=5)
+            conn.request("GET", "/api/term?id=fake", headers={
+                "Host": f"{self.fake_ip}:{port}",
+                "Cookie": ck_a,
+                "X-Token": tok_a,
+            })
+            resp = conn.getresponse()
+            self.assertEqual(resp.status, 200)
+            first = resp.read(10)
+            self.assertEqual(first, b"HELLO-TERM")
+
+            # 取消配对后 2 秒内推送必须断开
+            t0 = time.monotonic()
+            phone.action({"do": "drop", "id": dev_a})
+            try:
+                rest = resp.read()
+                self.assertEqual(rest, b"")
+            except OSError:
+                pass
+            elapsed = time.monotonic() - t0
+            self.assertLess(elapsed, 2.0, f"stream took {elapsed:.2f}s to close")
+            conn.close()
+
+            # 取消配对后普通请求立刻 403
+            c, _, _, _ = self._https(port, "GET", "/api/list", headers={"Cookie": ck_a, "X-Token": tok_a})
+            self.assertEqual(c, 403)
+        finally:
+            server.web_term = orig_web_term
+
+    def test_http_redirect_and_stalled_handshake_isolation(self):
+        import socket as _sock
+        st = phone.action({"do": "on"})
+        port = st["port"]
+        host = f"{self.fake_ip}:{port}"
+
+        # 明文 HTTP + 合法 Host -> 301 到 https
+        with _sock.create_connection(("127.0.0.1", port), timeout=5) as s:
+            s.sendall(f"GET /pair HTTP/1.1\r\nHost: {host}\r\n\r\n".encode("latin-1"))
+            raw = s.recv(4096).decode("latin-1")
+        self.assertIn("301 Moved Permanently", raw)
+        self.assertIn(f"Location: https://{host}/pair", raw)
+        self.assertIn("Referrer-Policy: no-referrer", raw)
+
+        # 明文 HTTP + 非法 Host -> 直接断开不回 301
+        with _sock.create_connection(("127.0.0.1", port), timeout=5) as s:
+            s.sendall(b"GET / HTTP/1.1\r\nHost: evil.com:1234\r\n\r\n")
+            raw_bad = s.recv(4096)
+        self.assertEqual(raw_bad, b"")
+
+        # 多个卡住不握手的连接 + 半个 TLS 握手都不影响正常请求
+        stalled = []
+        try:
+            for _ in range(3):
+                stalled.append(_sock.create_connection(("127.0.0.1", port), timeout=5))
+            half = _sock.create_connection(("127.0.0.1", port), timeout=5)
+            half.sendall(b"\x16\x03\x01\x00\x50")
+            stalled.append(half)
+            t0 = time.monotonic()
+            c, _, _, _ = self._https(port, "GET", "/pair")
+            self.assertEqual(c, 200)
+            self.assertLess(time.monotonic() - t0, 2.0)
+        finally:
+            for s in stalled:
+                try:
+                    s.close()
+                except OSError:
+                    pass
+
+    def test_ip_change_reloads_live_cert_with_same_key(self):
+        import socket as _sock
+        import ssl as _ssl
+        st = phone.action({"do": "on"})
+        port = st["port"]
+        key_before = (phone.DIR / "key.pem").read_bytes()
+
+        def peer_cert_text():
+            ctx = _ssl.create_default_context()
+            ctx.check_hostname = False
+            ctx.verify_mode = _ssl.CERT_NONE
+            with _sock.create_connection(("127.0.0.1", port), timeout=5) as raw:
+                with ctx.wrap_socket(raw, server_hostname=self.fake_ip) as tls:
+                    der = tls.getpeercert(binary_form=True)
+            pem = _ssl.DER_cert_to_PEM_cert(der)
+            r = subprocess.run([phone.OPENSSL, "x509", "-noout", "-text"], input=pem, text=True, capture_output=True, check=True)
+            return r.stdout
+
+        txt1 = peer_cert_text()
+        self.assertIn("IP Address:192.168.50.10", txt1)
+        self.assertIn("CA:FALSE", txt1)
+        self.assertIn("TLS Web Server Authentication", txt1)
+
+        # IP 变化后运行中的监听自动换用新证书且沿用原私钥
+        self.fake_ip = "10.0.0.88"
+        phone.invalidate_addrs()
+        txt2 = peer_cert_text()
+        self.assertIn("IP Address:10.0.0.88", txt2)
+        self.assertNotIn("IP Address:192.168.50.10", txt2)
+        self.assertEqual((phone.DIR / "key.pem").read_bytes(), key_before)
+
+    def test_bad_json_toggle_off_closes_port_and_off_does_not_listen(self):
+        import socket as _sock
+        # 没开时不监听
+        phone.auto_start(server.Handler, server.PORT)
+        self.assertIsNone(phone._server)
+
+        # 坏的 phone.json 当作关闭且无设备，不崩溃也不监听
+        phone.DIR.mkdir(parents=True, exist_ok=True)
+        (phone.DIR / "phone.json").write_text("{broken json", encoding="utf-8")
+        self.assertEqual(phone._read(), {"on": False, "devices": []})
+        phone.auto_start(server.Handler, server.PORT)
+        self.assertIsNone(phone._server)
+
+        # 打开 -> 配对 -> 关闭后端口真的不再监听 -> 设备名单保留
+        st = phone.action({"do": "on"})
+        port = st["port"]
+        dev_id, ck, tok, _ = self._pair_device(port)
+        phone.action({"do": "off"})
+        self.assertIsNone(phone._server)
+        with self.assertRaises(OSError):
+            _sock.create_connection(("127.0.0.1", port), timeout=1).close()
+        # 再打开后不用重新扫码
+        os.environ["CS_PHONE_PORT"] = "0"
+        st2 = phone.action({"do": "on"})
+        self.assertEqual(len(st2["devices"]), 1)
+        self.assertEqual(st2["devices"][0]["id"], dev_id)
+        c, _, _, _ = self._https(st2["port"], "GET", "/api/list", headers={"Cookie": ck, "X-Token": tok})
+        self.assertEqual(c, 200)
+
+    def test_web_ticket_without_cookie_and_normal_ticket_blocked(self):
+        st = phone.action({"do": "on"})
+        port = st["port"]
+        site = self.root / "site"
+        site.mkdir()
+        page = site / "demo.html"
+        page.write_text("<html><body>hi</body></html>", encoding="utf-8")
+        img = site / "pic.png"
+        img.write_bytes(b"\x89PNG\r\n\x1a\n" + b"\x00" * 16)
+
+        web_url = look.web_page(str(page))
+        img_url = look.ticket(str(img), "image/png")
+
+        # 没配对：web 取件号可取，且 CSP 里是 https://
+        c_web, body_web, hdrs_web, _ = self._https(port, "GET", web_url)
+        self.assertEqual(c_web, 200)
+        self.assertIn(b"hi", body_web)
+        self.assertIn(f"https://{self.fake_ip}:{port}/file/", hdrs_web.get("content-security-policy", ""))
+        self.assertNotIn("http://", hdrs_web.get("content-security-policy", ""))
+
+        # 没配对：普通取件号被 403 拒
+        c_img, _, _, _ = self._https(port, "GET", img_url)
+        self.assertEqual(c_img, 403)
+
+        # 伪造 Host 访问 web 取件号 -> 403
+        c_bad, _, _, _ = self._https(port, "GET", web_url, host=f"evil.com:{port}")
+        self.assertEqual(c_bad, 403)
+
+        # 配对后：普通取件号可取
+        _, ck, _, _ = self._pair_device(port)
+        c_ok, body_img, _, _ = self._https(port, "GET", img_url, headers={"Cookie": ck})
+        self.assertEqual(c_ok, 200)
+        self.assertTrue(body_img.startswith(b"\x89PNG"))
+
+    def test_localhost_api_list_same_and_frontend_contract(self):
+        # /api/list 包含 phone 字段且不破坏 same 判断
+        srv = ThreadingHTTPServer(("127.0.0.1", 0), server.Handler)
+        port = srv.server_address[1]
+        old_hosts = set(server.HOSTS)
+        server.HOSTS.add(f"127.0.0.1:{port}")
+        th = threading.Thread(target=srv.serve_forever, daemon=True)
+        th.start()
+        try:
+            def req(method, path, body=None):
+                conn = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+                hdrs = {"Host": f"127.0.0.1:{port}", "X-Token": server.TOKEN}
+                raw = json.dumps(body).encode() if body is not None else None
+                if raw is not None:
+                    hdrs["Content-Length"] = str(len(raw))
+                conn.request(method, path, body=raw, headers=hdrs)
+                resp = conn.getresponse()
+                txt = resp.read().decode("utf-8")
+                conn.close()
+                return resp.status, json.loads(txt) if resp.getheader("Content-Type", "").startswith("application/json") else txt
+
+            c1, d1 = req("GET", "/api/list")
+            self.assertEqual(c1, 200)
+            self.assertEqual(d1["phone"], {"on": False, "n": 0})
+            c2, d2 = req("GET", "/api/list?v=" + d1["v"])
+            self.assertEqual(c2, 200)
+            self.assertEqual(d2, {"same": True})
+
+            c3, p1 = req("GET", "/api/phone")
+            self.assertEqual(c3, 200)
+            self.assertFalse(p1["on"])
+            c4, p2 = req("POST", "/api/phone", {"do": "on"})
+            self.assertEqual(c4, 200)
+            self.assertTrue(p2["on"])
+            c5, p3 = req("POST", "/api/phone", {"do": "off"})
+            self.assertEqual(c5, 200)
+            self.assertFalse(p3["on"])
+
+            # 本机首页 __PHONE__ 替换为空串 -> PHONE 为 false
+            conn = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+            conn.request("GET", "/", headers={"Host": f"127.0.0.1:{port}"})
+            html_local = conn.getresponse().read().decode("utf-8")
+            conn.close()
+            self.assertIn('PHONE=""==="1"', html_local)
+        finally:
+            srv.shutdown()
+            srv.server_close()
+            server.HOSTS.clear()
+            server.HOSTS.update(old_hosts)
+
+        # 前端源码约定与无技术词检查
+        html = (REPO / "index.html").read_text(encoding="utf-8")
+        self.assertIn('const TOKEN="__TOKEN__",THUMB="__THUMB__",PHONE="__PHONE__"==="1"', html)
+        self.assertIn('id="phoneset" hidden', html)
+        self.assertIn('id="phone"', html)
+        m_dlg = re.search(r'<dialog id="phone".*?</dialog>', html, re.S)
+        self.assertIsNotNone(m_dlg)
+        dlg_text = re.sub(r"<[^>]+>", "", m_dlg.group(0))
+        for bad_word in ("TLS", "token", "cookie", "证书指纹"):
+            self.assertNotIn(bad_word.lower(), dlg_text.lower())
+
+    def test_cert_renew_unauth_cap_and_error_handling(self):
+        import socket as _sock
+        # 证书 30 天内到期时沿用原私钥重签
+        cert1, key1, _ = phone.ensure_cert([self.fake_ip], self.fake_local)
+        key_bytes = key1.read_bytes()
+        cert_bytes = cert1.read_bytes()
+        with mock.patch("phone._cert_valid_for_renew", return_value=False):
+            cert2, key2, _ = phone.ensure_cert([self.fake_ip], self.fake_local)
+        self.assertEqual(key2.read_bytes(), key_bytes)
+        self.assertNotEqual(cert2.read_bytes(), cert_bytes)
+
+        # 未配对连接数超过上限时直接关闭新连接
+        orig_cap = phone.MAX_UNAUTH
+        phone.MAX_UNAUTH = 2
+        stalled = []
+        try:
+            st = phone.action({"do": "on"})
+            port = st["port"]
+            for _ in range(2):
+                stalled.append(_sock.create_connection(("127.0.0.1", port), timeout=5))
+            deadline = time.monotonic() + 2.0
+            while len(phone._server._unauth_sockets) < 2 and time.monotonic() < deadline:
+                time.sleep(0.02)
+            extra = _sock.create_connection(("127.0.0.1", port), timeout=2)
+            try:
+                extra.settimeout(2)
+                try:
+                    data = extra.recv(16)
+                    self.assertEqual(data, b"")
+                except ConnectionResetError:
+                    pass
+            finally:
+                extra.close()
+        finally:
+            for s in stalled:
+                try:
+                    s.close()
+                except OSError:
+                    pass
+            phone.MAX_UNAUTH = orig_cap
+            phone.action({"do": "off"})
+
+        # 端口被占时不崩溃，错误留给弹窗展示
+        busy = _sock.socket(_sock.AF_INET, _sock.SOCK_STREAM)
+        busy.setsockopt(_sock.SOL_SOCKET, _sock.SO_REUSEADDR, 1)
+        busy.bind(("0.0.0.0", 0))
+        busy.listen(1)
+        busy_port = busy.getsockname()[1]
+        try:
+            os.environ["CS_PHONE_PORT"] = str(busy_port)
+            st_err = phone.action({"do": "on"})
+            self.assertFalse(st_err["on"])
+            self.assertIn("占用", st_err["error"])
+        finally:
+            busy.close()
+            os.environ["CS_PHONE_PORT"] = "0"
+
+        # openssl 失败时不崩溃
+        phone.DIR = self.root / "phone_bad_ssl"
+        with mock.patch("phone.OPENSSL", "/nonexistent/openssl"):
+            st_ssl = phone.action({"do": "on"})
+            self.assertFalse(st_ssl["on"])
+            self.assertTrue(st_ssl["error"])
+
+    def test_slow_drip_total_timeout_per_ip_cap_and_authed_exempt(self):
+        import socket as _sock
+        import ssl as _ssl
+        orig_total = phone.UNAUTH_TOTAL_TIMEOUT
+        orig_per_ip = phone.MAX_UNAUTH_PER_IP
+        phone.UNAUTH_TOTAL_TIMEOUT = 0.35
+        phone.MAX_UNAUTH_PER_IP = 2
+        try:
+            st = phone.action({"do": "on"})
+            port = st["port"]
+            reaper_th = phone._server._reaper_thread
+            self.assertTrue(reaper_th.is_alive())
+
+            # 1) 明文慢速逐字节发送：每次读都不超 10s，但总时长到 0.35s 必须被清理线程强关
+            s_plain = _sock.create_connection(("127.0.0.1", port), timeout=2)
+            t0 = time.monotonic()
+            closed_plain = False
+            try:
+                s_plain.settimeout(0.2)
+                for ch in b"GET / HTTP/1.1\r\nHost: 192.168.50.10\r\n" * 4:
+                    try:
+                        s_plain.sendall(bytes([ch]))
+                    except OSError:
+                        closed_plain = True
+                        break
+                    time.sleep(0.05)
+                    try:
+                        if s_plain.recv(1, _sock.MSG_DONTWAIT) == b"":
+                            closed_plain = True
+                            break
+                    except BlockingIOError:
+                        pass
+                    except OSError:
+                        closed_plain = True
+                        break
+                    if time.monotonic() - t0 > 2.0:
+                        break
+            finally:
+                s_plain.close()
+            self.assertTrue(closed_plain, "plain slow-drip socket was not closed")
+            self.assertLess(time.monotonic() - t0, 1.5)
+
+            # 2) TLS 握手后慢速逐字节发请求头：总时长到 0.35s 同样强关
+            ctx = _ssl.create_default_context()
+            ctx.check_hostname = False
+            ctx.verify_mode = _ssl.CERT_NONE
+            raw_s = _sock.create_connection(("127.0.0.1", port), timeout=2)
+            tls_s = ctx.wrap_socket(raw_s, server_hostname=self.fake_ip)
+            t1 = time.monotonic()
+            closed_tls = False
+            try:
+                tls_s.settimeout(0.2)
+                for ch in b"GET /pair HTTP/1.1\r\nHost: 192.168.50.10\r\n" * 4:
+                    try:
+                        tls_s.sendall(bytes([ch]))
+                    except (OSError, _ssl.SSLError):
+                        closed_tls = True
+                        break
+                    time.sleep(0.05)
+                    try:
+                        data = tls_s.recv(1)
+                        if data == b"":
+                            closed_tls = True
+                            break
+                    except (_sock.timeout, TimeoutError, _ssl.SSLWantReadError):
+                        pass
+                    except (OSError, _ssl.SSLError):
+                        closed_tls = True
+                        break
+                    if time.monotonic() - t1 > 2.0:
+                        break
+            finally:
+                tls_s.close()
+            self.assertTrue(closed_tls, "TLS slow-drip socket was not closed")
+            self.assertLess(time.monotonic() - t1, 1.5)
+
+            # 3) 同 IP 未配对上限（MAX_UNAUTH_PER_IP=2，低于 MAX_UNAUTH=64）
+            phone.UNAUTH_TOTAL_TIMEOUT = 5.0
+            stalled = []
+            try:
+                for _ in range(2):
+                    stalled.append(_sock.create_connection(("127.0.0.1", port), timeout=2))
+                dl = time.monotonic() + 2.0
+                while len(phone._server._unauth_sockets) < 2 and time.monotonic() < dl:
+                    time.sleep(0.02)
+                extra = _sock.create_connection(("127.0.0.1", port), timeout=2)
+                try:
+                    extra.settimeout(2)
+                    try:
+                        self.assertEqual(extra.recv(16), b"")
+                    except ConnectionResetError:
+                        pass
+                finally:
+                    extra.close()
+            finally:
+                for s in stalled:
+                    try:
+                        s.close()
+                    except OSError:
+                        pass
+            dl = time.monotonic() + 2.0
+            while phone._server._unauth_sockets and time.monotonic() < dl:
+                time.sleep(0.02)
+
+            # 4) 已配对连接不受总时长和同 IP 上限限制
+            phone.UNAUTH_TOTAL_TIMEOUT = 0.35
+            _, ck, tok, _ = self._pair_device(port)
+            fake_t = types.SimpleNamespace(
+                more=threading.Condition(),
+                alive=True,
+                base=0,
+                buf=bytearray(b"INIT"),
+                size=(80, 24),
+            )
+            orig_web_term = server.web_term
+            server.web_term = lambda sid: fake_t
+            conns = []
+            resps = []
+            try:
+                for _ in range(3):  # 超过 MAX_UNAUTH_PER_IP=2
+                    c = http.client.HTTPSConnection("127.0.0.1", port, context=ctx, timeout=5)
+                    c.request("GET", "/api/term?id=fake", headers={
+                        "Host": f"{self.fake_ip}:{port}",
+                        "Cookie": ck,
+                        "X-Token": tok,
+                    })
+                    r = c.getresponse()
+                    self.assertEqual(r.status, 200)
+                    self.assertEqual(r.read(4), b"INIT")
+                    conns.append(c)
+                    resps.append(r)
+
+                # 3 个已配对长连接存活超过 UNAUTH_TOTAL_TIMEOUT(0.35s)，且不占未配对名额
+                time.sleep(0.55)
+                c_pair, _, _, _ = self._https(port, "GET", "/pair")
+                self.assertEqual(c_pair, 200)
+                with fake_t.more:
+                    fake_t.buf.extend(b"MORE")
+                    fake_t.more.notify_all()
+                for r in resps:
+                    self.assertEqual(r.read(4), b"MORE")
+            finally:
+                with fake_t.more:
+                    fake_t.alive = False
+                    fake_t.more.notify_all()
+                for c in conns:
+                    try:
+                        c.close()
+                    except OSError:
+                        pass
+                server.web_term = orig_web_term
+
+            # 5) 停止监听时清理线程一并退出
+            phone.action({"do": "off"})
+            self.assertFalse(reaper_th.is_alive())
+        finally:
+            phone.UNAUTH_TOTAL_TIMEOUT = orig_total
+            phone.MAX_UNAUTH_PER_IP = orig_per_ip
+            phone.action({"do": "off"})
+
+    def test_non_ascii_tokens_and_non_string_pair_code(self):
+        st = phone.action({"do": "on"})
+        port = st["port"]
+        host = f"{self.fake_ip}:{port}"
+        phone.action({"do": "code"})
+
+        # 配对页 body 里非 ASCII 配对码和非字符串 code 均正常回 400
+        for bad_body in (
+            {"code": "中文配对码😀"},
+            {"code": 12345},
+            {"code": None},
+            {"code": True},
+            {"code": ["abc"]},
+            {"code": {"k": "v"}},
+            {},
+        ):
+            c, data, _, _ = self._https(port, "POST", "/pair", headers={"Origin": f"https://{host}"}, body=bad_body)
+            self.assertEqual(c, 400, f"body={bad_body!r} got {c}")
+            self.assertIn("error", json.loads(data.decode("utf-8")))
+
+        # 配对后手机端非 ASCII X-Token 和 lib-thumb token -> 403（不抛 TypeError）
+        _, ck, _, _ = self._pair_device(port)
+        non_ascii_hdr = "中文".encode("utf-8").decode("latin-1")
+        c1, _, _, _ = self._https(port, "GET", "/api/list", headers={"Cookie": ck, "X-Token": non_ascii_hdr})
+        self.assertEqual(c1, 403)
+        c2, _, _, _ = self._https(port, "GET", "/lib-thumb/1?token=%E4%B8%AD%E6%96%87", headers={"Cookie": ck})
+        self.assertEqual(c2, 403)
+        c3, _, _, _ = self._https(port, "GET", "/lib-thumb/1", headers={"Cookie": ck, "X-Token": non_ascii_hdr})
+        self.assertEqual(c3, 403)
+
+        # 本机 server.py 原有两处（X-Token 与 lib-thumb token）也兼容非 ASCII -> 403
+        srv = ThreadingHTTPServer(("127.0.0.1", 0), server.Handler)
+        lport = srv.server_address[1]
+        old_hosts = set(server.HOSTS)
+        server.HOSTS.add(f"127.0.0.1:{lport}")
+        th = threading.Thread(target=srv.serve_forever, daemon=True)
+        th.start()
+        try:
+            for path, hdrs in (
+                ("/api/list", {"Host": f"127.0.0.1:{lport}", "X-Token": non_ascii_hdr}),
+                ("/lib-thumb/1?token=%E4%B8%AD%E6%96%87", {"Host": f"127.0.0.1:{lport}"}),
+                ("/lib-thumb/1", {"Host": f"127.0.0.1:{lport}", "X-Token": non_ascii_hdr}),
+            ):
+                conn = http.client.HTTPConnection("127.0.0.1", lport, timeout=5)
+                conn.request("GET", path, headers=hdrs)
+                resp = conn.getresponse()
+                resp.read()
+                conn.close()
+                self.assertEqual(resp.status, 403, f"local {path} got {resp.status}")
+        finally:
+            srv.shutdown()
+            srv.server_close()
+            server.HOSTS.clear()
+            server.HOSTS.update(old_hosts)
+
+    def test_read_memory_cache_invalidation_and_copy(self):
+        dev = {"id": "d1", "name": "iPhone", "hash": "a" * 64, "added": 100, "seen": 100}
+        phone._write({"on": True, "devices": [dev]})
+        pfile = phone.DIR / "phone.json"
+
+        orig_read_text = Path.read_text
+        reads = []
+
+        def spy_read_text(self_path, *args, **kwargs):
+            if self_path == pfile:
+                reads.append(1)
+            return orig_read_text(self_path, *args, **kwargs)
+
+        with mock.patch.object(Path, "read_text", spy_read_text):
+            # 刚写入时已更新缓存，直接读不触发读盘
+            d1 = phone._read()
+            self.assertEqual(len(reads), 0)
+            self.assertTrue(d1["on"])
+            self.assertEqual(d1["devices"][0]["name"], "iPhone")
+
+            # 修改返回副本不影响缓存
+            d1["on"] = False
+            d1["devices"][0]["name"] = "TAMPERED"
+            d1["devices"].append({"id": "d2", "name": "x", "hash": "b" * 64, "added": 1, "seen": 1})
+            d2 = phone._read()
+            self.assertEqual(len(reads), 0)
+            self.assertTrue(d2["on"])
+            self.assertEqual(len(d2["devices"]), 1)
+            self.assertEqual(d2["devices"][0]["name"], "iPhone")
+
+            # 清缓存后首次读盘 1 次，后续命中缓存不重读
+            phone._clear_data_cache()
+            self.assertEqual(phone._read()["devices"][0]["name"], "iPhone")
+            self.assertEqual(len(reads), 1)
+            self.assertEqual(phone._read()["devices"][0]["name"], "iPhone")
+            self.assertEqual(len(reads), 1)
+
+            # 外部改写文件（size/mtime/ino 变化）自动重读
+            pfile.write_text(json.dumps({
+                "on": True,
+                "devices": [{"id": "d1", "name": "iPad Pro", "hash": "a" * 64, "added": 100, "seen": 100}],
+            }), encoding="utf-8")
+            self.assertEqual(phone._read()["devices"][0]["name"], "iPad Pro")
+            self.assertEqual(len(reads), 2)
+            self.assertEqual(phone._read()["devices"][0]["name"], "iPad Pro")
+            self.assertEqual(len(reads), 2)
+
+            # 仅 mtime_ns 变化也会触发重读
+            st = os.stat(pfile)
+            os.utime(pfile, ns=(st.st_atime_ns, st.st_mtime_ns + 1_000_000))
+            self.assertEqual(phone._read()["devices"][0]["name"], "iPad Pro")
+            self.assertEqual(len(reads), 3)
+
+            # 文件删除后返回默认关闭状态且不读盘
+            pfile.unlink()
+            self.assertEqual(phone._read(), {"on": False, "devices": []})
+            self.assertEqual(len(reads), 3)
+
+    def test_pair_page_escaping_css_and_retry_behavior(self):
+        evil_name = "My Mac </script><script>alert(1)</script>&\u2028\u2029"
+        phone._computer_name = lambda: evil_name
+        phone.invalidate_addrs()
+        st = phone.action({"do": "on"})
+        port = st["port"]
+        c, body, _, _ = self._https(port, "GET", "/pair")
+        self.assertEqual(c, 200)
+        html = body.decode("utf-8")
+
+        # 1) 电脑名写入 <script> 必须转义 < > & U+2028/2029，不能提前闭合 </script>
+        self.assertEqual(html.lower().count("</script>"), 1)
+        m = re.search(r"<script>(.*)</script>", html, re.S)
+        self.assertIsNotNone(m)
+        script = m.group(1)
+        self.assertIn("\\u003c/script\\u003e", script)
+        self.assertIn("\\u0026", script)
+        self.assertIn("\\u2028", script)
+        self.assertIn("\\u2029", script)
+        self.assertNotIn("\u2028", script)
+        self.assertNotIn("\u2029", script)
+
+        # 2) CSS 不再用无效的 font:600 16px inherit
+        self.assertNotIn("font:600 16px inherit", html)
+        self.assertIn("font-family:inherit;font-size:16px;font-weight:600", html)
+
+        # 3) 文案与交互状态（含点击中、网络失败恢复可点、码失效保持禁用、成功跳转）
+        self.assertIn("正在连接…", script)
+        self.assertIn("没连上电脑，再试一次", script)
+        node = shutil.which("node")
+        if node:
+            harness = (
+                "const assert = require('assert');\n"
+                "function runCase(mode) {\n"
+                "  const els = {\n"
+                "    nm: { textContent: '' },\n"
+                "    go: { disabled: false, textContent: '连接', onclick: null },\n"
+                "    msg: { textContent: '' },\n"
+                "  };\n"
+                "  let replaced = null;\n"
+                "  let duringFetch = null;\n"
+                "  const document = { getElementById: (id) => els[id] };\n"
+                "  const location = { hash: '#testcode', replace: (u) => { replaced = u; } };\n"
+                "  const history = { replaceState: () => {} };\n"
+                "  const fetch = async () => {\n"
+                "    duringFetch = { disabled: els.go.disabled, text: els.go.textContent };\n"
+                "    if (mode === 'neterr') throw new TypeError('Failed to fetch');\n"
+                "    if (mode === 'expired') return { ok: false, status: 400, json: async () => ({ error: '二维码过期了，在电脑上重新打开一个' }) };\n"
+                "    return { ok: true, status: 200, json: async () => ({ ok: true }) };\n"
+                "  };\n"
+                "  const fn = new Function('document', 'location', 'history', 'fetch', process.env.PAIR_SCRIPT);\n"
+                "  fn(document, location, history, fetch);\n"
+                "  assert.strictEqual(els.nm.textContent, process.env.EVIL_NAME);\n"
+                "  return els.go.onclick().then(() => ({ els, replaced, duringFetch }));\n"
+                "}\n"
+                "(async () => {\n"
+                "  const c1 = await runCase('neterr');\n"
+                "  assert.deepStrictEqual(c1.duringFetch, { disabled: true, text: '正在连接…' });\n"
+                "  assert.strictEqual(c1.els.msg.textContent, '没连上电脑，再试一次');\n"
+                "  assert.strictEqual(c1.els.go.disabled, false);\n"
+                "  assert.strictEqual(c1.els.go.textContent, '连接');\n"
+                "  const c2 = await runCase('expired');\n"
+                "  assert.strictEqual(c2.els.msg.textContent, '二维码过期了，在电脑上重新打开一个');\n"
+                "  assert.strictEqual(c2.els.go.disabled, true);\n"
+                "  assert.strictEqual(c2.els.go.textContent, '连接');\n"
+                "  const c3 = await runCase('ok');\n"
+                "  assert.strictEqual(c3.replaced, '/');\n"
+                "})().catch(e => { console.error(e); process.exit(1); });\n"
+            )
+            env = dict(os.environ, PAIR_SCRIPT=script, EVIL_NAME=evil_name)
+            r = subprocess.run([node, "-e", harness], env=env, capture_output=True, text=True, timeout=5)
+            self.assertEqual(r.returncode, 0, r.stderr)
 
 
 if __name__ == "__main__":

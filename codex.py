@@ -924,7 +924,8 @@ def official(action, sid):
             env = agents.proxy_env("codex", ENV)
             args = agents.argv("codex", ["codex", action, *(["--force"] if action == "delete" else []), sid])
             cmd = osapi._resolve_argv(args, env=env)
-            r = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60, env=env, stdin=subprocess.DEVNULL, cwd=HOME, **osapi.nowindow_kw())
+            import plat
+            r = subprocess.run(plat.command_line(cmd), capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60, env=env, stdin=subprocess.DEVNULL, cwd=HOME, **osapi.nowindow_kw())
         else:
             r = subprocess.run(["codex", action, *(["--force"] if action == "delete" else []), sid], capture_output=True, text=True, timeout=60, env=ENV, stdin=subprocess.DEVNULL, cwd=HOME)
     except (OSError, subprocess.TimeoutExpired) as e:

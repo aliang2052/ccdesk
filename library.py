@@ -961,7 +961,7 @@ def _scan_one_source(conn, kind, sid, path, agy_cwds, codex_cwds, now_ts, git_ca
                 continue
             if not stat.S_ISREG(lst.st_mode) or lst.st_size <= 0:
                 continue
-            real = os.path.realpath(cand)
+            real = osapi.win_long(cand) if WIN else os.path.realpath(cand)
             try:
                 rst = os.stat(real)
             except OSError:
@@ -1327,7 +1327,7 @@ def infer_project(file_path, known_dirs=(), conn=None):
 def _copy_to_lib(src_real, name):
     clean = re.sub(r"[\x00-\x1f\x7f/:\\]", "_", os.path.basename(name)).strip().lstrip(".")[-160:] or "文件"
     lib_root = Path(LIB_DIR)
-    if WIN and (osapi.win_valid_name(clean) or not osapi.win_plain(lib_root)):
+    if WIN and (osapi.win_valid_name(clean) or not osapi.win_plain(lib_root, fixed=True)):
         raise Problem("资料路径无效")
     lib_root.mkdir(mode=0o700, parents=True, exist_ok=True)
     box = lib_root / (time.strftime("%Y%m%d-%H%M%S-") + secrets.token_hex(3))
@@ -1340,7 +1340,7 @@ def _copy_to_lib(src_real, name):
 def _save_bytes_to_lib(data, name):
     clean = re.sub(r"[\x00-\x1f\x7f/:\\]", "_", os.path.basename(name)).strip().lstrip(".")[-160:] or "image.png"
     lib_root = Path(LIB_DIR)
-    if WIN and (osapi.win_valid_name(clean) or not osapi.win_plain(lib_root)):
+    if WIN and (osapi.win_valid_name(clean) or not osapi.win_plain(lib_root, fixed=True)):
         raise Problem("资料路径无效")
     lib_root.mkdir(mode=0o700, parents=True, exist_ok=True)
     box = lib_root / (time.strftime("%Y%m%d-%H%M%S-") + secrets.token_hex(3))
@@ -1369,7 +1369,7 @@ def add_files(paths, sid="", kind="", cwd="", known_dirs=(), db_path=None):
             if not exp or WIN and not osapi.win_plain(exp) or not os.path.lexists(exp):
                 errors.append("文件不在了：" + str(raw))
                 continue
-            real = os.path.realpath(exp)
+            real = osapi.win_long(exp) if WIN else os.path.realpath(exp)
             try:
                 st = os.stat(real)
             except OSError:

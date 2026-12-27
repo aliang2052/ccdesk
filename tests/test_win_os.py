@@ -45,6 +45,7 @@ import usage
 import branch
 import library
 import server
+import phone
 
 
 class WinPathAndSafetyTests(unittest.TestCase):
@@ -128,7 +129,7 @@ class WinPathAndSafetyTests(unittest.TestCase):
         with mock.patch.object(disk, "WIN", True), \
              mock.patch.object(disk, "HOME", r"C:\Users\Alice"), \
              mock.patch.object(disk, "APPS", {r"C:\Users\Alice\work\claude-sessions"}), \
-             mock.patch.object(osapi, "win_plain", side_effect=osapi.win_isabs), \
+             mock.patch.object(osapi, "win_long", side_effect=lambda p, fixed=False: osapi.win_norm(p)), \
              mock.patch.object(osapi, "win_below", side_effect=osapi.win_inside), \
              mock.patch("os.path.realpath", side_effect=lambda p: p):
             for blocked in (
@@ -151,7 +152,7 @@ class WinPathAndSafetyTests(unittest.TestCase):
             self.assertEqual(ok_p, r"C:\Users\Alice\Desktop\notes\todo.txt")
 
     def test_preflight_trash_never_nukes(self):
-        with mock.patch("os.path.lexists", return_value=True), mock.patch.object(osapi, "win_plain", return_value=True):
+        with mock.patch("os.path.lexists", return_value=True), mock.patch.object(osapi, "win_long", side_effect=osapi.win_norm):
             # UNC 拒绝
             with self.assertRaises(OSError):
                 osapi._preflight_trash([r"\\server\share\a.txt"])
@@ -344,6 +345,27 @@ class ReviewTests(unittest.TestCase):
         self.assertLess(sink.methods[12](sink.ptr, 0x80, 42, 0, None), 0)
         self.assertEqual(sink.after, 0)
 
+    def test_recycle_status(self):
+        ole, shell = mock.Mock(), mock.Mock()
+        def make(*args):
+            args[-1]._obj.value = 123
+            return 0
+        ole.CoInitializeEx.return_value = 0
+        ole.CoCreateInstance.side_effect = shell.SHCreateItemFromParsingName.side_effect = make
+        sink = osapi._RecycleSink()
+        def perform(_):
+            pre = sink.methods[11](sink.ptr, flags, 42)
+            return pre or sink.methods[12](sink.ptr, flags, 42, 0x270008, 99)
+        def slot(_, i, *args):
+            return perform if i == 21 else lambda *_: 0
+        with mock.patch.object(osapi, "_com_vtable", side_effect=slot), mock.patch.object(osapi, "_RecycleSink", return_value=sink):
+            flags = 0x82
+            osapi._trash_sta(dict(ole32=ole, sh32=shell), ["x"])
+            self.assertEqual(sink.after, 1)
+            flags = 2
+            with self.assertRaisesRegex(OSError, r"pre.dwFlags=0x00000002.*Perform=0x80004004"):
+                osapi._trash_sta(dict(ole32=ole, sh32=shell), ["x"])
+
     def test_trash_fallback(self):
         with tempfile.TemporaryDirectory() as td:
             folder = Path(td) / "中文"
@@ -352,25 +374,114 @@ class ReviewTests(unittest.TestCase):
             src.write_bytes(b"data")
             with mock.patch.object(osapi, "_trash_sta", side_effect=OSError("cancel")):
                 with self.assertRaisesRegex(OSError, "cancel"):
-                    osapi._protected_trash({}, [str(folder)])
+                    osapi._protected_trash({}, [str(src)])
             self.assertEqual(list(Path(td).iterdir()), [folder])
             self.assertEqual(src.read_bytes(), b"data")
             with mock.patch.object(osapi, "_trash_sta", side_effect=lambda *_: src.unlink()):
                 with self.assertRaisesRegex(OSError, "已保留副本"):
-                    osapi._protected_trash({}, [str(folder)])
-            self.assertEqual(next(Path(td).glob(".ccdesk-save-*/中文/x")).read_bytes(), b"data")
-
-    def test_trash_empty_folder(self):
-        with tempfile.TemporaryDirectory() as td:
-            src = Path(td) / "empty"
-            src.mkdir()
-            def abort(*args):
-                src.rmdir()
-                raise OSError("cancel")
-            with mock.patch.object(osapi, "_trash_sta", side_effect=abort):
-                with self.assertRaisesRegex(OSError, "已保留副本"):
                     osapi._protected_trash({}, [str(src)])
-            self.assertTrue(next(Path(td).glob(".ccdesk-save-*/empty")).is_dir())
+            self.assertEqual(next(folder.glob(".ccdesk-save-*")).read_bytes(), b"data")
+
+    def test_trash_folder_no_walk(self):
+        with tempfile.TemporaryDirectory() as td:
+            with mock.patch.object(osapi, "_trash_sta") as trash, mock.patch("os.listdir") as walk, mock.patch("os.link") as link:
+                osapi._protected_trash({}, [td])
+                trash.assert_called_once()
+                walk.assert_not_called()
+                link.assert_not_called()
+
+    def test_adapters(self):
+        self.assertEqual(osapi._Adapter.status.offset, 104 if ctypes.sizeof(ctypes.c_void_p) == 8 else 68)
+        addr = ctypes.create_string_buffer(b"\x02\0\0\0\xc0\xa8\x01\x04" + bytes(8))
+        u = osapi._Unicast(0, None, ctypes.addressof(addr), 16)
+        a = osapi._Adapter()
+        a.length, a.kind, a.status, a.first = ctypes.sizeof(a), 71, 1, ctypes.addressof(u)
+        def query(family, flags, reserved, buf, n):
+            ctypes.memmove(buf, ctypes.byref(a), a.length)
+            return 0
+        self.assertEqual(osapi._adapter_ips(query), ["192.168.1.4"])
+        a.status = 2
+        self.assertEqual(osapi._adapter_ips(query), [])
+        with mock.patch.object(phone, "WIN", True), mock.patch.object(osapi, "adapter_ips", return_value=["1.1.1.1","192.168.1.4"]):
+            self.assertEqual(phone.addrs(True)[:2], (["192.168.1.4"], ""))
+            self.assertEqual(phone.allowed_hosts(123), {"192.168.1.4:123"})
+            phone.invalidate_addrs()
+
+    def test_short_cloud_and_removable(self):
+        k = mock.Mock()
+        k.GetDriveTypeW.return_value = 2
+        def expand(path, buf, n):
+            buf.value = path.replace("RUNNER~1", "Runner User")
+            return len(buf.value)
+        k.GetLongPathNameW.side_effect = expand
+        with mock.patch.object(osapi, "_load_dlls", return_value={"k32": k}), mock.patch("os.lstat") as stat, mock.patch.object(os, "name", "nt"):
+            stat.return_value.st_reparse_tag = 0x9000101a
+            self.assertEqual(osapi.win_long(r"C:\RUNNER~1\Desktop"), r"C:\Runner User\Desktop")
+            self.assertFalse(osapi.win_plain(r"C:\RUNNER~1", fixed=True))
+            stat.return_value.st_reparse_tag = 0xa0000003
+            self.assertFalse(osapi.win_plain(r"C:\link"))
+
+    def test_phone_no_downgrade(self):
+        with mock.patch.object(phone, "WIN", True), mock.patch.object(plat, "resolve", side_effect=FileNotFoundError()), \
+             mock.patch.object(Path, "is_file", return_value=False), mock.patch.object(phone, "PhoneServer") as listener, \
+             mock.patch.object(phone, "addrs", return_value=([], "", "test")), mock.patch.object(phone, "_last_error", ""):
+            self.assertFalse(phone._start_listener(server.Handler))
+            self.assertEqual(phone._last_error, "需要安装 Git for Windows")
+            listener.assert_not_called()
+
+    def test_no_external_peek(self):
+        with mock.patch.object(server, "WIN", True), mock.patch.object(server, "osa") as osa, \
+             mock.patch.object(term, "of", return_value=None):
+            self.assertIsNone(server.ask_card("missing", {"on":False}))
+            with self.assertRaises(server.Fail):
+                server.answer({"id":"missing", "n":0}, True)
+            osa.assert_not_called()
+
+    def test_batch_first(self):
+        t = mock.Mock()
+        prompt = '中文， "abc" %PATH%\n下一行'
+        with mock.patch.object(server, "WIN", True), mock.patch.object(term, "plat", plat, create=True), \
+             mock.patch.object(term, "agent_env", return_value={}), mock.patch.object(plat, "resolve", return_value=plat.Batch()), \
+             mock.patch.object(server, "web_start", return_value=t) as start, mock.patch.object(server.tasks, "mark_web"):
+            server.web_begin("sid", "dir", ["cli", "--settings", "{}"], prompt, [], "alt")
+            args = start.call_args.args[2]
+            self.assertNotIn(prompt, args)
+            self.assertEqual(Path(args[2]).read_bytes(), b"{}")
+            t.later.assert_called_once_with(prompt, [])
+            t._settings.cleanup()
+
+    def test_batch_usage(self):
+        def run(args, env, home):
+            self.assertEqual(Path(args[args.index("--settings")+1]).read_bytes(), b'{"disableAllHooks":true}')
+            self.assertEqual(Path(args[args.index("--system-prompt-file")+1]).read_bytes(), b"a\nb")
+            proc = mock.Mock()
+            proc.stdin, proc.stdout = io.StringIO(), io.StringIO("done")
+            return proc
+        with mock.patch.multiple(term, WIN=True, plat=plat, create=True), mock.patch.object(term, "agent_env", return_value={}), \
+             mock.patch.object(plat, "resolve", return_value=plat.Batch()), mock.patch.object(plat, "PipeProcess", side_effect=run):
+            self.assertEqual(usage.shell(["cli", "--system-prompt", "a\nb", *usage.AS_USER], aid="test"), "done")
+
+    def test_win_temp_writes(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            with mock.patch.multiple(nap, WIN=True, FILE=root/"nap.json"), \
+                 mock.patch.multiple(server, WIN=True, WEBOPEN=root/"webopen.json"), \
+                 mock.patch.multiple(phone, WIN=True, DIR=root, _ensure_dir=lambda: root, _data_cache={}), \
+                 mock.patch.object(os, "chmod", side_effect=TypeError("fd")):
+                for write in (nap._write, server._write_webopen, phone._write):
+                    write({"on": True})
+                    with mock.patch.object(json, "dump", side_effect=OSError("写入失败")), self.assertRaisesRegex(OSError, "写入失败"):
+                        write({})
+                self.assertEqual(sorted(p.name for p in root.iterdir()), ["nap.json", "phone.json", "webopen.json"])
+
+    def test_post_drain(self):
+        h = object.__new__(server.Handler)
+        h.headers = {"Content-Length": "6"}
+        h.connection = mock.Mock()
+        h.rfile = io.BytesIO(b"data")
+        h._read_bytes = 2
+        h._drain_post()
+        self.assertEqual(h.rfile.tell(), 4)
 
     def test_trash_move(self):
         with tempfile.TemporaryDirectory() as td:
@@ -533,6 +644,13 @@ class RealWindowsAPITests(unittest.TestCase):
         got = osapi.cwd(os.getpid())
         self.assertTrue(osapi.win_eq(got, os.getcwd()), f"{got!r} != {os.getcwd()!r}")
 
+    def test_real_phone_cert(self):
+        with tempfile.TemporaryDirectory() as td, mock.patch.object(phone, "DIR", Path(td) / "证书 test"):
+            paths = phone.ensure_cert(["192.168.1.3"], "")
+            phone._build_ssl_context(*paths[:2])
+            self.assertEqual(phone._read_cert_sans(paths[0]), paths[2])
+            self.assertIsInstance(osapi.adapter_ips(), list)
+
     def test_real_drives(self):
         drvs = osapi.drives()
         self.assertTrue(len(drvs) >= 1)
@@ -582,11 +700,17 @@ class RealWindowsAPITests(unittest.TestCase):
 
     def test_real_trash_tempfile(self):
         with tempfile.TemporaryDirectory() as td:
-            p = str(Path(td).resolve() / "trash_me.txt")
+            p = str(Path(td) / "trash_me.txt")
             Path(p).write_text("trash test", encoding="utf-8")
             self.assertTrue(os.path.exists(p))
             osapi.trash([p])
             self.assertFalse(os.path.exists(p))
+            self.assertFalse(list(Path(td).glob(".ccdesk-save-*")))
+            folder = Path(td) / "中文 文件夹"
+            folder.mkdir()
+            (folder / "x").write_bytes(b"test")
+            osapi.trash(folder)
+            self.assertFalse(folder.exists())
         with self.assertRaises(OSError):
             osapi.trash([r"\\nonexistent-server\share\file.txt"])
 
@@ -609,7 +733,7 @@ class RealWindowsAPITests(unittest.TestCase):
             env.pop("CCDESK_DSH_RUN", None)
             request = build_opener(ProxyHandler({})).open
             def launch():
-                p = plat.PipeProcess([env["COMSPEC"], "/d", "/c", "start.cmd"], env.copy(), app, binary=True)
+                p = plat.PipeProcess([env["COMSPEC"], "/d", "/c", "start.cmd"], env.copy(), app, binary=True, keep_job=True)
                 jobs.append(p)
                 p.stdin.close()
                 return p.wait(timeout=35)
@@ -647,8 +771,16 @@ class RealWindowsAPITests(unittest.TestCase):
                     data = json.load(r)
                 self.assertEqual(data["os"], "win")
                 self.assertEqual(data["rows"], [])
+                from urllib.error import HTTPError
+                for h, status in (({}, 403), (headers, 404)):
+                    with self.assertRaises(HTTPError) as err:
+                        request(Request(base + "/api/missing", data=b"x"*65536, headers=h), timeout=5)
+                    with err.exception as r:
+                        self.assertEqual(r.code, status)
+                        self.assertIn("error", json.load(r))
                 with request(Request(base + "/api/quit", data=b"{}", headers=headers), timeout=5) as r:
                     self.assertEqual(r.status, 200)
+                    self.assertEqual(json.load(r)["message"], "已停止")
                 for _ in range(100):
                     info = plat.Accounting()
                     self.assertTrue(plat.kernel.QueryInformationJobObject(

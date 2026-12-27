@@ -145,7 +145,7 @@ def delete(sid):
                 name = "文档"
             q = p.with_name(f"{name} {sid}.md")
             pics = lonely(sid)
-            if not osapi.win_plain(p):
+            if not osapi.win_plain(p, fixed=True):
                 raise Missing("文档路径无效")
             p.rename(q)
             try:

@@ -28,9 +28,25 @@ def publish(path, port, key):
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as f:
             json.dump({"port": port, "token": key.hex()}, f)
-        os.replace(tmp, path)
+        import osapi
+        osapi.replace_retry(tmp, path)
     finally:
         Path(tmp).unlink(missing_ok=True)
+
+
+def unpublish(path, port, key):
+    # 持有 keeper 锁时调用。Windows 上正在读地址的客户端可能暂时阻止删除。
+    for delay in (.02, .04, .08, .16, .32, 0):
+        try:
+            if address(path) == (port, key):
+                path.unlink()
+            return
+        except FileNotFoundError:
+            return
+        except OSError as e:
+            if not delay or not (isinstance(e, PermissionError) or getattr(e, "winerror", 0) in (5, 32, 33)):
+                raise
+            time.sleep(delay)
 
 
 def address(path):

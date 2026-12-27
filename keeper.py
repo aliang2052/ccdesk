@@ -231,6 +231,8 @@ class Keeper:
                 return self._reply(conn, id=slot.kid, pid=slot.pid, at=slot.at)
             slot = self.slots.get(d.get("id"))
             if not slot: return self._reply(conn, False, err="not found")
+            if WIN and op == "pids":
+                return self._reply(conn, pids=slot.proc.job.pids() if slot.alive else [])
             if op == "attach":
                 if conn.sub: conn.sub.subs.discard(conn)
                 conn.sub, conn.sent, conn.exit_sent = slot, max(max(0, int(d.get("from", 0))), slot.base), False
@@ -434,8 +436,18 @@ class Keeper:
                     if s.alive: quiet(os.killpg, s.pid, signal.SIGHUP)
                     self._close_master(s)
             self._unreg(self.srv)
-            for fn in (self.srv.close, self.sock_path.unlink, self.sel.close): quiet(fn)
-            if WIN: os.close(self.lock_fd)
+            if WIN:
+                port = self.srv.getsockname()[1]
+                quiet(self.srv.close)
+                quiet(self.sel.close)
+                try:
+                    ipc.unpublish(self.sock_path, port, self.key)
+                except OSError as e:
+                    self.log(f"清理托管地址失败：{e}")
+                finally:
+                    os.close(self.lock_fd)
+            else:
+                for fn in (self.srv.close, self.sock_path.unlink, self.sel.close): quiet(fn)
 
 
 if __name__ == "__main__":

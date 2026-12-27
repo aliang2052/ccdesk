@@ -21,15 +21,16 @@ jobs:
         python-version: ['3.11', '3.13']
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         timeout-minutes: 3
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         timeout-minutes: 4
         with:
           python-version: ${{ matrix.python-version }}
 
       - name: Windows API, launcher and server smoke tests
+        if: ${{ !cancelled() }}
         shell: pwsh
         timeout-minutes: 5
         run: |

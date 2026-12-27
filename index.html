@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content"><meta name="theme-color" content="#ffffff">
 <title>对话管理</title>
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>💬</text></svg>">
 <script data-early>/* 外观要在画出第一眼之前定好，免得闪一下白 */
-{const m=matchMedia("(prefers-color-scheme:dark)"),f=()=>{let t="";try{t=localStorage.theme}catch{}document.documentElement.dataset.theme=t==="dark"||t!=="light"&&m.matches?"dark":"light";window.onTheme?.()};
+{const m=matchMedia("(prefers-color-scheme:dark)"),f=()=>{let t="";try{t=localStorage.theme}catch{}const dk=t==="dark"||t!=="light"&&m.matches;document.documentElement.dataset.theme=dk?"dark":"light";const tc=document.querySelector('meta[name="theme-color"]');if(tc)tc.content=dk?"#17181b":"#ffffff";window.onTheme?.()};
 f();m.addEventListener("change",f);addEventListener("storage",e=>{if(e.key==="theme"||e.key===null)f()});window.setTheme=t=>{try{t==="auto"?delete localStorage.theme:localStorage.theme=t}catch{}f()}}</script>
 <style>
 :root{color-scheme:light;--bg:#fff;--nav:#f3f4f6;--ink:#0c0e12;--mid:#666c77;--soft:#a3a9b4;--line:#e7e9ed;--hover:#f6f7f9;--sel:#e6e8ec;--card:#fff;--live:#0a8a4e;--busy:#c2570c;--err:#d4281c;--agy:#2f6bff;--float:0 1px 2px #0c0e120f,0 12px 40px #0c0e1229;--say-shadow:0 2px 14px #0c0e120d}
@@ -268,7 +268,8 @@ body.docfull #docq{width:min(820px,calc(100% - 28px));margin-inline:auto}body.do
 #diskh{display:flex;align-items:center;gap:2px;flex:none;padding:8px 8px 4px 14px;font-weight:700}#diskh b{flex:1}#diskh .ic{width:28px;height:28px}#diskl{flex:1;min-height:0;overflow-y:auto;display:flex;flex-direction:column;gap:1px;padding:4px 8px 10px;scrollbar-width:thin}#diskl .quick3 button{background:none}#diskl .quick3 [aria-expanded=true]{background:var(--ink)}
 #usage{--c:var(--live);margin-left:auto;font-size:12.5px;font-variant-numeric:tabular-nums}#usage .ring{width:20px;height:20px}#usage.busy .ring{animation:beat 1.4s ease-in-out infinite}
 #list>#foot{margin:0;padding:8px 12px}
-#settings :is(label,.set){display:flex;align-items:center;justify-content:space-between;padding:14px 0;border-bottom:1px solid var(--line);font-size:14.5px;font-weight:500;color:var(--ink);gap:20px}#settings .set[hidden]{display:none}#settings :is(label,.set)>span{min-width:0}#settings .set .btn{flex:none}#settings .two{display:flex;gap:8px;flex:none}#napafter{flex:none;height:34px;border:0;border-radius:9px;background:var(--nav);color:var(--ink);font:500 13.5px -apple-system,"PingFang SC",sans-serif;padding:0 10px;box-shadow:inset 0 0 0 1px var(--line);cursor:pointer}#napafter:hover{background:var(--sel)}@media(max-width:440px){#settings :is(label,.set){gap:12px}#napafter{max-width:136px;padding:0 8px;font-size:13px}}#newdirn{overflow-wrap:anywhere}#settings small{display:block;font-size:12.5px;font-weight:400;color:var(--mid);line-height:1.5;margin-top:2px}#settings label input{flex:none}#settings #quit{margin-right:auto}
+#settings :is(label,.set){display:flex;align-items:center;justify-content:space-between;padding:14px 0;border-bottom:1px solid var(--line);font-size:14.5px;font-weight:500;color:var(--ink);gap:20px}#settings .set[hidden]{display:none}#settings :is(label,.set)>span{min-width:0}#settings .set .btn{flex:none}#settings .two{display:flex;gap:8px;flex:none}#napafter{flex:none;height:34px;border:0;border-radius:9px;background:var(--nav);color:var(--ink);font:500 13.5px -apple-system,"PingFang SC",sans-serif;padding:0 10px;box-shadow:inset 0 0 0 1px var(--line);cursor:pointer}#napafter:hover{background:var(--sel)}@media(max-width:440px){#settings :is(label,.set){gap:12px}#napafter{max-width:136px;padding:0 8px;font-size:13px}}#newdirn{overflow-wrap:anywhere}#settings small{display:block;font-size:12.5px;font-weight:400;color:var(--mid);line-height:1.5;margin-top:2px}#settings label input{flex:none}#settings #quit{margin-right:auto}#settings #quit[hidden]{display:none}
+#phone{width:min(460px,92vw);max-height:88dvh;overflow-y:auto}#phone .ph-sw{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:12px 0;border-bottom:1px solid var(--line);font-size:14.5px;font-weight:500}#phone .ph-sw small{display:block;font-size:12.5px;font-weight:400;color:var(--mid);margin-top:2px}#phone .ph-sw input{flex:none}#pherr{margin:12px 0 0;padding:10px 12px;border-radius:10px;background:color-mix(in srgb,var(--err) 12%,transparent);color:var(--err);font-size:13px;line-height:1.5}#pherr[hidden]{display:none}#phbox{margin-top:14px;text-align:center}#phbox[hidden]{display:none}#phqr{width:220px;height:220px;margin:0 auto;border-radius:14px;background:#fff;box-shadow:0 0 0 1px rgba(0,0,0,.08);display:flex;align-items:center;justify-content:center;overflow:hidden}#phqr svg{width:220px;height:220px;display:block;stroke:none}#phqr .ph-exp{display:flex;flex-direction:column;align-items:center;gap:10px;padding:16px;color:#555;font-size:13.5px}#phleft{margin:8px 0 0;font-size:12.5px;color:var(--mid);display:flex;align-items:center;justify-content:center;gap:8px}#phurlrow{margin:12px 0 0;display:flex;align-items:center;gap:8px;padding:7px 10px;border-radius:10px;background:var(--nav);box-shadow:inset 0 0 0 1px var(--line)}#phurl{flex:1;min-width:0;font:13px ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:left}#phnote{margin:10px 0 0;font-size:12.5px;color:var(--mid);line-height:1.6;text-align:left}#phdevs{margin-top:16px;border-top:1px solid var(--line);padding-top:12px}#phdevs h4{margin:0 0 8px;font-size:13px;font-weight:600;color:var(--mid)}#phlist{display:flex;flex-direction:column;gap:6px}#phlist .ph-dev{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 10px;border-radius:10px;background:var(--nav)}#phlist .ph-dev>span{min-width:0;display:flex;flex-direction:column}#phlist .ph-dev b{font-size:14px;font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#phlist .ph-dev small{font-size:12px;color:var(--mid)}#phlist .ph-dev .btn{flex:none}#phlist .ph-empty{margin:4px 0;font-size:13px;color:var(--mid)}
 .segs{display:flex;flex:none;background:var(--nav);border-radius:10px;padding:3px}#theme .seg{height:28px;padding:0 11px}#foot#foot{gap:0}#foot#foot>button{padding:0 5px;gap:5px}#foot#foot #usage .ring{width:17px;height:17px}#foot#foot>#moon{width:24px;height:24px;padding:0;margin-right:3px;justify-content:center;border-radius:6px}#foot#foot>#moon svg{width:14px;height:14px}#foot.snug :is(#moon,#diskgo svg){display:none}
 .bar{display:block;height:4px;border-radius:2px;background:var(--sel);overflow:hidden;margin-top:3px}.bar i{display:block;height:100%;border-radius:2px;background:var(--live)}.warm .bar i,.warm.bar i{background:var(--busy)}.hot .bar i,.hot.bar i{background:var(--err)}
 #quota{width:min(500px,92vw)}#peek>div,#quotas>div{padding:14px 0}:is(#peek,#quotas)>div+div{border-top:1px solid var(--line)}#peek h4{display:flex;align-items:center;gap:8px;margin:0 0 8px;font-size:13.5px}#peek h4 .src{width:18px;height:18px;border-radius:5px}#peek h4 small{display:none}#peek .lim{margin:6px 0 0;font-size:12.5px}#peek h5{margin:12px 0 0;font-size:12px;font-weight:600;color:var(--mid)}#quota h4{display:flex;align-items:center;gap:9px;margin:0 0 10px;font-size:15px}#quota h4 .src{width:22px;height:22px;border-radius:6px}#quota h4 small{font-weight:400;color:var(--mid);font-size:12.5px}
@@ -326,6 +327,13 @@ body.peek :is(#say,#pulse,#before){display:none!important}body.peek #flow{paddin
 /* 输入框和终端画面 */
 #say{border-top:1px solid var(--line);padding:12px 24px 14px}#say[hidden],#screen[hidden]{display:none}
 #say>*{max-width:840px;margin-inline:auto}
+/* 它停下来问你时的卡片 */
+#askbox{border-radius:14px;box-shadow:inset 0 0 0 1px var(--line);background:var(--card);padding:12px 14px 14px;margin-bottom:10px;font-size:14px;line-height:1.55}#askbox[hidden]{display:none}
+#askbox header{display:flex;align-items:baseline;gap:8px;min-width:0}#askbox header::before{content:"";flex:none;align-self:center;width:8px;height:8px;border-radius:50%;background:var(--err)}#askbox header b{font-weight:600;flex:none}#askbox header span{color:var(--mid);font-size:13px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#askbox header button{margin-left:auto;flex:none}
+#askbox pre{margin:10px 0 0;padding:9px 12px;border-radius:9px;background:var(--nav);font:12.5px/1.6 Menlo,"PingFang SC",monospace;white-space:pre-wrap;overflow-wrap:anywhere;max-height:min(30vh,260px);overflow:auto}#askbox pre .plus{color:var(--live)}#askbox pre .minus{color:var(--err)}
+#askbox p{margin:9px 0 0;overflow-wrap:anywhere}#askbox .because{font-size:13px;color:var(--busy)}#askbox .q{font-weight:600}
+#askbox .picks{display:flex;flex-wrap:wrap;gap:8px;margin-top:11px}#askbox .picks button{min-height:34px;padding:6px 14px;border-radius:9px;font-size:13.5px;font-weight:600;line-height:1.45;text-align:left;box-shadow:inset 0 0 0 1px var(--line);max-width:100%;overflow-wrap:anywhere}#askbox .picks button:hover:not(:disabled){background:var(--hover)}#askbox .picks button.go{background:var(--ink);color:var(--bg);box-shadow:none}#askbox .picks button.go:hover:not(:disabled){background:var(--ink);opacity:.88}#askbox .picks button:disabled{opacity:.5}
+#askbox .picks.list{flex-direction:column;align-items:stretch}#askbox .picks small{display:block;font-size:12.5px;font-weight:400;color:var(--mid)}body.inside #askbox pre{max-height:22vh}
 #box{border-radius:16px;box-shadow:inset 0 0 0 1px var(--line);background:var(--card);padding:10px 10px 8px 16px}#box:focus-within{box-shadow:inset 0 0 0 1.5px var(--ink)}
 textarea{display:block;width:100%;border:0;background:none;color:inherit;font:15px/1.6 -apple-system,"PingFang SC",sans-serif;resize:none;padding:0}textarea:focus-visible{outline:0}textarea::placeholder{color:var(--mid)}
 #text{max-height:34vh;overflow-y:auto}
@@ -457,7 +465,6 @@ body.isnew:not(.newhome) .hhead h2{font-size:22px}
 #up{display:none}
 .w-slim #up{display:grid}.w-slim #panel{display:none}body.w-slim.view{grid-template-columns:minmax(0,1fr)}body.w-slim.view #list{display:none}
 #list>#foot #disk{left:12px;right:12px}
-@media(max-width:760px){body{grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr)}body.view{grid-template-rows:1fr}#nav{padding:12px;border:0;min-width:0}#side{flex:none;display:block;overflow:visible;margin:0;padding:0}#proj{overflow-y:hidden}#disk{bottom:auto;top:calc(100% + 6px);height:60dvh}#nav #foot{margin:0;padding:4px 0 0}.nav{flex-direction:row;overflow-x:auto;min-height:0!important;margin:0 0 4px!important}.item{width:auto}#src .item.newchat{margin-bottom:0}#bar,#pick{flex-wrap:wrap}#find{flex-basis:100%}}
 /* token 消耗弹窗：各工具颜色，兼顾明暗外观 */
 :root{--sp-claude:#9d2d7c;--sp-codex:#0d8a72;--sp-agy:#2563eb;--sp-pi:#16181d;--sp-dsh:#b45309}
 :root:where([data-theme=dark]){--sp-claude:#e879b9;--sp-codex:#2dd4bf;--sp-agy:#60a5fa;--sp-pi:#c9ccd3;--sp-dsh:#f59e0b}
@@ -749,22 +756,288 @@ main h2.todoh .todo-all{margin-left:auto;font-weight:500;font-size:12.5px}
 @media(prefers-reduced-motion:reduce){.rw.flash{animation:none}}
 ::highlight(find){background-color:color-mix(in srgb,#ffd84d 38%,transparent);color:inherit}
 ::highlight(find-on){background-color:#ffd84d;color:#1d1f23}
+/* ---------- 手机与触屏适配（桌面 >760px 非触屏零影响） ---------- */
+#netbar{position:fixed;top:0;left:0;right:0;z-index:80;background:var(--err);color:#fff;font-size:13.5px;font-weight:600;text-align:center;padding:calc(6px + env(safe-area-inset-top)) calc(14px + env(safe-area-inset-right)) 6px calc(14px + env(safe-area-inset-left));box-shadow:0 2px 10px rgba(0,0,0,.22)}
+#netbar[hidden]{display:none}
+#mdrawer-mask,#mbar,#mfab,#mqoff,#mplus,#termback,#termkeys,#pop-mask,.mmrow,.mtime,.mproj,.mctx,.mback,.mfindin,.pop-grab{display:none}
+#copybox textarea{width:100%;height:140px;border:0;border-radius:10px;background:var(--nav);color:inherit;font:14px/1.6 Menlo,"PingFang SC",monospace;padding:10px 12px;margin-top:10px;resize:none}
+@media(pointer:coarse),(hover:none){
+  button,a,label,summary,[role=button]{-webkit-tap-highlight-color:transparent;touch-action:manipulation}
+  input:not([type=checkbox]):not([type=radio]),textarea,select{font-size:16px!important}
+  .btn{min-height:44px;padding:0 16px}
+  .ic{min-width:44px;min-height:44px}
+  .seg,.lib-tab,.lib-drop,.hpill,.hxpill,.quick button,.crumbs button,.nmbtn,.mbtn,.bpill,.kb button,.text,.link,#sending .sact,#pulse .pact,#askbox .picks button.pk,.tcopen,.gmore,.tcmore,.lib-more{min-height:44px;min-width:44px;display:inline-flex;align-items:center;justify-content:center}
+  .item,.sec,.node,#proj .item,.f,.side{min-height:44px}
+  .tw{width:44px;height:44px}
+  .row .plus{width:44px;height:44px;top:0;right:0}
+  #src .item{padding-right:48px}
+  #foot#foot>button{min-height:44px;min-width:44px;padding:0 10px}
+  #foot#foot>#moon{width:44px;height:44px}
+  #foot#foot>#moon svg{width:18px;height:18px}
+  .node .ic,.f .ic:not(.on),.lib-aacts .ic,.lib-acts .ic,.lib-racts .ic{opacity:1}
+  .lib-aacts .ic,.lib-acts .ic,.lib-racts .ic{width:44px;height:44px}
+  .lib-chk{width:44px;height:44px;background:transparent!important;box-shadow:none!important}
+  .lib-chk::before{content:"";width:24px;height:24px;border-radius:6px;background:rgb(255 255 255/.92);box-shadow:0 0 0 1px rgb(0 0 0/.22),0 1px 3px rgb(0 0 0/.2);position:absolute}
+  :where(:root[data-theme=dark]) .lib-chk::before{background:rgb(28 30 34/.92)}
+  .lib-chk.on::before{background:var(--agy)}
+  .lib-chk svg{position:relative;z-index:1}
+  .lib-row{min-height:60px;height:auto;padding:6px 8px}
+  #top .th .ic,#tabs .tab,#tabs .tab .ic,#tabs>.ic,#findbar .ic,#diskh .ic,.file button,.gact .ic,#pop .wt-del{min-width:44px;min-height:44px}
+  #tabs .tab{height:44px}
+  #q,#docq,#gitq,#name input,#rename input,#wtbranch,.afrow input,#menu input,#model,#dir,#napafter{min-height:44px}
+  #text{min-height:44px;padding-block:9px}
+  .afdot{width:44px;height:44px;background-clip:content-box;padding:8px}
+  label input[role=switch]{width:48px;height:28px;border-radius:14px}
+  label input[role=switch]::after{width:24px;height:24px}
+  label input[role=switch]:checked::after{transform:translateX(20px)}
+  #main li,#main .side,.node,#proj .item,.f,.lib-card,.lib-row,.lib-album{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}
+  #flow .md,#flow .u .x,#code,#paper{-webkit-user-select:text;user-select:text;-webkit-touch-callout:default}
+  #ticks{display:none}
+  .mbtn{padding:0 10px;gap:5px}
+  .mbar{gap:4px}
+  #find svg{top:14px}
+  .w-mid .act{flex-wrap:wrap;gap:4px 8px}
+  .tools{flex-wrap:wrap}
+  #nav #foot{flex-wrap:wrap;gap:2px}
+  #nav #foot>button{padding:0 6px!important}
+  body{padding-left:env(safe-area-inset-left);padding-right:env(safe-area-inset-right)}
+}
+@media(max-width:760px),(pointer:coarse) and (max-height:500px){
+  html,body{width:100%;max-width:100%;overflow-x:hidden}
+  body{grid-template-columns:minmax(0,1fr)!important;grid-template-rows:minmax(0,1fr)!important;padding:0!important;height:100dvh}
+  body.kbd-open{position:fixed;top:var(--vvtop,0px);left:0;right:0;height:var(--vvh,100dvh)!important}
+  body.offline #mbar,body.offline #top,body.offline #notetop,body.offline #screen header{padding-top:calc(36px + env(safe-area-inset-top))}
+  body.view #list{display:none!important}
+  body:not(.view) #chat{display:none!important}
+  body.view #chat{display:flex;height:100%;min-height:0;min-width:0;width:100%}
+  .vgrip,#ticks,#navgo,#mini,#lone,#sort,#multi,#panel,.meter,#top .extra,#top .th .ic,#projh,#docfull,#peek{display:none!important}
+  /* 左侧抽屉 */
+  #mdrawer-mask{display:block;position:fixed;inset:0;z-index:19;background:rgba(0,0,0,.44);opacity:0;pointer-events:none;transition:opacity .22s ease}
+  body.mnav #mdrawer-mask{opacity:1;pointer-events:auto}
+  #nav{display:flex!important;position:fixed;top:0;bottom:0;left:0;z-index:20;width:min(86vw,340px);max-width:100vw;padding:calc(12px + env(safe-area-inset-top)) 10px calc(10px + env(safe-area-inset-bottom)) calc(10px + env(safe-area-inset-left));border-right:1px solid var(--line);transform:translateX(-100%);transition:transform .24s cubic-bezier(.2,.8,.2,1);will-change:transform;overflow:hidden}
+  body.mnav #nav{transform:translateX(0);box-shadow:var(--float)}
+  #nav.dragging{transition:none!important}
+  #nav #src{flex:none;max-height:none;overflow:visible}
+  #nav #side{flex:1;min-height:0;overflow-y:auto;margin:6px 0 0;padding:0;-webkit-overflow-scrolling:touch}
+  #nav #proj{flex:none;overflow:visible;margin:0;padding:0}
+  #nav #proj.shut{display:flex!important}
+  #nav #docs{max-height:none;overflow:visible}
+  #nav #docs .sec{position:static}
+  #nav .nav{flex-direction:column!important;overflow:visible!important}
+  #nav .item{width:100%!important;min-height:44px;height:auto;padding:6px 10px}
+  #nav #src .row.top>.item{padding-left:10px}
+  #nav #src .row.sub>.item{padding-left:26px}
+  #nav #src .row:has(>.plus)>.item{padding-right:48px}
+  #nav #src .item.newchat small{display:none}
+  #nav .row>.tw{display:none!important}
+  #nav #foot{display:flex!important;flex:none;margin:8px 0 0;padding:8px 0 0;gap:4px!important}
+  #nav #foot>button{flex:1;justify-content:center;min-height:44px;padding:0 6px!important}
+  #nav #foot>#moon{flex:none;width:44px;margin-right:0}
+  #nav #foot>#usage{margin-left:0}
+  #nav #disk{display:none!important}
+  /* 列表页顶栏与搜索栏 */
+  #list{--pad:12px;height:100%;min-height:0;min-width:0;width:100%;border-right:0!important;position:relative}
+  #mbar{display:flex;align-items:center;gap:2px;flex:none;min-height:calc(52px + env(safe-area-inset-top));padding:env(safe-area-inset-top) calc(6px + env(safe-area-inset-right)) 0 calc(4px + env(safe-area-inset-left));border-bottom:1px solid var(--line);background:var(--bg);z-index:2}
+  #mbar #mloc{flex:1;min-width:0;font-size:17px;font-weight:700;padding:0 6px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  #mbar .ic{width:44px;height:44px;flex:none;color:var(--ink)}
+  #mbar #mlistmore svg,.mmrow svg{stroke-width:2.6}
+  #mbar #mtodobtn i{right:4px;top:4px;min-width:17px;line-height:17px;font-size:11px;border-radius:9px}
+  #bar{display:none;flex:none;align-items:center;gap:6px;min-height:calc(52px + env(safe-area-inset-top));padding:calc(4px + env(safe-area-inset-top)) calc(8px + env(safe-area-inset-right)) 4px calc(10px + env(safe-area-inset-left));border-bottom:1px solid var(--line);background:var(--bg)}
+  body.msearch #mbar{display:none!important}
+  body.msearch #bar{display:flex!important}
+  #mqoff{display:inline-flex;align-items:center;justify-content:center;min-width:44px;min-height:44px;padding:0 8px;font-size:15px;font-weight:500;color:var(--agy);flex:none}
+  #find{flex:1;min-width:0}
+  #find svg{top:13px;left:12px}
+  #q{height:44px;font-size:16px;padding:0 12px 0 38px;border-radius:12px}
+  /* 列表内容与紧凑行 */
+  main{padding:0 calc(12px + env(safe-area-inset-right)) calc(92px + env(safe-area-inset-bottom)) calc(12px + env(safe-area-inset-left));-webkit-overflow-scrolling:touch;overflow-x:hidden}
+  #title{padding:10px 0 4px;gap:8px;align-items:center}
+  #title strong{display:none}
+  #title .m{font-size:12.5px}
+  #title #newhere{display:none}
+  #title .title-acts{gap:6px}
+  main h2{font-size:12.5px;margin:10px 0 0;padding:6px 2px}
+  main h2.pinh{box-shadow:none}
+  main ul{margin:0}
+  main li{grid-template-columns:36px minmax(0,1fr) 44px!important;gap:0 10px!important;padding:11px 2px 11px 10px!important;border-radius:12px;align-items:start}
+  main li+li::before{left:56px;right:8px}
+  main li .src{width:36px;height:36px;border-radius:10px;margin-top:2px}
+  main li .t{font-size:15.5px;line-height:1.38;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
+  main li .t a{display:inline}
+  main li .path{font-size:12.5px;margin-top:3px;gap:4px;flex-wrap:nowrap;overflow:hidden}
+  main li .path svg{display:none}
+  main li .path .by,main li .path .mturns,main li .path .dproj{display:none}
+  main li .path .mproj{display:inline;font-weight:500;color:var(--ink)}
+  main li .mtime{display:inline;flex:none;color:var(--mid);white-space:nowrap}
+  main li dl{display:block;margin:4px 0 0}
+  main li dt{display:none}
+  main li dd.one{display:none}
+  main li dd{font-size:13px;line-height:1.45;color:var(--mid);-webkit-line-clamp:1}
+  main li .act{display:none!important}
+  main li .mmrow{display:grid;place-items:center;width:44px;height:44px;margin:-4px 0 0;color:var(--mid);border-radius:10px;flex:none}
+  main li.kid{margin-left:calc(var(--k)*20px)}
+  main li.kid::after,main .kb::after{left:-9px}
+  main .kb.kb{margin-left:calc(var(--k)*20px)}
+  main .pg{padding-left:8px}
+  main .pg::before{left:0;top:6px;bottom:6px;width:4px}
+  body.picking main li{grid-template-columns:44px minmax(0,1fr)!important}
+  body.picking main li .mmrow{display:none!important}
+  body.picking main li input{width:26px;height:26px;margin:9px}
+  body.pinning main{overflow-y:hidden!important;touch-action:none!important}
+  /* 右下角悬浮新对话按钮 */
+  #mfab{display:grid;place-items:center;position:fixed;right:calc(18px + env(safe-area-inset-right));bottom:calc(20px + env(safe-area-inset-bottom));z-index:10;width:56px;height:56px;border-radius:50%;background:var(--ink);color:var(--bg);box-shadow:var(--float)}
+  #mfab svg{width:24px;height:24px;stroke-width:2}
+  body.view #mfab,body.picking #mfab,body.mnav #mfab,body.docs #mfab,body.atlib #mfab,body.atdisk #mfab{display:none!important}
+  #pick,#libpick{left:12px;right:12px;bottom:calc(12px + env(safe-area-inset-bottom));transform:none;max-width:none;padding:10px 12px;border-radius:16px;flex-wrap:wrap;gap:8px}
+  #pickn{flex-basis:100%;margin-right:0}
+  /* 对话页顶栏 */
+  #top{flex-wrap:nowrap!important;gap:2px;min-height:calc(52px + env(safe-area-inset-top));padding:env(safe-area-inset-top) calc(4px + env(safe-area-inset-right)) 0 calc(2px + env(safe-area-inset-left))}
+  #top #up{display:grid!important;width:44px;height:44px;flex:none}
+  #top>.src{width:26px;height:26px;border-radius:7px;flex:none;margin-right:2px}
+  #top>.info{flex:1;min-width:0;margin:0 4px}
+  #top .t{font-size:15px;line-height:1.3}
+  #top .m{font-size:11.5px;line-height:1.3;display:flex;align-items:center;gap:4px}
+  #top .m .mctx{display:inline;flex:none;font-variant-numeric:tabular-nums}
+  #top .m .mctx.warm{color:var(--busy);font-weight:600}
+  #top .m .mctx.hot{color:var(--err);font-weight:600}
+  #top .m .mcwd{display:none}
+  #top>:not(#up):not(.src):not(.info):not(#shellgo):not(#tmore):not(.mkeep){display:none!important}
+  #top #shellgo,#top #tmore{display:grid!important;width:44px;height:44px;flex:none}
+  #top .btn{margin-left:2px;padding:0 10px;height:44px;font-size:13.5px}
+  /* 对话正文 */
+  #body,#scroll,#flow,#sending{min-width:0;max-width:100%}
+  #scroll{-webkit-overflow-scrolling:touch;overflow-x:hidden}
+  #flow{max-width:100%;padding:14px calc(14px + env(safe-area-inset-right)) 76px calc(14px + env(safe-area-inset-left));font-size:15.5px;line-height:1.72}
+  #sending{max-width:100%;padding:0 calc(14px + env(safe-area-inset-right)) 16px calc(14px + env(safe-area-inset-left));font-size:15.5px}
+  .uw{margin:20px 0 18px}
+  .u{max-width:88%;padding:10px 14px;border-radius:18px 18px 6px 18px}
+  .u .x,.md a,.md .fp,.md code{overflow-wrap:anywhere;word-break:break-word}
+  .md pre{max-width:100%;overflow-x:auto;-webkit-overflow-scrolling:touch;padding:10px 12px}
+  .md pre code{white-space:pre;overflow-wrap:normal;word-break:normal;font-size:13px}
+  .md .grid{max-width:100%;overflow-x:auto;-webkit-overflow-scrolling:touch}
+  .md table{font-size:13.5px}
+  .md img,.pic img,.u img{max-width:100%}
+  .uw .macts{opacity:1;pointer-events:auto}
+  .mbtn{min-height:44px;min-width:44px;padding:0 10px}
+  .mbtn span{display:none}
+  #down{bottom:14px;width:44px;height:44px;transform:translateX(-50%)}
+  /* 等待确认的大按钮提示条 */
+  #pulse{max-width:100%;height:auto;min-height:44px;margin:0;padding:8px calc(14px + env(safe-area-inset-right)) 8px calc(14px + env(safe-area-inset-left));white-space:normal;flex-wrap:wrap}
+  #pulse[hidden]{display:none!important}
+  #pulse.ask{margin:8px calc(12px + env(safe-area-inset-right)) 12px calc(12px + env(safe-area-inset-left));padding:12px 14px;min-height:52px;border-radius:14px;background:color-mix(in srgb,var(--busy) 14%,var(--card));box-shadow:inset 0 0 0 1.5px color-mix(in srgb,var(--busy) 45%,transparent);cursor:pointer;gap:8px;align-items:center}
+  #pulse.ask b{font-weight:700;color:var(--ink)}
+  #pulse.ask span{font-size:13px;color:var(--busy);font-weight:600}
+  /* 对话内查找栏 */
+  #findbar{left:10px;right:10px;top:8px;max-width:none;padding:4px 6px 4px 10px;gap:4px}
+  #findbar .mfindin{display:block;flex:1;min-width:0;height:40px;border:0;background:var(--nav);color:var(--ink);border-radius:8px;padding:0 10px;font-size:16px}
+  #findbar:not([hidden])+#scroll{padding-top:58px}
+  /* 底部单行输入区 */
+  #say{padding:6px calc(10px + env(safe-area-inset-right)) calc(6px + env(safe-area-inset-bottom)) calc(10px + env(safe-area-inset-left));background:var(--bg);flex:none}
+  body.kbd-open #say{padding-bottom:6px}
+  #say>*{max-width:none}
+  #box{display:grid;grid-template-columns:44px minmax(0,1fr) 44px;align-items:end;gap:4px;padding:4px;border-radius:24px}
+  #files{grid-column:1/-1;padding:4px 8px 0}
+  #files:not(:empty){margin:0 0 4px}
+  #mplus{display:grid;place-items:center;width:44px;height:44px;border-radius:50%;color:var(--mid);grid-column:1}
+  #mplus:active{background:var(--sel);color:var(--ink)}
+  #mplus svg{width:22px;height:22px;stroke-width:2}
+  #text{grid-column:2;font-size:16px!important;line-height:1.45;min-height:44px;max-height:136px;padding:10px 4px;overflow-y:auto}
+  #keys{display:contents}
+  #keys>:not(#send){display:none!important}
+  #send{grid-column:3;width:44px;height:44px;min-width:44px;min-height:44px;padding:0;border-radius:50%;display:grid;place-items:center;flex:none}
+  #send.mstop{background:var(--err)!important;color:#fff!important;opacity:1!important}
+  #send svg{width:20px;height:20px;stroke-width:2.2}
+  body.isnew #saycard{border-radius:24px}
+  body.isnew #box{border-radius:24px;padding:4px}
+  body.isnew #newmeta{display:none!important}
+  body.isnew #flow{padding:16px calc(14px + env(safe-area-inset-right)) 20px calc(14px + env(safe-area-inset-left))}
+  body.isnew #text{min-height:44px}
+  .hhead h2{font-size:21px}
+  .hpill{min-height:44px;padding:0 14px;border-radius:22px;font-size:14px}
+  .hxchat{min-height:48px;padding:8px 10px}
+  .hxpill{min-height:44px;padding:0 14px;border-radius:22px;font-size:14px}
+  /* 技能 / @ 菜单贴输入框上方 */
+  #menu{left:0;right:0;bottom:calc(100% + 8px)!important;top:auto!important;max-height:min(48dvh,calc(var(--vvh,100dvh) - 160px));border-radius:16px;padding:8px;z-index:15}
+  #menu input{height:44px;font-size:16px;padding:0 12px}
+  #menu button{min-height:48px;padding:8px 12px;align-items:center}
+  /* 全屏终端 */
+  #screen:not([hidden]){position:fixed!important;inset:0!important;top:var(--vvtop,0px)!important;height:var(--vvh,100dvh)!important;width:100vw!important;max-width:100vw!important;z-index:30;border:0!important;border-radius:0!important;background:var(--bg)!important;display:flex!important;flex-direction:column!important}
+  #screen header{gap:4px;min-height:calc(50px + env(safe-area-inset-top));padding:env(safe-area-inset-top) calc(8px + env(safe-area-inset-right)) 0 calc(4px + env(safe-area-inset-left));border-bottom:1px solid var(--line);background:var(--bg)}
+  #termback{display:grid;place-items:center;width:44px;height:44px;flex:none;color:var(--ink)}
+  #screen header>span,#screen .seat,#tall,#fold,#toapp{display:none!important}
+  #tabs{flex:1;margin-left:0;gap:4px}
+  #tabs .tab{height:40px;min-height:40px}
+  #tabs .tab>button:first-child{min-height:44px;padding:0 10px}
+  #xt{flex:1;min-height:0;margin:0;border-radius:0;box-shadow:none!important;padding:4px calc(4px + env(safe-area-inset-right)) 4px calc(6px + env(safe-area-inset-left));touch-action:none}
+  #termkeys{display:flex;align-items:center;gap:6px;flex:none;overflow-x:auto;scrollbar-width:none;-webkit-overflow-scrolling:touch;padding:6px calc(8px + env(safe-area-inset-right)) calc(8px + env(safe-area-inset-bottom)) calc(8px + env(safe-area-inset-left));background:var(--nav);border-top:1px solid var(--line)}
+  body.kbd-open #termkeys{padding-bottom:6px}
+  #termkeys button{flex:none;min-width:44px;min-height:44px;padding:0 12px;border-radius:10px;background:var(--card);color:var(--ink);font-size:13.5px;font-weight:600;box-shadow:0 1px 2px rgba(0,0,0,.08),inset 0 0 0 1px var(--line);user-select:none;-webkit-user-select:none}
+  #termkeys button:active{background:var(--sel)}
+  #termkeys button.on{background:var(--ink);color:var(--bg);box-shadow:none}
+  /* 底部菜单 popMenu */
+  #pop-mask{display:block;position:fixed;inset:0;z-index:49;background:rgba(0,0,0,.44)}
+  #pop{position:fixed!important;left:0!important;right:0!important;bottom:0!important;top:auto!important;min-width:0;max-width:none!important;width:100vw;max-height:78dvh!important;z-index:50;border-radius:20px 20px 0 0;padding:8px calc(10px + env(safe-area-inset-right)) calc(12px + env(safe-area-inset-bottom)) calc(10px + env(safe-area-inset-left));box-shadow:var(--float);animation:sheetup .2s cubic-bezier(.2,.8,.2,1);-webkit-overflow-scrolling:touch}
+  @keyframes sheetup{from{transform:translateY(100%)}}
+  #pop .pop-grab{display:block;width:36px;height:4px;border-radius:2px;background:var(--soft);margin:2px auto 8px;flex:none;opacity:.65}
+  #pop button,#pop .wt-main{min-height:48px;height:auto;padding:10px 14px;font-size:16px;border-radius:12px}
+  #pop .wt-del{min-width:48px;min-height:48px}
+  #pop .poplab{padding:10px 14px 4px;font-size:13px}
+  /* 弹窗变底部面板 */
+  dialog:not(#zoom)[open]{position:fixed;inset:auto 0 var(--kbdoff,0px) 0;width:100vw!important;max-width:100vw!important;max-height:calc(var(--vvh,100dvh) - env(safe-area-inset-top) - 12px)!important;margin:0;border-radius:20px 20px 0 0;padding:18px calc(16px + env(safe-area-inset-right)) 0 calc(16px + env(safe-area-inset-left));display:flex;flex-direction:column;overflow-y:auto;-webkit-overflow-scrolling:touch;animation:sheetup .2s cubic-bezier(.2,.8,.2,1)}
+  dialog:not(#zoom)[open]>*{flex-shrink:0}
+  #browse[open]>#blist,#spend[open]>#sp-body,#agents[open]>#agscroll{flex:1 1 0;min-height:0}
+  dialog:not(#zoom)[open] form{display:flex;flex-direction:column;min-height:0;flex:1}
+  dialog:not(#zoom) .btns{position:sticky;bottom:0;background:var(--card);margin:14px -16px 0;padding:12px 16px calc(14px + env(safe-area-inset-bottom));border-top:1px solid var(--line);flex:none;z-index:2;flex-wrap:wrap}
+  dialog:not(#zoom) .btns .btn{min-height:44px;padding:0 18px;font-size:15px}
+  #browse[open]{height:min(82dvh,calc(var(--vvh,100dvh) - env(safe-area-inset-top) - 12px))!important;overflow:hidden}
+  #spend[open],#agents[open]{overflow:hidden}
+  #settings :is(label,.set){min-height:52px;height:auto;padding:13px 0;gap:14px}
+  #settings .segs .seg{min-height:44px;padding:0 12px}
+  #napafter{height:44px;max-width:185px!important;font-size:16px}
+  #quota .lim{grid-template-columns:52px minmax(0,1fr) 64px 96px;gap:0 8px}
+  /* 右侧栏变全屏页（文档、文件、侧聊、任务、Git） */
+  body.docs{padding-right:0!important}
+  body.docs #note{left:0;right:0;top:var(--vvtop,0px);bottom:auto;height:var(--vvh,100dvh);width:100vw!important;z-index:25;border-left:0;box-shadow:none}
+  #grip{display:none!important}
+  #notetop{min-height:calc(52px + env(safe-area-inset-top));padding:env(safe-area-inset-top) calc(8px + env(safe-area-inset-right)) 0 calc(4px + env(safe-area-inset-left));gap:2px}
+  #notetop .mback{display:grid;place-items:center;width:44px;height:44px;flex:none;color:var(--ink)}
+  #notetop .noteclose{display:none!important}
+  #notefoot{padding:8px calc(12px + env(safe-area-inset-right)) calc(8px + env(safe-area-inset-bottom)) calc(12px + env(safe-area-inset-left))}
+  #paper{padding:16px calc(16px + env(safe-area-inset-right)) 40vh calc(16px + env(safe-area-inset-left));font-size:16px}
+  #toast{bottom:calc(74px + env(safe-area-inset-bottom));max-width:calc(100vw - 24px);z-index:90}
+  .picking #toast{bottom:calc(120px + env(safe-area-inset-bottom))}
+  /* 资料空间与本机文件在手机宽度的修正 */
+  .lib-head{padding:10px 0 8px}
+  .lib-head strong{font-size:20px}
+  .lib-bar{gap:8px;margin:0 0 12px}
+  .lib-grid{grid-template-columns:repeat(2,minmax(0,1fr))!important;gap:10px}
+  .lib-albums{grid-template-columns:repeat(2,minmax(0,1fr))!important;gap:12px}
+  .f{margin:0;padding:4px 4px 4px 8px;min-height:48px;height:auto}
+  .f small{width:auto;font-size:12px}
+  .f small:last-of-type{display:none}
+  .crumbs{gap:4px}
+  .quick{gap:8px}
+  /* 减少动态效果 */
+  @media(prefers-reduced-motion:reduce){#nav,#mdrawer-mask,#pop,dialog{animation:none!important;transition:none!important}}
+}
 </style></head><body>
+<div id="netbar" role="status" hidden>连不上电脑，正在重试</div>
+<div id="mdrawer-mask" aria-hidden="true"></div>
 <aside id="nav">
 <div id="src" class="nav" role="group" aria-label="来源"></div>
 <div id="side"><div id="projh" class="part"></div>
 <div id="proj" class="nav" role="group" aria-label="项目"></div>
 <div id="docs" class="part"></div><div id="libnav" class="nav"></div></div>
 <div id="foot"><div id="disk" role="dialog" aria-label="本机" hidden><div id="diskh"></div><div id="diskl"></div></div><button id="moon"></button><button id="setup">设置</button><button id="diskgo" aria-expanded="false" title="电脑里的文件，可以拖进对话">本机</button><button id="usage" aria-label="用量"></button></div></aside>
-<div id="list"><div id="bar"><button id="navgo" class="ic"></button>
-<div id="find"><input type="search" id="q" placeholder="搜索标题、项目或说过的话" title="按 / 快速搜索" aria-label="搜索对话"></div><span id="lone"></span>
+<div id="list"><div id="mbar"><button id="mmenu" class="ic" aria-label="打开菜单"></button><span id="mloc">全部对话</span><button id="mfindbtn" class="ic" aria-label="搜索"></button><button id="mtodobtn" class="ic cnt" aria-label="待处理"></button><button id="mlistmore" class="ic" aria-label="更多选项"></button></div><div id="bar"><button id="navgo" class="ic"></button>
+<div id="find"><input type="search" id="q" placeholder="搜索标题、项目或说过的话" title="按 / 快速搜索" aria-label="搜索对话"></div><button id="mqoff" type="button">取消</button><span id="lone"></span>
 <div id="sort" role="group" aria-label="排序"></div><button id="multi" class="btn"></button></div>
-<div id="mini"></div><main id="main"><p class="empty">正在读取对话…</p></main></div>
+<div id="mini"></div><main id="main"><p class="empty">正在读取对话…</p></main><button id="mfab" type="button" aria-label="新对话"></button></div>
 <section id="chat" aria-label="对话内容">
 <div id="top"></div><div id="body"><div id="findbar" role="region" aria-label="对话内查找" tabindex="-1" hidden></div><div id="scroll" tabindex="0"><button id="before" class="text" hidden></button><div id="flow"></div><div id="sending" aria-live="polite"></div><div id="pulse" hidden><i></i><b></b><span></span><em></em></div></div>
 <nav id="ticks" aria-label="你的提问"></nav><button id="down" aria-label="到最新" title="到最新" hidden></button></div>
-<div id="screen" hidden><header><div id="tabs" role="group" aria-label="开着的终端"></div><span></span><button id="toapp" class="text" hidden></button><div class="seat" role="group" aria-label="终端画面放哪"></div><button id="tall" class="text">放大</button><button id="fold" class="text">收起</button></header><div id="xt"></div></div>
-<div id="say" hidden><div id="where" hidden><select id="dir" aria-label="在哪个目录" title="在哪个目录开始"></select><button id="dirgo" class="text" title="从本机选一个文件夹">浏览…</button></div><div id="editnote" hidden>改好后发送，原来的对话不受影响</div><div id="saycard"><div id="box"><div id="files" class="files"></div><textarea id="text" rows="1" aria-label="发给 Claude 的内容" placeholder="接着聊，打 @ 引用别的对话，可以粘贴或拖入图片、文件"></textarea>
+<div id="screen" hidden><header><button id="termback" type="button" class="ic" aria-label="返回对话"></button><div id="tabs" role="group" aria-label="开着的终端"></div><span></span><button id="toapp" class="text" hidden></button><div class="seat" role="group" aria-label="终端画面放哪"></div><button id="tall" class="text">放大</button><button id="fold" class="text">收起</button></header><div id="xt"></div><div id="termkeys" role="toolbar" aria-label="终端快捷键"></div></div>
+<div id="say" hidden><div id="where" hidden><select id="dir" aria-label="在哪个目录" title="在哪个目录开始"></select><button id="dirgo" class="text" title="从本机选一个文件夹">浏览…</button></div><div id="askbox" role="group" aria-label="等你确认" hidden></div><div id="editnote" hidden>改好后发送，原来的对话不受影响</div><div id="saycard"><div id="box"><div id="files" class="files"></div><button id="mplus" type="button" aria-label="更多输入操作"></button><textarea id="text" rows="1" aria-label="发给 Claude 的内容" placeholder="接着聊，打 @ 引用别的对话，可以粘贴或拖入图片、文件"></textarea>
 <div id="keys"><select id="model" aria-label="这个对话用的模型"></select><span id="hint"></span><button id="stop" class="text" title="结束这个对话的后台程序，记录会保留">结束</button><button id="show" class="btn">终端画面</button><button id="esc" class="btn" title="和在终端里按 Esc 一样">中断</button><button id="freshterm" class="btn" hidden>在终端打开</button><button id="send" class="btn go">发送</button></div></div><div id="newmeta" hidden></div></div><div id="why" role="status"></div></div>
 </section>
 <aside id="note" aria-label="文档"><div id="grip" title="拖动调整宽度，双击还原"></div><div id="notetop"></div><div id="notebody"></div><div id="notefoot" hidden></div></aside>
@@ -776,6 +1049,7 @@ main h2.todoh .todo-all{margin-left:auto;font-weight:500;font-size:12.5px}
 <label><span>完整显示对话<small>标题、项目、简介和最新进展全部显示出来，不用省略号截断</small></span><input type="checkbox" role="switch" id="full"></label>
 <div class="set"><span>新对话的默认目录<small id="newdirn"></small></span><div class="two"><button id="newdiroff" class="btn" hidden>清除</button><button id="newdirgo" class="btn">选择…</button></div></div>
 <div class="set" id="napset" hidden><span>闲置对话自动休眠<small>说完话闲着超过这个时间，就结束它的后台程序，省内存。记录都在，再发一句会自动接上，第一句要多等几秒。正在回答、等你确认、有后台命令或定时任务的不会休眠</small></span><select id="napafter" aria-label="闲置对话自动休眠"></select></div>
+<div class="set" id="phoneset" hidden><span>手机访问<small>手机和电脑连同一个 Wi‑Fi，扫码后就能在手机上看对话、发消息</small></span><button id="phonego" class="btn">打开…</button></div>
 <div class="set"><span>Agent<small>对话来自哪些工具，可以隐藏，也可以自己添加</small></span><button id="agentsgo" class="btn">管理…</button></div>
 <label><span>跳过权限确认<small>执行命令、改文件前不再逐次问你，网页和终端都适用；在网页里开 Claude 对话时，也不再问是否信任所选目录。对已经开着的对话不起作用</small></span><input type="checkbox" role="switch" id="skip"></label>
 <label><span>完成时提醒<small>对话做完或等你处理时弹出系统通知，切到别的窗口也能收到</small></span><input type="checkbox" role="switch" id="ping"></label>
@@ -798,6 +1072,15 @@ main h2.todoh .todo-all{margin-left:auto;font-weight:500;font-size:12.5px}
 <div class="btns"><span id="rfull"></span><button id="rulesno" class="btn">取消</button><button id="rulesok" class="btn go">保存</button></div></dialog>
 <dialog id="quota" aria-labelledby="quotah"><h3 id="quotah">用量</h3><div id="quotas"></div><div class="btns"><button id="quotanow" class="btn">刷新</button><button id="quotaoff" class="btn go">关闭</button></div></dialog>
 <dialog id="spend" aria-labelledby="spendh"><div id="sp-head"><h3 id="spendh">token 消耗</h3><div id="sp-seg" role="group" aria-label="统计范围"></div></div><div id="sp-body"></div><div class="btns"><button id="spendoff" class="btn go">关闭</button></div></dialog>
+<dialog id="phone" aria-labelledby="phoneh"><h3 id="phoneh">手机访问</h3>
+<label class="ph-sw"><span>允许手机连接<small>关着时别的设备都连不上</small></span><input type="checkbox" role="switch" id="phoneon"></label>
+<p id="phfire" hidden>首次开启时，Windows 防火墙可能会询问是否允许访问，请只允许专用网络。</p>
+<p id="pherr" role="alert" hidden></p>
+<div id="phbox" hidden><div id="phqr"></div><div id="phleft"></div>
+<div id="phurlrow"><span id="phurl"></span><button type="button" id="phcopy" class="btn">复制</button></div>
+<p id="phnote">第一次打开时，手机会提示“此连接非私人连接”，这是因为这台电脑用的是自己生成的加密证书。点“显示详细信息”→“访问此网站”继续；安卓点“高级”→“继续前往”。</p></div>
+<div id="phdevs"><h4>已配对的手机</h4><div id="phlist"></div></div>
+<div class="btns"><button type="button" id="phoneoff" class="btn go">完成</button></div></dialog>
 <dialog id="ask" aria-labelledby="askh"><form method="dialog"><h3 id="askh"></h3><p class="t" id="askt"></p><p class="m" id="askm"></p><ul id="askl" tabindex="0" aria-label="选中的对话" hidden></ul><p id="askn"></p>
 <div class="btns"><button value="no" class="btn" autofocus>取消</button><button value="yes" class="btn del" id="asky">删除</button></div></form></dialog>
 <div id="pick" role="group" aria-label="批量操作" hidden><span id="pickn" role="status"></span><button id="pickall" class="btn"></button><button id="pickoff" class="btn">取消</button><button id="pickback" class="btn go">恢复</button><button id="pickarch" class="btn"></button><button id="pickgo" class="btn del"></button></div>
@@ -811,25 +1094,225 @@ main h2.todoh .todo-all{margin-left:auto;font-weight:500;font-size:12.5px}
 <div id="libpick" role="group" aria-label="资料空间批量操作" hidden></div>
 <dialog id="libsets" aria-labelledby="libsetsh"><h3 id="libsetsh">管理合集</h3><div id="libsetslist"></div><div class="btns"><button id="libsetsnew" class="btn">新建合集</button><button id="libsetsoff" class="btn go">完成</button></div></dialog>
 <dialog id="wtnew" aria-labelledby="wtnewh"><form id="wtform" novalidate><h3 id="wtnewh">新建 worktree</h3><input id="wtbranch" maxlength="200" autocomplete="off" spellcheck="false" aria-label="分支名" placeholder="分支名，如 feat/login"><p class="m" id="wtprev"></p><p id="wterr" role="alert"></p><div class="btns"><button type="button" id="wtno" class="btn">取消</button><button type="submit" id="wtgo" class="btn go">新建</button></div></form></dialog>
+<dialog id="copybox" aria-labelledby="copyboxh"><h3 id="copyboxh">手动复制</h3><p class="m">自动复制失败，请长按或全选下方内容复制</p><textarea id="copytxt" readonly aria-label="要复制的内容"></textarea><div class="btns"><button type="button" id="copyoff" class="btn go">关闭</button></div></dialog>
 <input type="file" id="choose" multiple hidden>
+<input type="file" id="choosepic" accept="image/*" multiple hidden>
 <div id="toast" role="status" hidden></div>
 <script>
-const TOKEN="__TOKEN__",THUMB="__THUMB__",$=s=>document.querySelector(s),opened=new Set();
+const TOKEN="__TOKEN__",THUMB="__THUMB__",PHONE="__PHONE__"==="1",$=s=>document.querySelector(s),opened=new Set();
 let rows=[],trash=[],page="",last="",seq=0,stopped=false,timer,isWin=false;
-const FM=()=>isWin?"资源管理器":"访达",TRASH_NAME=()=>isWin?"回收站":"废纸篓",SYS_TRASH=()=>isWin?"电脑的回收站":"电脑的系统废纸篓",TERM_APP=()=>isWin?"外部终端":"“终端”App",CMD_KEY=()=>isWin?"Ctrl+":"⌘";
+const FM=()=>isWin?"资源管理器":"访达",TRASH_NAME=()=>isWin?"回收站":"废纸篓",SYS_TRASH=()=>isWin?"电脑的回收站":"电脑的系统废纸篓",TERM_APP=()=>isWin?"外部终端":"“终端”App ",CMD_KEY=()=>isWin?"Ctrl+":"⌘";
 const pathBase=p=>!isWin?(p||"").split("/").pop():String(p||"").replace(/[\\/]+$/,"").split(/[\\/]/).pop()||String(p||"");
-const syncPlatform=os=>{const w=os==="win";if(w===isWin)return;isWin=w;$("#bsystem").textContent="从"+FM()+"选…";const bl=$("#bin")?.previousElementSibling?.firstChild;if(bl&&bl.nodeType===3)bl.nodeValue=TRASH_NAME()};
+const syncPlatform=os=>{const w=os==="win";if(w===isWin)return;isWin=w;$("#phfire").hidden=!w;DO.delete[1]="已移到"+TRASH_NAME();$("#bsystem").textContent="从"+FM()+"选…";const bl=$("#bin")?.previousElementSibling?.firstChild;if(bl&&bl.nodeType===3)bl.nodeValue=TRASH_NAME()};
 const el=(tag,cls,text)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(text!=null)e.textContent=text;return e};
-const PATHS={inbox:"M4 13l2.2-7h11.6l2.2 7v5.5a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 18.5zM4 13h4.5l1.5 2.5h4l1.5-2.5H20",moon:"M20 14.5A8.500 8.500 0 0 1 9.500 4a8.500 8.500 0 1 0 10.500 10.500z",sun:"M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM12 2.500v2M12 19.500v2M2.500 12h2M19.500 12h2M5.300 5.300l1.400 1.400M17.300 17.300l1.400 1.400M5.300 18.700l1.400-1.400M17.300 6.700l1.400-1.400",magnet:"M5 4h4v8a3 3 0 0 0 6 0V4h4v8a7 7 0 0 1-14 0zM5 8h4M15 8h4",term:"M3.500 5h17v14h-17zM7 9.500l3 2.500-3 2.500M12.500 15h4.500",copy:"M9 9h10a1.5 1.5 0 0 1 1.5 1.5v9A1.5 1.5 0 0 1 19 21H9a1.5 1.5 0 0 1-1.5-1.5v-9A1.5 1.5 0 0 1 9 9zM5 15H4.5A1.5 1.5 0 0 1 3 13.5v-9A1.5 1.5 0 0 1 4.5 3h9A1.5 1.5 0 0 1 15 4.5V5",fork:"M7 4a2 2 0 1 0 0 4 2 2 0 0 0 0-4zM7 16a2 2 0 1 0 0 4 2 2 0 0 0 0-4zM17 6a2 2 0 1 0 0 4 2 2 0 0 0 0-4zM7 8v8M17 10c0 3-2 4-5 4H7",branch:"M6 4v11.5M18 8.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5zM6 20.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5zM18 8.5c0 4.5-3.5 7-9.5 7",diff:"M12 5v6M9 8h6M9 16.5h6M5 3.5h14a1.5 1.5 0 0 1 1.5 1.5v14a1.5 1.5 0 0 1-1.5 1.5H5A1.5 1.5 0 0 1 3.5 19V5A1.5 1.5 0 0 1 5 3.5z",refresh:"M20 11a8 8 0 1 0-2 5.3M20 4v7h-7",dockb:"M4 5h16v14H4zM4 14h16",dockf:"M8 4.500H4.500v11H8M8 8.500h11.500v11H8z",arch:"M4 5h16v4.500H4zM5.500 9.500V19h13V9.500M10 13h4",compose:"M12 5H6a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2v-6M18.5 3.5a2.1 2.1 0 0 1 3 3L12 16l-4 1 1-4z",check:"M5 12.5l4.5 4.5L19 7.5",shield:"M12 4l7 3v5c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V7z",minus:"M5 12h14",newfile:"M13.5 3.5H7A1.5 1.5 0 0 0 5.5 5v14A1.5 1.5 0 0 0 7 20.500h10a1.5 1.5 0 0 0 1.500-1.500V8.500zM13.500 3.500v5h5M12 11.500v6M9 14.500h6",eye:"M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12zM12 9.2a2.8 2.8 0 1 0 0 5.6 2.8 2.8 0 0 0 0-5.6z",code:"M8.5 7L3.5 12l5 5M15.5 7l5 5-5 5",out:"M13.5 4.5h6v6M19.5 4.5l-8.5 8.5M10 5.5H6a1.5 1.5 0 0 0-1.5 1.5v11A1.5 1.5 0 0 0 6 19.5h11a1.5 1.5 0 0 0 1.5-1.5v-4",aside:"M4 5h16v11h-8l-4 4v-4H4zM8.5 10.5h.01M12 10.5h.01M15.5 10.5h.01",folders:"M3 9.5a2 2 0 0 1 2-2h3.2l1.8 2H15a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zM7 5h3.5l1.8 2H19a2 2 0 0 1 2 2v6.5",task:"M4 6.5l1.6 1.6L8.5 5M4 16.5l1.6 1.6 2.9-3.1M12 7h8M12 17h8",desk:"M4 5h16v11H4zM12 16v4M8.5 20h7",save:"M12 4v10.5M7.5 10.5l4.5 4.5 4.5-4.5M5 19.5h14",left:"M4 5h16v14H4zM9.5 5v14",panel:"M4 5h16v14H4zM14.5 5v14",close:"M6.5 6.5l11 11M17.5 6.5l-11 11",pic:"M4 5h16v14H4zM4 16l4.5-4.5L13 16l2.5-2.5L20 18M15.5 9.5h.01",setup:"M4 7h9M17 7h3M4 17h3M11 17h9M15 4.8v4.4M9 14.8v4.4",right:"M9.5 6.5L15 12l-5.5 5.5",prev:"M14.5 6.5L9 12l5.5 5.5",dots:"M5.5 12h.01M12 12h.01M18.5 12h.01",disk:"M5 5h14v10H5zM3 19h18",file:"M7 3.5h6.5L18 8v12.5H7zM13.5 3.5V8H18",mkdir:"M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zM12 10.5v5M9.5 13h5",reveal:"M14 4h6v6M20 4l-8.5 8.5M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5",doc:"M6 3h8l5 5v13H6zM14 3v5h5M9 13h7M9 17h5",skill:"M12 3l1.9 5.6L19.5 10.5l-5.6 1.9L12 18l-1.9-5.6L4.5 10.5l5.6-1.9zM19 16v5M16.5 18.5h5",all:"M4 6h16M4 12h16M4 18h10",star:"M12 3.6l2.6 5.3 5.8.8-4.2 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8-4.2-4.1 5.8-.8z",pin:"M9 4h6l-1 6 3 3H7l3-3zM12 13v7",trash:"M4 7h16M9 7V4h6v3M6.5 7l1 13h9l1-13M10 11v5M14 11v5",add:"M12 5v14M5 12h14",more:"M6 9l6 6 6-6",less:"M6 15l6-6 6 6",back:"M15 5l-7 7 7 7",down:"M12 5v14M6 13l6 6 6-6",clip:"M20 11.5l-8.2 8.2a5 5 0 0 1-7.1-7.1l8.6-8.6a3.4 3.4 0 0 1 4.8 4.8l-8.5 8.5a1.7 1.7 0 0 1-2.4-2.4l7.8-7.8",find:"M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM16 16l4 4",squeeze:"M12 3v6.5M9 7l3 3 3-3M12 21v-6.5M9 17l3-3 3 3M4 12h16",folder:"M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z",export:"M12 4v11M8 11l4 4 4-4M5 19h14",carry:"M14 5l5 5-5 5M19 10H9a4 4 0 0 0-4 4v5",edit:"M16.5 4.5l3 3L8 19l-4 1 1-4z",ref:"M12 8.300a3.700 3.700 0 1 0 0 7.400 3.700 3.700 0 0 0 0-7.400zM15.700 8.300V13a2.500 2.500 0 0 0 5 0v-1a8.700 8.700 0 1 0-3.500 7",expand:"M15 4h5v5M20 4l-6 6M9 20H4v-5M4 20l6-6",shrink:"M14 5v5h5M20 4l-6 6M10 19v-5H5M4 20l6-6"};
+const PATHS={inbox:"M4 13l2.2-7h11.6l2.2 7v5.5a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 18.5zM4 13h4.5l1.5 2.5h4l1.5-2.5H20",moon:"M20 14.5A8.500 8.500 0 0 1 9.500 4a8.500 8.500 0 1 0 10.500 10.500z",sun:"M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM12 2.500v2M12 19.500v2M2.500 12h2M19.500 12h2M5.300 5.300l1.400 1.400M17.300 17.300l1.400 1.400M5.300 18.700l1.400-1.400M17.300 6.700l1.400-1.400",magnet:"M5 4h4v8a3 3 0 0 0 6 0V4h4v8a7 7 0 0 1-14 0zM5 8h4M15 8h4",term:"M3.500 5h17v14h-17zM7 9.500l3 2.500-3 2.500M12.500 15h4.500",copy:"M9 9h10a1.5 1.5 0 0 1 1.5 1.5v9A1.5 1.5 0 0 1 19 21H9a1.5 1.5 0 0 1-1.5-1.5v-9A1.5 1.5 0 0 1 9 9zM5 15H4.5A1.5 1.5 0 0 1 3 13.5v-9A1.5 1.5 0 0 1 4.5 3h9A1.5 1.5 0 0 1 15 4.5V5",fork:"M7 4a2 2 0 1 0 0 4 2 2 0 0 0 0-4zM7 16a2 2 0 1 0 0 4 2 2 0 0 0 0-4zM17 6a2 2 0 1 0 0 4 2 2 0 0 0 0-4zM7 8v8M17 10c0 3-2 4-5 4H7",branch:"M6 4v11.5M18 8.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5zM6 20.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5zM18 8.5c0 4.5-3.5 7-9.5 7",diff:"M12 5v6M9 8h6M9 16.5h6M5 3.5h14a1.5 1.5 0 0 1 1.5 1.5v14a1.5 1.5 0 0 1-1.5 1.5H5A1.5 1.5 0 0 1 3.5 19V5A1.5 1.5 0 0 1 5 3.5z",refresh:"M20 11a8 8 0 1 0-2 5.3M20 4v7h-7",dockb:"M4 5h16v14H4zM4 14h16",dockf:"M8 4.500H4.500v11H8M8 8.500h11.500v11H8z",arch:"M4 5h16v4.500H4zM5.500 9.500V19h13V9.500M10 13h4",compose:"M12 5H6a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2v-6M18.5 3.5a2.1 2.1 0 0 1 3 3L12 16l-4 1 1-4z",check:"M5 12.5l4.5 4.5L19 7.5",shield:"M12 4l7 3v5c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V7z",minus:"M5 12h14",newfile:"M13.5 3.5H7A1.5 1.5 0 0 0 5.5 5v14A1.5 1.5 0 0 0 7 20.500h10a1.5 1.5 0 0 0 1.500-1.500V8.500zM13.500 3.500v5h5M12 11.500v6M9 14.500h6",eye:"M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12zM12 9.2a2.8 2.8 0 1 0 0 5.6 2.8 2.8 0 0 0 0-5.6z",code:"M8.5 7L3.5 12l5 5M15.5 7l5 5-5 5",out:"M13.5 4.5h6v6M19.5 4.5l-8.5 8.5M10 5.5H6a1.5 1.5 0 0 0-1.5 1.5v11A1.5 1.5 0 0 0 6 19.5h11a1.5 1.5 0 0 0 1.5-1.5v-4",aside:"M4 5h16v11h-8l-4 4v-4H4zM8.5 10.5h.01M12 10.5h.01M15.5 10.5h.01",folders:"M3 9.5a2 2 0 0 1 2-2h3.2l1.8 2H15a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zM7 5h3.5l1.8 2H19a2 2 0 0 1 2 2v6.5",task:"M4 6.5l1.6 1.6L8.5 5M4 16.5l1.6 1.6 2.9-3.1M12 7h8M12 17h8",desk:"M4 5h16v11H4zM12 16v4M8.5 20h7",save:"M12 4v10.5M7.5 10.5l4.5 4.5 4.5-4.5M5 19.5h14",left:"M4 5h16v14H4zM9.5 5v14",panel:"M4 5h16v14H4zM14.5 5v14",close:"M6.5 6.5l11 11M17.5 6.5l-11 11",pic:"M4 5h16v14H4zM4 16l4.5-4.5L13 16l2.5-2.5L20 18M15.5 9.5h.01",setup:"M4 7h9M17 7h3M4 17h3M11 17h9M15 4.8v4.4M9 14.8v4.4",right:"M9.5 6.5L15 12l-5.5 5.5",prev:"M14.5 6.5L9 12l5.5 5.5",dots:"M5.5 12h.01M12 12h.01M18.5 12h.01",disk:"M5 5h14v10H5zM3 19h18",file:"M7 3.5h6.5L18 8v12.5H7zM13.5 3.5V8H18",mkdir:"M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zM12 10.5v5M9.5 13h5",reveal:"M14 4h6v6M20 4l-8.5 8.5M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5",doc:"M6 3h8l5 5v13H6zM14 3v5h5M9 13h7M9 17h5",skill:"M12 3l1.9 5.6L19.5 10.5l-5.6 1.9L12 18l-1.9-5.6L4.5 10.5l5.6-1.9zM19 16v5M16.5 18.5h5",all:"M4 6h16M4 12h16M4 18h10",star:"M12 3.6l2.6 5.3 5.8.8-4.2 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8-4.2-4.1 5.8-.8z",pin:"M9 4h6l-1 6 3 3H7l3-3zM12 13v7",trash:"M4 7h16M9 7V4h6v3M6.5 7l1 13h9l1-13M10 11v5M14 11v5",add:"M12 5v14M5 12h14",more:"M6 9l6 6 6-6",less:"M6 15l6-6 6 6",back:"M15 5l-7 7 7 7",down:"M12 5v14M6 13l6 6 6-6",clip:"M20 11.5l-8.2 8.2a5 5 0 0 1-7.1-7.1l8.6-8.6a3.4 3.4 0 0 1 4.8 4.8l-8.5 8.5a1.7 1.7 0 0 1-2.4-2.4l7.8-7.8",find:"M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM16 16l4 4",squeeze:"M12 3v6.5M9 7l3 3 3-3M12 21v-6.5M9 17l3-3 3 3M4 12h16",folder:"M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z",export:"M12 4v11M8 11l4 4 4-4M5 19h14",carry:"M14 5l5 5-5 5M19 10H9a4 4 0 0 0-4 4v5",edit:"M16.5 4.5l3 3L8 19l-4 1 1-4z",ref:"M12 8.300a3.700 3.700 0 1 0 0 7.400 3.700 3.700 0 0 0 0-7.400zM15.700 8.300V13a2.500 2.500 0 0 0 5 0v-1a8.700 8.700 0 1 0-3.500 7",expand:"M15 4h5v5M20 4l-6 6M9 20H4v-5M4 20l6-6",shrink:"M14 5v5h5M20 4l-6 6M10 19v-5H5M4 20l6-6",menu:"M4 7h16M4 12h16M4 17h16",sendup:"M12 19V5M6 11l6-6 6 6",stop:"M7 7h10v10H7z"};
 const icon=k=>{const N="http://www.w3.org/2000/svg",v=document.createElementNS(N,"svg"),p=document.createElementNS(N,"path");v.setAttribute("viewBox","0 0 24 24");v.setAttribute("aria-hidden","true");p.setAttribute("d",PATHS[k]);v.append(p);return v};
 const ib=(k,label,run,c="")=>{const b=el("button","ic "+c);b.append(icon(k));b.title=label;b.setAttribute("aria-label",label);b.onclick=run;return b};
-$("#setup").prepend(icon("setup"));$("#setup").onclick=()=>{if(napOk&&!napSaving)$("#napafter").value=String(napAfter);$("#settings").showModal()};$("#bin").onclick=()=>{$("#settings").close();proj="";location.hash="trash"};$("#settingsoff").onclick=()=>$("#settings").close();$("#down").append(icon("down"));$("#find").prepend(icon("find"));
+$("#setup").prepend(icon("setup"));$("#setup").onclick=()=>{closeDrawer(true);if(napOk&&!napSaving)$("#napafter").value=String(napAfter);$("#settings").showModal()};$("#bin").onclick=()=>{$("#settings").close();proj="";goHash("trash")};$("#settingsoff").onclick=()=>$("#settings").close();$("#down").append(icon("down"));$("#find").prepend(icon("find"));
 /* 外观：左下角一点就换，设置里还能选跟着电脑走 */
 const night=()=>document.documentElement.dataset.theme==="dark";
 function onTheme(){const d=night(),b=$("#moon"),now=localStorage.theme||"auto";b.replaceChildren(icon(d?"sun":"moon"));b.title=d?"换成白天":"换成夜间";b.setAttribute("aria-label",b.title);b.onclick=()=>setTheme(d?"light":"dark");
+  const tc=document.querySelector('meta[name="theme-color"]');if(tc)tc.content=d?"#17181b":"#ffffff";
   $("#theme").replaceChildren(...[["auto","跟随系统"],["light","白天"],["dark","夜间"]].map(([k,t])=>{const x=el("button","seg",t);x.setAttribute("aria-pressed",k===now);x.onclick=()=>setTheme(k);return x}));
   try{if(xt?.sh&&xt.term){const l=night()?DARK:LIGHT;xt.term.options.theme=l;$("#xt").style.background=l.background}}catch{}/* 网页刚打开时终端那段还没执行到 */}
 onTheme();
+/* ---------- 手机与触屏核心基础设施 ---------- */
+const isPhoneUI=()=>!inside&&(innerWidth<=760||matchMedia("(pointer:coarse)").matches&&innerHeight<=500);
+const isTouch=()=>matchMedia("(pointer:coarse)").matches||matchMedia("(hover:none)").matches;
+if(PHONE){$("#quit").hidden=true;$("#bsystem").hidden=true}
+/* 复制工具：剪贴板失败时退化到 execCommand，再失败则弹出可手动选中的窗口 */
+$("#copyoff").onclick=()=>$("#copybox").close();
+function openCopyFallback(text){const d=$("#copybox"),t=$("#copytxt");t.value=String(text||"");d.showModal();t.focus();t.select()}
+async function copyText(text,okMsg="已复制"){
+  const s=String(text||"");
+  try{if(navigator.clipboard?.writeText){await navigator.clipboard.writeText(s);if(okMsg)toast(okMsg);return true}}catch{}
+  try{const ta=el("textarea");ta.value=s;ta.setAttribute("readonly","");ta.style.cssText="position:fixed;left:-9999px;top:0;opacity:0";document.body.append(ta);ta.select();const ok=document.execCommand("copy");ta.remove();if(ok){if(okMsg)toast(okMsg);return true}}catch{}
+  openCopyFallback(s);return false}
+/* 返回手势层栈：手机端每开一层弹层/抽屉/全屏页记一条历史，按返回只关最上层，点界面按钮关闭时同步退回历史 */
+const layerStack=[];let skipPop=0,reusableSlot=false,slotFlush=false;
+function flushReusableSlot(){if(!reusableSlot||slotFlush)return;slotFlush=true;queueMicrotask(()=>{slotFlush=false;if(reusableSlot){reusableSlot=false;skipPop++;history.back()}})}
+function pushLayer(name,closeFn){
+  if(!isPhoneUI())return;
+  const idx=layerStack.findIndex(x=>x.name===name);
+  if(idx>=0){layerStack[idx].closeFn=closeFn;return}
+  layerStack.push({name,closeFn});
+  if(reusableSlot){reusableSlot=false;history.replaceState({ccLayer:layerStack.length,hash:location.hash},"",location.href)}
+  else history.pushState({ccLayer:layerStack.length,hash:location.hash},"",location.href)}
+function popLayer(name,reuse=false){
+  const idx=layerStack.findIndex(x=>x.name===name);
+  if(idx<0)return false;
+  layerStack.splice(idx,1);
+  if(reuse){reusableSlot=true;flushReusableSlot()}
+  else{skipPop++;history.back()}
+  return true}
+function goHash(h){
+  const want=h?(h[0]==="#"?h:"#"+h):"";
+  if(reusableSlot){reusableSlot=false;history.replaceState(null,"",want||location.pathname+location.search);route();return}
+  if(want)location.hash=want;else if(location.hash)location.hash="";else route()}
+addEventListener("popstate",e=>{
+  if(skipPop>0){skipPop--;return}
+  const want=e.state&&typeof e.state.ccLayer==="number"?e.state.ccLayer:0;
+  if(layerStack.length>want){
+    const top=layerStack.pop();
+    try{top?.closeFn?.(true)}catch{}
+  }});
+/* 统一接管所有 dialog：手机端自动接入返回栈和点击遮罩关闭 */
+for(const d of document.querySelectorAll("dialog")){
+  const origShow=d.showModal.bind(d);
+  d.showModal=()=>{origShow();if(isPhoneUI())pushLayer("dlg:"+d.id,()=>{if(d.open){if(d.id==="rules")rulesOff();else d.close()}})};
+  d.addEventListener("close",()=>{popLayer("dlg:"+d.id)});
+  d.addEventListener("click",e=>{if(isPhoneUI()&&e.target===d&&d.id!=="zoom"){if(d.id==="rules")rulesOff();else d.close()}})}
+/* 键盘高度适配：iPhone 用 visualViewport，安卓用 resizes-content */
+let kbdHeight=0,baseH=innerHeight,baseLand=innerWidth>innerHeight;
+function syncViewport(){
+  const land=innerWidth>innerHeight;
+  if(land!==baseLand){baseLand=land;baseH=innerHeight}else if(innerHeight>baseH)baseH=innerHeight;
+  const vv=window.visualViewport,vvH=vv?Math.round(vv.height):innerHeight,vvTop=vv?Math.round(vv.offsetTop):0;
+  const vvShrink=Math.max(0,innerHeight-vvH),resShrink=Math.max(0,baseH-innerHeight);
+  kbdHeight=Math.max(vvShrink,resShrink);
+  const root=document.documentElement;
+  if(isPhoneUI()&&vvShrink>60){
+    const off=Math.max(0,innerHeight-vvH-vvTop);
+    root.style.setProperty("--vvh",vvH+"px");
+    root.style.setProperty("--vvtop",vvTop+"px");
+    root.style.setProperty("--kbdoff",off+"px");
+    document.body.classList.add("kbd-open");
+    if(stick&&view&&view!=="new")requestAnimationFrame(bottom);
+  }else{
+    const was=document.body.classList.contains("kbd-open");
+    root.style.removeProperty("--vvh");root.style.removeProperty("--vvtop");root.style.removeProperty("--kbdoff");
+    document.body.classList.remove("kbd-open");
+    if(was){window.scrollTo(0,0);if(stick&&view&&view!=="new")requestAnimationFrame(bottom)}
+    else if(resShrink>60&&stick&&view&&view!=="new")requestAnimationFrame(bottom);
+  }}
+if(window.visualViewport){window.visualViewport.addEventListener("resize",syncViewport);window.visualViewport.addEventListener("scroll",syncViewport)}
+addEventListener("resize",syncViewport);
+const isSoftEnter=e=>isTouch()&&!e.metaKey&&!e.ctrlKey&&(kbdHeight>80||!e.code);
+/* 断线横幅与自动恢复 */
+let netDown=false,netTimer=0,termWantReconnect=null;
+function setNetDown(down){
+  down=!!down;if(down===netDown)return;netDown=down;
+  $("#netbar").hidden=!down;document.body.classList.toggle("offline",down);
+  clearInterval(netTimer);
+  if(down){
+    netTimer=setInterval(()=>{if(!stopped&&!document.hidden){load(true);if(view&&view!=="new")pull()}},2500);
+  }else{
+    load(true);if(view&&view!=="new")pull();
+    if(termWantReconnect&&!xt){const rec=termWantReconnect;termWantReconnect=null;openScreen(false,rec.sh)}
+  }}
+function wakeResume(){if(stopped||peek)return;readChat(view);load(true);if(view&&view!=="new")pull();if(termWantReconnect&&!xt){const rec=termWantReconnect;termWantReconnect=null;openScreen(false,rec.sh)}}
+addEventListener("online",wakeResume);
+addEventListener("pageshow",e=>{if(e.persisted)wakeResume()});
+/* 手机端左侧抽屉开关与手势 */
+function openDrawer(){
+  if(!isPhoneUI()||document.body.classList.contains("mnav"))return;
+  document.body.classList.add("mnav");
+  pushLayer("drawer",()=>closeDrawer(false,true))}
+function closeDrawer(reuse=false,fromPop=false){
+  if(!document.body.classList.contains("mnav"))return;
+  document.body.classList.remove("mnav");
+  $("#nav").style.transform="";$("#nav").classList.remove("dragging");
+  if(!fromPop)popLayer("drawer",reuse)}
+$("#mdrawer-mask").onclick=()=>closeDrawer();
+{let st=null;const nav=$("#nav");
+  addEventListener("touchstart",e=>{
+    if(!isPhoneUI()||e.touches.length!==1||document.querySelector("dialog[open]")||$("#pop")||xt||doc)return;
+    const t=e.touches[0],open=document.body.classList.contains("mnav");
+    if(open){st={mode:"close",x:t.clientX,y:t.clientY,dx:0,lock:false,w:nav.offsetWidth||300}}
+    else if(!view&&t.clientX<24){st={mode:"open",x:t.clientX,y:t.clientY,dx:0,lock:false,w:Math.min(innerWidth*.86,340)}}
+  },{passive:true});
+  addEventListener("touchmove",e=>{
+    if(!st||e.touches.length!==1)return;
+    const t=e.touches[0],dx=t.clientX-st.x,dy=t.clientY-st.y;
+    if(!st.lock){if(Math.abs(dy)>12&&Math.abs(dy)>Math.abs(dx)){st=null;return}if(Math.abs(dx)>10)st.lock=true;else return}
+    st.dx=dx;nav.classList.add("dragging");
+    if(st.mode==="close"){const x=Math.max(-st.w,Math.min(0,dx));nav.style.transform=`translateX(${x}px)`}
+    else{const x=Math.max(-st.w,Math.min(0,-st.w+dx));nav.style.transform=`translateX(${x}px)`}
+  },{passive:true});
+  addEventListener("touchend",()=>{
+    if(!st)return;const s=st;st=null;nav.classList.remove("dragging");nav.style.transform="";
+    if(!s.lock)return;
+    if(s.mode==="close"&&s.dx<-55)closeDrawer();
+    else if(s.mode==="open"&&s.dx>55)openDrawer();
+  },{passive:true});
+  addEventListener("touchcancel",()=>{st=null;nav.classList.remove("dragging");nav.style.transform=""},{passive:true})}
+/* 手机端列表顶栏、搜索与悬浮新对话按钮 */
+$("#mmenu").append(icon("menu"));$("#mmenu").onclick=openDrawer;
+$("#mfindbtn").append(icon("find"));$("#mfindbtn").onclick=()=>{document.body.classList.add("msearch");$("#q").focus()};
+$("#mqoff").onclick=()=>{document.body.classList.remove("msearch");const had=!!$("#q").value||!!ft;$("#q").value="";if(stopFulltext())closeFind();if(had){last="";load(true);draw()}};
+$("#mtodobtn").append(icon("inbox"));$("#mtodobtn").onclick=()=>openTodo(inTrash());
+$("#mlistmore").append(icon("dots"));
+$("#mlistmore").onclick=e=>{
+  const bin=inTrash(),items=[];
+  if(!page&&src!=="todo"){
+    items.push({label:"排序"},[(sort===""?"✓ ":"")+"按时间",()=>{sort="";draw()}],[(sort==="size"?"✓ ":"")+"按大小",()=>{sort="size";draw()}],null);
+  }
+  if(page!=="files"&&page!=="lib"){
+    items.push([picking?"退出批量处理":"批量处理",()=>{picking?leave():picking=true;draw()}]);
+  }
+  if(proj&&!bin&&!page&&isGitDir(proj)){
+    items.push(null,["切换分支 / Worktree",ev=>openWorktreeMenu(ev,proj,"project")],["看 Git 改动",()=>openGit(proj,false)]);
+  }
+  if(bin&&trash.length){
+    items.push(null,["清空"+TRASH_NAME(),()=>empty(trash),true]);
+  }
+  if(page==="files"){
+    items.push([showHidden()?"不显示隐藏文件":"显示隐藏文件",()=>setHidden(!showHidden())],["新建文件",()=>newFile(where)],["新建文件夹",()=>newDir(where)]);
+  }
+  if(items.length)popMenu(e,items);
+};
+$("#mfab").append(icon("compose"));$("#mfab").onclick=()=>fresh(newAt());
+function drawMobileBar(td){
+  const loc=$("#mloc");if(!loc)return;
+  const bin=inTrash();
+  let label="全部对话";
+  if(page==="lib")label=libPageTitle();
+  else if(page==="files")label=nameOf(where||"~");
+  else if(bin)label=TRASH_NAME();
+  else if(src==="todo")label="待处理";
+  else if(proj)label=nameOf(proj);
+  else label=(KINDS.find(x=>x[0]===src)||KINDS[0])?.[1]||"全部对话";
+  if(loc.textContent!==label)loc.textContent=label;
+  const tb=$("#mtodobtn");
+  tb.setAttribute("aria-pressed",String(src==="todo"&&!bin&&!page));
+  let bdg=tb.querySelector("i");
+  if(td.total>0){if(!bdg){bdg=el("i");tb.append(bdg)}bdg.textContent=td.total;bdg.className=td.hasWaiting?"busy":""}
+  else bdg?.remove();
+}
+/* 触屏长按 450ms = 右键菜单（保留正文文字选择，避免安卓弹两次） */
+let lpFiredAt=0,lpGhost=false;
+{let lpT=0,lpEl=null,lpX=0,lpY=0;
+  const cancelLP=()=>{if(lpT){clearTimeout(lpT);lpT=0}lpEl=null};
+  const findCtx=t=>{
+    if(!t||t.closest?.("input,textarea,select,[contenteditable],button,#pop,#termkeys"))return null;
+    if(t.closest?.("[data-pin]"))return null;
+    const inProse=t.closest?.("#flow .md,#flow .u .x,#code,#paper");
+    if(inProse&&!t.closest?.("img,a.fp,a.fchip"))return null;
+    for(let n=t;n&&n!==document.body;n=n.parentElement){
+      if(n.id==="side"||n.id==="disk")continue;
+      if(typeof n.oncontextmenu==="function")return n;
+    }
+    return null};
+  document.addEventListener("touchstart",e=>{
+    lpGhost=false;cancelLP();if(!isTouch()||e.touches.length!==1)return;
+    const ctx=findCtx(e.target);if(!ctx)return;
+    const t=e.touches[0];lpEl=ctx;lpX=t.clientX;lpY=t.clientY;
+    lpT=setTimeout(()=>{
+      const el_=lpEl;lpT=0;lpEl=null;if(!el_||!el_.isConnected)return;
+      lpFiredAt=Date.now();lpGhost=true;getSelection()?.removeAllRanges();
+      el_.oncontextmenu({preventDefault(){},stopPropagation(){},clientX:lpX,clientY:lpY,currentTarget:el_,target:el_});
+    },450);
+  },{passive:true});
+  document.addEventListener("pointerdown",()=>{lpGhost=false},true);
+  document.addEventListener("touchmove",e=>{if(!lpT)return;const t=e.touches[0];if(!t||Math.hypot(t.clientX-lpX,t.clientY-lpY)>10)cancelLP()},{passive:true});
+  document.addEventListener("touchend",cancelLP,{passive:true});
+  document.addEventListener("touchcancel",cancelLP,{passive:true});
+  document.addEventListener("scroll",cancelLP,{capture:true,passive:true});
+  document.addEventListener("click",e=>{if(lpGhost&&Date.now()-lpFiredAt<900){lpGhost=false;e.preventDefault();e.stopImmediatePropagation()}},true);
+  document.addEventListener("contextmenu",e=>{
+    if(Date.now()-lpFiredAt<700){e.preventDefault();e.stopImmediatePropagation();return}
+    if(lpT)cancelLP();
+  },true)}
 /* 默认不用逐步确认。以前存下的“每步都要确认”清掉一次，之后你再改仍然记住 */
 if(!localStorage.skipReset){delete localStorage.skip;localStorage.skipReset="1"}
 $("#skip").checked=localStorage.skip!=="0";$("#auto").checked=localStorage.auto==="1";$("#full").checked=localStorage.full==="1";document.body.classList.toggle("full",$("#full").checked);
@@ -972,7 +1455,10 @@ function trackDone(same){
 function toast(m,err,undo){const t=$("#toast");t.textContent=m;if(undo){const b=el("button","undo","撤销");b.onclick=()=>{t.hidden=true;undo()};t.append(b)}t.className=err?"err":"";t.hidden=false;if(t.showPopover){t.popover="manual";if(t.matches(":popover-open"))t.hidePopover();t.showPopover()}/* 弹窗开着时也浮在最上面 */clearTimeout(timer);timer=setTimeout(()=>t.hidden=true,undo?10000:err?7000:2500)}
 function refused(){let at=0;try{at=+sessionStorage.again||0}catch{}if(Date.now()-at<1e4)throw Error("后台不认这个操作，可能还没更新，重启服务后再试");try{sessionStorage.again=Date.now()}catch{throw Error("后台拒绝了这个操作，刷新网页再试")}location.reload();throw Error("正在刷新")}
 async function api(path,body){
-  const r=await fetch(path,{method:body?"POST":"GET",headers:{"X-Token":TOKEN},body:body&&JSON.stringify(body)});
+  let r;
+  try{r=await fetch(path,{method:body?"POST":"GET",headers:{"X-Token":TOKEN},body:body&&JSON.stringify(body)})}
+  catch(e){if(!stopped)setNetDown(true);throw e}
+  setNetDown(false);
   if(r.status===403)refused();
   const d=await r.json();if(!r.ok)throw Error(d.error);return d}
 function when(ts){
@@ -1097,16 +1583,18 @@ async function go(r,action,btn){
   btn.disabled=true;
   try{toast((await api("/api/"+action,{id:r.id,skip:$("#skip").checked})).message);setTimeout(load,2500)}
   catch(e){toast(e.message,true)}finally{btn.disabled=false}}
-const path=r=>{const p=el("div","path");p.append(icon("folder"),el("b","",(r.cwd||"未知目录")+(r.missing?"（已不存在）":"")));p.title=r.cwd||"";const b=p.lastChild,w=el("span");b.replaceWith(w);w.append(b);return p};
+const path=r=>{const p=el("div","path"),dp=el("b","dproj",(r.cwd||"未知目录")+(r.missing?"（已不存在）":"")),mp=el("b","mproj",(r.project||nameOf(r.cwd||"")||"未知目录")+(r.missing?"（已不存在）":""));p.append(icon("folder"),dp);p.title=r.cwd||"";const w=el("span");dp.replaceWith(w);w.append(dp,mp);return p};
 const mainBtn=r=>{const b=el("button","btn",r.web?"在终端打开":r.running&&!r.bg?"跳转":"终端继续");b.disabled=!r.running&&r.missing;b.title=r.web?"终端里打开同一个对话，网页和终端可以同时用":r.running?"切到它所在的窗口":r.missing?"原目录已不存在":"在新终端里继续";
   b.onclick=()=>go(r,"open",b);return b};
 const newBtn=r=>{const b=ib("add",r.missing?"原目录已不存在":"在这个目录新开对话",()=>fresh(r.cwd,r.kind));b.disabled=r.missing;return b};
-const plus=k=>{const b=ib("add","新开 "+agentName(k)+" 对话",()=>fresh(newAt(),k),"plus");b.dataset.new=k;return b};
+const plus=k=>{const b=ib("add","新开 "+agentName(k)+" 对话",()=>{closeDrawer(true);fresh(newAt(),k)},"plus");b.dataset.new=k;return b};
 let most=1;
 function row(r,deep,todoGroup=""){
   const full=opened.has(r.id),un=unread.has(r.id),li=el("li",(full?"open":"")+(un?" unread":"")),box=el("div"),act=el("div","act"),t=el("div","t"),ln=el("a","",r.title),w=el("div","when"),tools=el("div","tools");
   ln.href="#"+r.id;if(un)t.append(dot());t.append(ln);box.append(t);const p=path(r);
-  if(r.running){const[a,c]=state(r.status),me=memEl(r);p.prepend(...(me?[el("span",c,a),me]:[el("span",c,a)]))}else{const ne=napEl(r);if(ne)p.prepend(ne)}if(r.turns){const q=el("span","","· "+r.turns+" 次提问");q.style.flex="none";p.append(q)}
+  if(r.running){const[a,c]=state(r.status),me=memEl(r);p.prepend(...(me?[el("span",c,a),me]:[el("span",c,a)]))}else{const ne=napEl(r);if(ne)p.prepend(ne)}
+  const mt=el("span","mtime","· "+(r.trashed?when(r.trashed*1000)+"删除":when(r.ts)));p.append(mt);
+  if(r.turns){const q=el("span","mturns","· "+r.turns+" 次提问");q.style.flex="none";p.append(q)}
   if(r.by&&!deep){const par=allRows.find(x=>x.id===r.by)||rows.find(x=>x.id===r.by),pt=par?.title||r.by.slice(0,8),by=el("button","by","· 由「"+(pt.length>24?pt.slice(0,24)+"…":pt)+"」派出");by.type="button";by.title="打开父对话："+pt;by.onclick=e=>{e.stopPropagation();location.hash=r.by};p.append(by)}
   box.append(p);
   const words=huntWords(),dl=el("dl"),add=(k,v,c)=>{if(v){const d=el("dd",c);d.append(...marked(v,words));dl.append(el("dt","",k),d)}};
@@ -1124,9 +1612,10 @@ function row(r,deep,todoGroup=""){
   else{
     if(todoGroup==="done"&&unread.has(r.id))tools.append(ib("check","标为已看",()=>markUnreadSeen([r.id])));
     else if(todoGroup==="lost")tools.append(ib("check","标为已看",()=>markLostSeen(r.id)));
-    tools.append(...markBtns(r),more,newBtn(r),delBtn(r),mainBtn(r));
+    tools.append(...markBtns(r),more,newBtn(r),delBtn(r),...(PHONE?[]:[mainBtn(r)]));
   }
-  li.append(logo(r),box,act);li.oncontextmenu=e=>chatMenu(e,r);
+  const mm=ib("dots","操作菜单",e=>{e.stopPropagation();chatMenu(e,r)},"mmrow");
+  li.append(logo(r),box,act,mm);li.oncontextmenu=e=>chatMenu(e,r);
   ln.onclick=()=>aimFind(r.id);li.onclick=e=>{if(!e.target.closest("button,a")&&!String(getSelection())){aimFind(r.id);location.hash=r.id}};
   return li}
 /* 搜到的那句话：列表里标黄，点进去由 findBar 滚到那里。spots 是后台查到的原句，不影响列表里有哪些对话 */
@@ -1143,12 +1632,36 @@ function seekSpots(){
 function aimFind(id){const q=huntQ();findAim=q&&id!==view?{id,q}:null;if(q&&id===view){startFind(id,q);syncFind(true)}}
 /* 对话的右键菜单。终端继续、恢复、删除直接借用原来的按钮，提示和限制都一样 */
 function chatMenu(e,r){
-  const at=r.id;r=rows.find(x=>x.id===at)||trash.find(x=>x.id===at)||r;if(at===view)r=current();const main=!r.trashed&&mainBtn(r),del=!r.trashed&&delBtn(r),off={};
-  popMenu(e,[at!==view&&["打开",()=>location.hash=at],["在新标签页打开",()=>window.open("#"+at)],main&&!main.disabled&&[main.textContent,()=>main.click()],
+  const at=r.id;r=rows.find(x=>x.id===at)||trash.find(x=>x.id===at)||r;if(at===view)r=current();const main=!PHONE&&!r.trashed&&mainBtn(r),del=!r.trashed&&delBtn(r),off={};
+  popMenu(e,[at!==view&&["打开",()=>goHash(at)],["在新标签页打开",()=>window.open("#"+at)],main&&!main.disabled&&[main.textContent,()=>main.click()],
     unread.has(at)&&["标为已看",()=>markUnreadSeen([at])],lostOk&&lostIds.includes(at)&&["标为已看",()=>markLostSeen(at)],
     ...(r.trashed?[null,["恢复",()=>binBtns(r)[1].click()],["彻底删除",()=>purge(r),true]]:[null,
       [r.pin?"取消置顶":"置顶",()=>mark(r,"pin")],[r.star?"取消收藏":"收藏",()=>mark(r,"star")],archOk()&&[r.arch?"取消归档":"归档",()=>mark(r,"arch")],["改标题",()=>renameChat(r)],!naming.has(at)&&["AI 起标题",()=>{toast("正在读这个对话，起标题…");autoName(r)}],null,
       !r.missing&&["在这个目录新开对话",()=>fresh(r.cwd,r.kind)],["带着它新开对话",()=>carryChat(r,off)],["导出 Markdown",()=>exportMd(r,off)],null,
+      ["删除",()=>del.disabled?toast(del.title,true):remove(r),true]])].filter(x=>x!==false))}
+function chatMoreMenu(e,r){
+  const at=r.id;r=current()||r;const[tkTot,tkRun]=taskCountOf(at),gCnt=gitCountOf(r.cwd),gRepo=!r.missing&&isGitDir(r.cwd),sdN=sidesOf(at).length,main=!PHONE&&!r.trashed&&mainBtn(r),del=!r.trashed&&delBtn(r),off={};
+  popMenu(e,[
+    ["对话内查找",()=>openChatFind()],
+    !r.trashed&&["改标题",()=>renameChat(r)],
+    !r.trashed&&!naming.has(at)&&["AI 起标题",()=>{toast("正在读这个对话，起标题…");autoName(r)}],
+    null,
+    !r.trashed&&!r.side&&(fam(r.kind)==="claude"||r.kind==="codex")&&tkTot>0&&["子任务（"+(tkRun?tkRun+" 个在跑 / ":"")+tkTot+" 个）",()=>openTasks(at)],
+    !r.trashed&&!r.side&&fam(r.kind)==="claude"&&!r.missing&&["侧聊"+(sdN?"（"+sdN+"）":""),()=>openSide(at)],
+    !r.trashed&&gRepo&&["Git 改动"+(gCnt?"（"+gCnt+"）":""),()=>openGit(r.cwd,true)],
+    !r.trashed&&gRepo&&["分支 / Worktree",ev=>openWorktreeMenu(ev,r.cwd,"panel")],
+    !r.missing&&["查看项目文件",()=>goDir(r.cwd)],
+    ["文档",()=>openDoc("list")],
+    main&&!main.disabled&&[main.textContent,()=>main.click()],
+    ...(r.trashed?[null,["恢复",()=>binBtns(r)[1].click()],["彻底删除",()=>purge(r),true]]:[null,
+      [r.pin?"取消置顶":"置顶",()=>mark(r,"pin")],
+      [r.star?"取消收藏":"收藏",()=>mark(r,"star")],
+      archOk()&&[r.arch?"取消归档":"归档",()=>mark(r,"arch")],
+      null,
+      !r.missing&&["在这个目录新开对话",()=>fresh(r.cwd,r.kind)],
+      ["带着它新开对话",()=>carryChat(r,off)],
+      ["导出 Markdown",()=>exportMd(r,off)],
+      null,
       ["删除",()=>del.disabled?toast(del.title,true):remove(r),true]])].filter(x=>x!==false))}
 const inTrash=()=>page==="trash"||!!view&&trash.some(r=>r.id===view),kind=r=>sort==="size"||r.trashed?"":src==="arch"?group({ts:r.ts}):r.arch?"已归档":r.pin?"置顶":group(r);
 const PAGE=100;let sort="",src="",proj="",keepProj=false,shown=PAGE,shownKey="";
@@ -1191,11 +1704,12 @@ function toggleKind(k,on){
   localStorage.hideKinds=off.join();headKey="";draw();return true}
 function openTodo(bin){
   const again=src==="todo"&&view,hadQ=!!$("#q").value.trim()||!!ft;
+  closeDrawer(true);
   proj="";
   if($("#q").value)$("#q").value="";
   if(stopFulltext())closeFind();
   src="todo";
-  if(again||bin||page==="files"||page==="lib")location.hash="";
+  if(again||bin||page==="files"||page==="lib")goHash("");
   if(hadQ){last="";load(true)}
   draw();if(!view)$("#main").scrollTop=0;
 }
@@ -1204,12 +1718,12 @@ function drawSrc(kinds,pool,cur,pick,todoInfo){
   const box=$("#src"),allItem=kinds.find(k=>k[0]===""),starItem=kinds.find(k=>k[0]==="star"),archItem=kinds.find(k=>k[0]==="arch"),agItems=kinds.filter(k=>NAME[k[0]]),onNew=view==="new";
   const makeRow=([v,t,f,k])=>{
     const b=el("button","item");if(k)b.append(NAME[k]?logo({kind:k}):icon(k));b.append(el("b","",t),el("small","",pool.filter(f).length));
-    b.setAttribute("aria-pressed",v===cur);b.onclick=()=>{pick(v);draw();if(!view)$("#main").scrollTop=0};
+    b.setAttribute("aria-pressed",v===cur);b.onclick=()=>{closeDrawer(true);pick(v);draw();if(!view)$("#main").scrollTop=0};
     const w=el("div","row");w.append(b);if(NAME[k])w.append(plus(k));return w};
   const fold=localStorage.srcFold==="1"&&innerWidth>760,key=JSON.stringify([fold,cur,onNew,todoInfo.total,todoInfo.hasWaiting,agItems.map(x=>[x[0],x[1],pool.filter(x[2]).length,AGENT[x[0]]?.color,AGENT[x[0]]?.mark]),allItem&&pool.filter(allItem[2]).length,starItem&&pool.filter(starItem[2]).length,archItem&&pool.filter(archItem[2]).length]);
   if(box.dataset.key===key)return;box.dataset.key=key;
   const had=box.contains(document.activeElement),at=box.scrollTop,out=[],under=l=>l.map(x=>{const w=makeRow(x);w.classList.add("sub");return w});
-  const nb=el("button","item newchat");nb.append(icon("compose"),el("b","","新对话"),el("small","","N"));nb.title="新对话（快捷键 N）";nb.setAttribute("aria-pressed",onNew);nb.onclick=()=>fresh(newAt());out.push(nb);
+  const nb=el("button","item newchat");nb.append(icon("compose"),el("b","","新对话"),el("small","","N"));nb.title="新对话（快捷键 N）";nb.setAttribute("aria-pressed",onNew);nb.onclick=()=>{closeDrawer(true);fresh(newAt())};out.push(nb);
   const tb=el("button","item");tb.append(icon("inbox"),el("b","","待处理"));
   if(todoInfo.total>0)tb.append(el("small",todoInfo.hasWaiting?"busy":"",todoInfo.total));
   tb.setAttribute("aria-pressed",cur==="todo");tb.onclick=()=>openTodo(inTrash());
@@ -1281,8 +1795,8 @@ function pinSave(now){const{ids,order}=pinAll(),seen=new Set(now),known=new Set(
    拖的那块跟着鼠标走（transform），别的先换好位置、再从原来的地方滑过去；位置都按排版算，不受正在播的动画影响 */
 function pinGrab(e){
   let it=e.target.closest?.("[data-pin]");if(!it||e.button||e.ctrlKey||e.metaKey||e.shiftKey||pinDrag||e.target.closest("button,input"))return;
-  const main=$("#main"),id=it.dataset.pin,x=e.clientX,y0=e.clientY,calm=matchMedia("(prefers-reduced-motion:reduce)").matches,EASE="cubic-bezier(.25,.45,.2,1)",moves=new Map();
-  let y=y0,ul,group=false,home=null,was="",raf=0,grab=0,drift=0,until=0;
+  const main=$("#main"),id=it.dataset.pin,x=e.clientX,y0=e.clientY,touch=e.pointerType==="touch",calm=matchMedia("(prefers-reduced-motion:reduce)").matches,EASE="cubic-bezier(.25,.45,.2,1)",moves=new Map();
+  let y=y0,ul,group=false,home=null,was="",raf=0,grab=0,drift=0,until=0,moved=false;
   const ids=()=>[...main.querySelectorAll("[data-pin]")].map(n=>n.dataset.pin),pgs=()=>[...main.querySelectorAll(".pg")];
   const lay=n=>{let t=0;for(;n;n=n.offsetParent)t+=n.offsetTop;return t},mid=n=>lay(n)+n.offsetHeight/2,at=()=>y+main.scrollTop-grab;
   const unit=n=>{const l=[n];while(l.at(-1).nextSibling&&!l.at(-1).nextSibling.dataset.pin)l.push(l.at(-1).nextSibling);return l};/* 对话和缩进在它下面的子对话一起走 */
@@ -1304,19 +1818,23 @@ function pinGrab(e){
     it.classList.remove("hold");it=main.querySelector(`[data-pin="${CSS.escape(id)}"]`);ul=it?.closest(".pg");if(!ul)return end(false);
     pinDrag=true;document.body.classList.add("pinning");was=ids().join();home={uls:pgs(),kids:[...ul.childNodes],lead:pgs()[0].previousSibling};grab=y+main.scrollTop-lay(it);
     getSelection()?.removeAllRanges();unit(it).forEach(n=>n.classList.add("lift"));try{main.setPointerCapture(e.pointerId)}catch{}roll()};
-  const move=m=>{if(m.pointerId!==e.pointerId)return;y=m.clientY;if(pinDrag)place();else if(Math.hypot(m.clientX-x,y-y0)>6)end(false)};
-  const up=m=>{if(m.pointerId===e.pointerId)end(m.type==="pointerup")},key=k=>{if(k.key==="Escape"&&pinDrag){k.preventDefault();k.stopPropagation();end(false)}};
-  const quiet=c=>{c.preventDefault();c.stopPropagation()};
+  const move=m=>{if(m.pointerId!==e.pointerId)return;y=m.clientY;const dist=Math.hypot(m.clientX-x,y-y0);if(pinDrag){if(dist>10)moved=true;place()}else if(dist>(touch?10:6))end(false)};
+  const tmove=tm=>{if(!touch||tm.touches.length!==1)return;const t=tm.touches[0];y=t.clientY;const dist=Math.hypot(t.clientX-x,y-y0);if(pinDrag){tm.preventDefault();if(dist>10)moved=true;place()}else if(dist>10)end(false)};
+  const tup=te=>{if(touch)end(te.type==="touchend")};
+  const up=m=>{if(m.pointerId!==e.pointerId)return;if(touch&&pinDrag&&m.type==="pointercancel")return;end(m.type==="pointerup")},key=k=>{if(k.key==="Escape"&&pinDrag){k.preventDefault();k.stopPropagation();end(false)}};
+  const quiet=c=>{if(!c.target.closest?.("#pop,#pop-mask")){c.preventDefault();c.stopPropagation()}};
   function end(ok){
-    clearTimeout(timer);cancelAnimationFrame(raf);removeEventListener("pointermove",move);removeEventListener("pointerup",up);removeEventListener("pointercancel",up);removeEventListener("keydown",key,true);
+    clearTimeout(timer);cancelAnimationFrame(raf);removeEventListener("pointermove",move);removeEventListener("pointerup",up);removeEventListener("pointercancel",up);removeEventListener("touchmove",tmove,{capture:true});removeEventListener("touchend",tup,{capture:true});removeEventListener("touchcancel",tup,{capture:true});removeEventListener("keydown",key,true);
     if(!pinDrag)return it?.classList.remove("hold");
-    addEventListener("click",quiet,true);setTimeout(()=>removeEventListener("click",quiet,true),60);/* 松手那一下不算点开对话 */
+    addEventListener("click",quiet,true);setTimeout(()=>removeEventListener("click",quiet,true),touch?350:60);/* 松手那一下不算点开对话 */
+    const openMenu=touch&&ok&&!moved;
     if(!ok)shift(others(),()=>{home.lead.after(...home.uls);ul.replaceChildren(...home.kids)});
     const now=ids(),l=lifted();if(ok&&now.join()!==was)pinSave(now);
     drop(l);l.forEach(n=>{n.classList.add("land");if(!calm&&Math.abs(drift)>=1)slide(n,drift,240)});
-    setTimeout(()=>{pinDrag=null;document.body.classList.remove("pinning");draw()},Math.max(0,until-performance.now()+20))}/* 都滑到位了再刷新列表 */
-  const timer=setTimeout(begin,300);it.classList.add("hold");
-  addEventListener("pointermove",move);addEventListener("pointerup",up);addEventListener("pointercancel",up);addEventListener("keydown",key,true)}
+    const targetIt=it;
+    setTimeout(()=>{pinDrag=null;document.body.classList.remove("pinning");draw();if(openMenu){lpFiredAt=Date.now();const r=rows.find(a=>a.id===id);if(r)chatMenu({preventDefault(){},stopPropagation(){},clientX:x,clientY:y,currentTarget:targetIt},r)}},Math.max(0,until-performance.now()+20))}/* 都滑到位了再刷新列表 */
+  const timer=setTimeout(begin,touch?400:300);it.classList.add("hold");
+  addEventListener("pointermove",move);addEventListener("pointerup",up);addEventListener("pointercancel",up);if(touch){addEventListener("touchmove",tmove,{capture:true,passive:false});addEventListener("touchend",tup,{capture:true});addEventListener("touchcancel",tup,{capture:true})}addEventListener("keydown",key,true)}
 $("#main").addEventListener("pointerdown",pinGrab);
 for(const k of["dragstart","contextmenu","touchmove"])$("#main").addEventListener(k,e=>{if(pinDrag){e.preventDefault();e.stopPropagation()}},{capture:true,passive:false});
 function draw(){
@@ -1327,7 +1845,8 @@ function draw(){
   const allPool=rows.filter(r=>!r.side&&kindOn(r.kind)&&($("#auto").checked||!r.auto||r.running||r.pin||r.star||r.arch||r.named||!!r.from||!!r.nap)),ftOn=!!(ft&&!ft.busy&&!bin&&!isTodo),pool=ftOn?allPool.filter(r=>ft.hits[r.id]):allPool,pickd=KINDS.find(x=>x[0]===src)||KINDS[0];
   const td=todoGroups(true);
   if(!inside)setTitle();
-  $("#binn").textContent=trash.length?trash.length+" 个删掉的对话，可以恢复":"是空的";const kinds=KINDS.filter(([v,,f])=>!v||v===src||(!NAME[v]||kindOn(v))&&(ftOn||$("#q").value.trim()||pool.some(f)));drawSrc(kinds,pool,page==="files"||page==="lib"||bin||proj&&!src?"-":src,v=>{const again=v===src&&view;proj="";src=v;if(v!=="todo")todoKeep=null;if(again||bin||page==="files"||page==="lib")location.hash=""},td);drawLibNav();docNav();drawPlaces();drawMini(bin,kinds,td);
+  drawMobileBar(td);
+  $("#binn").textContent=trash.length?trash.length+" 个删掉的对话，可以恢复":"是空的";const kinds=KINDS.filter(([v,,f])=>!v||v===src||(!NAME[v]||kindOn(v))&&(ftOn||$("#q").value.trim()||pool.some(f)));drawSrc(kinds,pool,page==="files"||page==="lib"||bin||proj&&!src?"-":src,v=>{const again=v===src&&view;proj="";src=v;if(v!=="todo")todoKeep=null;if(again||bin||page==="files"||page==="lib")goHash("")},td);drawLibNav();docNav();drawPlaces();drawMini(bin,kinds,td);
   const base=bin?trash:isTodo?allPool:pool.filter(pickd[2]),count={};
   base.forEach(r=>count[r.cwd]=(count[r.cwd]||0)+1);if(proj&&!count[proj])count[proj]=0;
   /* 筛选了别的来源时，正在看的对话的项目可能不在列表里，补上才定位得到 */
@@ -1336,7 +1855,7 @@ function draw(){
   const gone=new Set(base.filter(r=>r.missing).map(r=>r.cwd)),off=page==="files"||page==="lib";
   const rawProj=[...places.map(x=>({path:x.path,label:nameOf(x.path),count:count[x.path]||0,gone:!!x.missing,pinned:true})),...Object.keys(count).filter(c=>c&&!pinnedDir(c)).sort((a,b)=>count[b]-count[a]).map(c=>({path:c,label:short(c),count:count[c],gone:!c||gone.has(c),pinned:false}))];
   const groupedProj=gitGroupProjects(rawProj,repos);
-  drawProj(groupedProj,page==="files"&&pinnedDir(where)?where:off||isTodo?"-":proj,v=>{if(src==="todo"){src="";todoKeep=null}proj=v;if(off){keepProj=true;location.hash=""}});
+  drawProj(groupedProj,page==="files"&&pinnedDir(where)?where:off||isTodo?"-":proj,v=>{if(src==="todo"){src="";todoKeep=null}proj=v;closeDrawer(true);if(off){keepProj=true;goHash("")}});
   if(page==="files")return drawDisk();
   if(page==="lib")return drawLib();
   if(isTodo){
@@ -1395,7 +1914,7 @@ function draw(){
       if(ft.busy)sub="正在搜全文…";
       else{const seenIds=new Set(allPool.map(r=>r.id)),extra=Object.keys(ft.hits).filter(id=>!seenIds.has(id)).length;
         sub="全文搜索“"+ft.q+"”，共 "+show.length+" 条"+(show.length?" · "+sum(show):"")+(extra?" · 另有 "+extra+" 个没列出来（脚本对话，或设置里隐藏的来源）":"")+(cur?" · "+cur:"")}}
-    const put=!bin&&src!=="arch"?show.filter(r=>r.arch).length:0;if(put)sub+=" · 其中 "+put+" 个已归档，排在最后";d.append(el("strong","",cur?short(cur):bin?"废纸篓":pickd[1]),el("span","m",sub));h.append(d);
+    const put=!bin&&src!=="arch"?show.filter(r=>r.arch).length:0;if(put)sub+=" · 其中 "+put+" 个已归档，排在最后";d.append(el("strong","",cur?short(cur):bin?TRASH_NAME():pickd[1]),el("span","m",sub));h.append(d);
     if(!bin&&q&&!picking){const fb=el("button","btn",ft?.busy?"正在搜全文…":"搜全文");fb.disabled=!!ft?.busy;fb.onclick=runFulltext;if(!ftOn)h.append(fb)}
     if(cur&&!bin&&!picking){
       const lost=gone.has(cur)||places.some(x=>x.path===cur&&x.missing)||Object.values(repos).some(x=>x.main===cur&&x.main_missing);
@@ -1466,10 +1985,11 @@ function head(){
   const box=el("div","info"),m=el("div","m"),th=el("div","th");
   if(r.running){const[t,c]=state(r.status),me=memEl(r);m.append(el("span",c,t));if(me)m.append(" · ",me);m.append(" · ")}else{const ne=napEl(r);if(ne)m.append(ne," · ")}if(r.arch&&!r.trashed)m.append("已归档 · ");
   if(br){const fl=el("button","fromlink","从「"+(brTitle.length>20?brTitle.slice(0,20)+"…":brTitle)+"」第 "+(br.n||1)+" 句分出");fl.type="button";fl.title="回到原对话："+brTitle;fl.onclick=()=>{jumpTo={id:br.parent,at:br.at};location.hash=br.parent};m.append(fl," · ")}
-  m.append(when(r.ts)+" · ");if(r.size!=null)m.append(size(r)," · ");m.append(r.cwd+(r.missing?"（已不存在）":""));m.title=r.cwd;
+  const pCtx=pct(r);if(pCtx!=null){m.append(el("span","mctx"+heat(pCtx),"上下文 "+pCtx+"% · "))}
+  m.append(when(r.ts));const mcwd=el("span","mcwd");if(r.size!=null)mcwd.append(" · ",size(r));mcwd.append(" · ",r.cwd+(r.missing?"（已不存在）":""));m.append(mcwd);m.title=r.cwd;
   th.append(el("div","t",r.title),ib("edit","改标题，也可以让 AI 起",()=>renameChat(r)));box.append(th,m);
-  const back=ib("back","返回列表",()=>home(r));back.id="up";const dc=ib("panel","收起这个对话",()=>home(r));dc.id="panel";$("#top").replaceChildren(back,logo(r),box,meter(r),gitBtn(r),taskBtn(r),sideBtn(r),...termBtns(r),magnetBtn(),...shareBtns(r).map(extra),...(r.trashed?binBtns(r):[...markBtns(r),newBtn(r),delBtn(r)].map(extra)),...(r.trashed?[]:[moreBtn(r)]),dc);setTitle(r.title)}
-function moreBtn(r){const b=ib("dots","更多操作",e=>chatMenu(e,r));b.id="tmore";return b}
+  const back=ib("back","返回列表",()=>home(r));back.id="up";const dc=ib("panel","收起这个对话",()=>home(r));dc.id="panel";$("#top").replaceChildren(back,logo(r),box,meter(r),gitBtn(r),taskBtn(r),sideBtn(r),...termBtns(r),magnetBtn(),...shareBtns(r).map(extra),...(r.trashed?binBtns(r).map(x=>{x.classList.add("mkeep");return x}):[...markBtns(r),newBtn(r),delBtn(r)].map(extra)),moreBtn(r),dc);setTitle(r.title)}
+function moreBtn(r){const b=ib("dots","更多操作",e=>isPhoneUI()?chatMoreMenu(e,r):chatMenu(e,r));b.id="tmore";return b}
 function magnetBtn(){const on=magnet(),b=ib("magnet",on?"自动定位：开着，点一下关掉":"自动定位：切换对话时，左侧跟着找到它的项目",flipMagnet);b.setAttribute("aria-pressed",on);return b}
 /* 次要的按钮：右边开着东西、对话变窄时先收起，左侧列表右键里都有 */
 const extra=b=>{b.classList.add("extra");return b};
@@ -1527,14 +2047,14 @@ function upgradePath(item,info){
   const name=baseName(info.path),a=el("a","fp");a.tabIndex=0;a.setAttribute("role","button");a.title=info.path;
   if(item.code)a.append(el("code","",item.text));else a.textContent=item.text;
   const pic=!info.dir&&IMG.test(name),at=item.raw.startsWith(info.path)&&info.path.length>=item.raw.length?0:+(item.raw.match(PATH_LINE)?.[0].match(/\d+/)?.[0]||0),open=()=>info.dir?diskDo("view",info.path):viewFile(info.path,at);
-  if(pic&&item.mine){const g=el("img","thumb");g.alt=name;g.title=info.path+"\n点一下放大";fileUrl(info.path).then(u=>g.src=u).catch(()=>g.replaceWith(a));g.onerror=()=>g.replaceWith(a);g.onclick=()=>zoomFrom(g);g.oncontextmenu=e=>popMenu(e,[["放大查看",()=>zoomFrom(g)],["在"+FM()+"中显示",()=>diskDo("reveal",info.path)],["复制路径",()=>navigator.clipboard.writeText(info.path).then(()=>toast("已复制路径"),()=>toast("没能复制",true))],["加到资料空间",()=>libAdd([info.path],view)]]);item.el.replaceWith(g);return}
+  if(pic&&item.mine){const g=el("img","thumb");g.alt=name;g.title=info.path+"\n点一下放大";fileUrl(info.path).then(u=>g.src=u).catch(()=>g.replaceWith(a));g.onerror=()=>g.replaceWith(a);g.onclick=()=>zoomFrom(g);g.oncontextmenu=e=>popMenu(e,[["放大查看",()=>zoomFrom(g)],!PHONE&&["在"+FM()+"中显示",()=>diskDo("reveal",info.path)],["复制路径",()=>copyText(info.path,"已复制路径")],["加到资料空间",()=>libAdd([info.path],view)]].filter(Boolean));item.el.replaceWith(g);return}
   if(item.mine){const c=fileChip(name,info.path,info.dir,at);a.className="fchip";a.removeAttribute("title");a.title=info.path;a.replaceChildren(...c.childNodes)}
   a.onclick=e=>{e.preventDefault();item.mine?openFile(info.path,info.dir,at):open()};
   a.onkeydown=e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();open()}};
   a.oncontextmenu=e=>popMenu(e,[
-    [info.dir?"打开":"查看",open],!info.dir&&["用默认程序打开",()=>diskDo("view",info.path)],
-    ["在"+FM()+"中显示",()=>diskDo("reveal",info.path)],
-    ["复制路径",()=>navigator.clipboard.writeText(info.path).then(()=>toast("已复制路径"),()=>toast("没能复制",true))],
+    [info.dir?"打开":"查看",open],!PHONE&&!info.dir&&["用默认程序打开",()=>diskDo("view",info.path)],
+    !PHONE&&["在"+FM()+"中显示",()=>diskDo("reveal",info.path)],
+    ["复制路径",()=>copyText(info.path,"已复制路径")],
     !info.dir&&["加到资料空间",()=>libAdd([info.path],view)],
     canAttach()&&["加到输入框",()=>{attach(view,[{name,dir:info.dir,path:info.path}]);$("#text").focus()}]
   ].filter(Boolean));
@@ -1667,11 +2187,11 @@ function copyBtn(getText){
   b.type="button";b.title="复制";b.setAttribute("aria-label","复制");b.append(ic,lb);
   let tmr=0;
   b.onclick=async()=>{
-    try{
-      await navigator.clipboard.writeText(getText()||"");
+    const ok=await copyText(getText()||"","");
+    if(ok){
       b.firstChild.replaceWith(icon("check"));
       clearTimeout(tmr);tmr=setTimeout(()=>{if(b.isConnected)b.firstChild.replaceWith(icon("copy"))},1200);
-    }catch{toast("没能复制",true)}
+    }
   };
   return b;
 }
@@ -1928,11 +2448,33 @@ function scrollFindHit(node,firstRange){
   }
   node.scrollIntoView({block:"center"});
 }
+function openChatFind(){
+  if(!view||view==="new")return;
+  if(!findBar||findBar.id!==view)findBar={id:view,q:"",hits:[],at:0,scrolled:false,manual:true};
+  else findBar.manual=true;
+  drawFindBar();
+  $("#findbar input")?.focus();
+}
 function drawFindBar(){
   const box=$("#findbar");if(!box)return;
-  if(!findBar||findBar.id!==view||!findBar.hits.length){box.hidden=true;clearFindHighlights();return}
-  const label="“"+findBar.q+"”",num=(findBar.at+1)+" / "+findBar.hits.length;
-  if(!box.children.length){
+  if(!findBar||findBar.id!==view||(!findBar.manual&&!findBar.hits.length)){box.hidden=true;clearFindHighlights();return}
+  const num=findBar.hits.length?(findBar.at+1)+" / "+findBar.hits.length:(findBar.q?"0":"");
+  if(findBar.manual){
+    if(!box.querySelector(".mfindin")){
+      const inp=el("input","mfindin");inp.type="search";inp.placeholder="在对话中查找…";inp.setAttribute("aria-label","在对话中查找");inp.value=findBar.q||"";
+      inp.oninput=()=>{findBar.q=inp.value;findBar.scrolled=false;findBar.at=0;if(findWords(findBar.q).length)syncFind(true);else{findBar.hits=[];clearFindHighlights();drawFindBar()}};
+      const fn=el("span","fn",num);
+      const prev=ib("less","上一个",()=>stepFind(-1));
+      const next=ib("more","下一个",()=>stepFind(1));
+      const off=ib("close","关闭",closeFind);off.dataset.findClose="1";
+      box.replaceChildren(inp,fn,prev,next,off);
+    }else{
+      const fn=box.querySelector(".fn");if(fn)fn.textContent=num;
+    }
+    box.hidden=false;return;
+  }
+  const label="“"+findBar.q+"”";
+  if(!box.children.length||box.querySelector(".mfindin")){
     const fq=el("span","fq",label);fq.title=findBar.q;
     const fn=el("span","fn",num);
     const prev=ib("less","上一个（Shift+Enter）",()=>stepFind(-1));
@@ -2032,11 +2574,11 @@ async function pull(){
       if(!whole&&cut>0&&hits.some(i=>i<cut)){whole=true;before()}
       drawFindBar();
     }
-    if(!fresh&&blocks.length){await firstPaint(my);if(my===gen){ticks();pulse();refreshBars();runJump();syncFind(true)}return}
+    if(!fresh&&blocks.length){await firstPaint(my);if(my===gen){ticks();pulse();drawAsk();refreshBars();runJump();syncFind(true)}return}
     if(fresh&&blocks.length>fresh)dirty.add(fresh-1);
     [...dirty].sort((a,b)=>a-b).forEach(put);
     if(!blocks.length)$("#flow").replaceChildren(el("p","empty",live.on?"正在启动 "+agentName(live.kind||"claude")+"…":inside&&d.side?"在这里问点别的。它知道主对话前面聊过什么，但你在这里说的，主对话看不到，也不会打断它。":"这个对话还没有内容"));
-    if(dirty.size){if(stick)bottom();ticks();if(findBar&&findBar.id===view)syncFind(false)}refreshBars();runJump();pulse()}
+    if(dirty.size){if(stick)bottom();ticks();if(findBar&&findBar.id===view)syncFind(false)}refreshBars();runJump();pulse();drawAsk()}
   catch(e){if(my===gen){if(!blocks.length)$("#flow").replaceChildren(el("p","empty",e.message));}}
   finally{busy=false;if(view&&my!==gen)pull()}}
 function route(){const isDoc=/^#doc(-|$)/.test(location.hash);if(isDoc){const d=location.hash.slice(5)||"list";history.replaceState(null,"",location.pathname);openDoc(d)}else if(docFull)setDocFull(false);const id=location.hash.slice(1),was=view,old=page,mainEl=$("#main");if(id&&!was&&!old)listAt=mainEl.scrollTop;page=id==="trash"?id:/^lib(:|$)/.test(id)?"lib":/^files(:|$)/.test(id)?"files":"";if(page!==old){if(!keepProj)proj="";keepProj=false;if(!working)leave();if(ft&&page){stopFulltext();closeFind();last="";load(true)}if(old==="lib")leaveLib()}
@@ -2048,7 +2590,7 @@ function route(){const isDoc=/^#doc(-|$)/.test(location.hash);if(isDoc){const d=
   if(view&&!document.hidden&&unread.has(view)){if(src==="todo")todoKeep={id:view,group:"done"};unread.delete(view);goneOnce.delete(view);saveUnread()}
   setTitle(view?null:page==="lib"?libPageTitle():"对话管理");
   if(page==="lib"){if(old!=="lib")enterLib();else if(libSubMoved){onLibSubChange();mainEl.scrollTop=0}}
-  if(view!==was){menuOff();if(!xt?.sh)closeScreen();live={on:false};why="";$("#say").hidden=true;$("#editnote").hidden=true;$("#text").value=view?draft(view):"";grow();showFiles(view);showSending();gen++;pathQ=[];waitCwd=[];epoch="";rev=0;blocks=[];nodes=[];from=null;chatBranch=null;whole=false;cut=0;$("#before").hidden=true;stick=true;headKey="";$("#ticks").replaceChildren();$("#top").replaceChildren();
+  if(view!==was){menuOff();if(!xt?.sh)closeScreen();live={on:false};doing=null;drawAsk();why="";$("#say").hidden=true;$("#editnote").hidden=true;$("#text").value=view?draft(view):"";grow();showFiles(view);showSending();gen++;pathQ=[];waitCwd=[];epoch="";rev=0;blocks=[];nodes=[];from=null;chatBranch=null;whole=false;cut=0;$("#before").hidden=true;stick=true;headKey="";$("#ticks").replaceChildren();$("#top").replaceChildren();
     if(findAim&&findAim.id===view)startFind(view,findAim.q);else closeFind();findAim=null;
     if(inside&&view&&view!=="new")sentOwned.add(view);
     if(view==="new"){ensureHomeShell();syncHomeMode()}else $("#flow").replaceChildren(el("p","empty","正在读取…"));
@@ -2160,7 +2702,7 @@ function showFiles(id){if(id===view)$("#files").replaceChildren(...held(id).map(
     s.append(el("b","",f.name),el("small","",!f.path?"正在读取…":(f.dir?"文件夹":mb(f.size))+(f.copy&&!f.url?" · 副本":"")+(f.note&&ticking()?" · 完成后勾掉":"")));d.title=f.copy&&!f.url?"网页拿不到原文件的位置，Claude 看到和修改的是副本：\n"+f.path:f.path||f.name;d.append(s,x);return d}));
   composer()}
 async function upload(file){
-  const r=await fetch("/api/upload",{method:"POST",headers:{"X-Token":TOKEN,"X-Name":encodeURIComponent(file.name)},body:file}).catch(()=>{throw Error("“"+file.name+"”读取失败，文件夹请从访达里复制后粘贴")});
+  const r=await fetch("/api/upload",{method:"POST",headers:{"X-Token":TOKEN,"X-Name":encodeURIComponent(file.name)},body:file}).catch(()=>{throw Error("“"+file.name+"”读取失败，文件夹请从"+FM()+"里复制后粘贴")});
   if(r.status===403)refused();
   const d=await r.json();if(!r.ok)throw Error(d.error);return d.path}
 /* 返回每个文件的 {path,dir,copy}；from 为 paste、drag 或空（文件选择框） */
@@ -2200,7 +2742,7 @@ function pulse(){
   const box=$("#pulse"),r=view&&view!=="new"?current():null,mine=sent.filter(x=>x.id===view&&!x.queued&&!x.stuck),st=r&&(live.on?live.status||"start":r.running?r.status:""),last=blocks.at(-1),now=Date.now();
   let word="",tail=[],cls="",out="";if(mine[0])began={id:view,at:mine[0].at};
   if(!r||r.trashed)wasBusy="";
-  else if(st==="waiting"){cls="ask still";word=r.kind==="dsh"&&doing?.ask?.title?"等待确认："+doing.ask.title:agentName(r.kind)+" 在等你确认";tail=live.on&&r.kind==="dsh"&&doing?.ask?.title?[]:[live.on?askAt():"点“跳转”到终端里选一下"];wasBusy=view}
+  else if(st==="waiting"){cls="ask still";word=r.kind==="dsh"&&doing?.ask?.title?"等待确认："+doing.ask.title:agentName(r.kind)+" 在等你确认";tail=live.on&&r.kind==="dsh"&&doing?.ask?.title?[]:[doing?.card&&(live.on||!PHONE)?askAt():live.on?(isPhoneUI()?"点这里打开终端处理":askAt()):PHONE?"请在电脑端处理":"要到终端里选一下"];wasBusy=view}
   else if(st==="busy"||mine.length||st==="start"&&live.age<=slow()){
     const u=blocks.findLast(b=>b.k==="user"),said=u?.ts?+new Date(u.ts):0,from=mine[0]?.at||woke(r)||(began?.id===view&&said>=began.at-3000&&said-began.at<9e4?began.at:said),t=!mine.length&&doing?.tool,step=t&&t[2]?(now-new Date(t[2]))/1000:0,quiet=live.on?live.quiet:doing?.last&&!t&&!doing.now?(now-new Date(doing.last))/1000:0;wasBusy=view;
     if(quiet>=(live.on?60:300)&&!mine.length){cls="still";word="已经 "+ago(quiet)+"没有新动静";tail=[live.on&&!inside?"可以点右上角的终端图标看看":"可以点“"+(live.on?"终端画面":"跳转")+"”看看"]}
@@ -2216,8 +2758,61 @@ function pulse(){
   const on=!!word&&!cls;if(on!==going){going=on;const l=blocks.at(-1);if(l?.k==="steps"&&nodes[l.i]?.isConnected)put(l.i)}
   box.hidden=!word;if(!word){box.querySelector(".pacts")?.remove();return}box.className=cls;const b=box.children[1],s=box.children[2],t=tail.join(" · ");const why=st==="waiting"&&r.kind==="dsh"&&doing?.ask?.detail?word+"\n理由："+doing.ask.detail:word;if(b.textContent!==word)b.textContent=word;if(b.title!==why)b.title=why;if(s.textContent!==t)s.textContent=t;if(box.children[3].textContent!==out)box.children[3].textContent=out;
   const wantDshAsk=!!(r&&r.kind==="dsh"&&live.on&&st==="waiting"),oldPacts=box.querySelector(".pacts");
-  if(wantDshAsk&&!oldPacts){const pa=el("div","pacts"),by=el("button","pact go","允许一次"),bn=el("button","pact","拒绝");by.type=bn.type="button";by.onclick=()=>key("y");bn.onclick=()=>key("n");pa.append(by,bn);box.append(pa)}else if(!wantDshAsk&&oldPacts)oldPacts.remove()}
-setInterval(()=>{if(view&&!document.hidden){reconcileCurrentSent();pulse()}},1000);
+  if(wantDshAsk&&!oldPacts){const pa=el("div","pacts"),by=el("button","pact go","允许一次"),bn=el("button","pact","拒绝");by.type=bn.type="button";by.onclick=()=>key("y");bn.onclick=()=>key("n");pa.append(by,bn);box.append(pa)}else if(!wantDshAsk&&oldPacts&&!oldPacts.dataset.go)oldPacts.remove();
+  const canTapAsk=st==="waiting"&&!doing?.card&&(live.on||!PHONE&&r?.running);
+  if(canTapAsk){box.setAttribute("role","button");box.tabIndex=0}else{box.removeAttribute("role");box.removeAttribute("tabindex")}
+  const wantGo=st==="waiting"&&!isPhoneUI()&&(live.on||!PHONE)&&r.kind!=="dsh"&&!doing?.card&&!xt&&!inside,goer=box.querySelector(".pacts[data-go]");
+  if(!wantGo||goer&&goer.dataset.go!==view)goer?.remove();
+  if(wantGo&&!box.querySelector(".pacts")){const pa=el("div","pacts"),b=el("button","pact go","去处理");pa.dataset.go=view;b.type="button";b.onclick=()=>toAsk(b);pa.append(b);box.append(pa)}}
+$("#pulse").onclick=e=>{
+  if(e.target.closest(".pacts")||!$("#pulse").classList.contains("ask")||doing?.card)return;
+  if(live.on)showTab("");
+  else if(!PHONE){const r=current();if(r?.running)go(r,"open",$("#pulse"))}
+};
+$("#pulse").onkeydown=e=>{if((e.key==="Enter"||e.key===" ")&&$("#pulse").classList.contains("ask")){e.preventDefault();$("#pulse").click()}};
+/* ---------- 它停下来问你：把终端里的提问搬到网页上，点一下就替你在终端里选好 ---------- */
+let picking1="",shownAsk="",shownAt=0;
+const ASK_Q=[[/^Do you want to proceed\?$/,"要执行吗？"],[/^Do you want to create (.+)\?$/,"要新建 $1 吗？"],[/^Do you want to overwrite (.+)\?$/,"要覆盖 $1 吗？"],[/^Do you want to make this edit to (.+)\?$/,"要这样改 $1 吗？"],[/^Do you want to allow Claude to fetch this content\?$/,"允许读取这个网页吗？"],[/^Would you like to proceed\?$/,"按这个计划做吗？"],[/^Would you like to run the following command\?$/,"要执行这条命令吗？"],[/^Would you like to make the following edits\?$/,"要这样改文件吗？"],[/^Trust this folder\?$/,"信任这个文件夹吗？"],[/^Do you trust the contents of this (?:project|directory|folder)\?.*$/,"信任这个文件夹吗？"]];
+const ASK_T=[[/^Bash command$/,"想执行一条命令"],[/^Create file$/,"想新建文件"],[/^Edit file$/,"想改文件"],[/^(?:Overwrite|Write) file$/,"想写文件"],[/^Fetch$/,"想读一个网页"]];
+const ASK_W=[[/^A variable in this command can't be checked before it runs$/,"命令里有变量，运行前没法检查它指向哪里"],[/^Dangerous rm operation on possibly-empty variable path: (.+?) in `(.+?)`.*$/,"这条命令会删除文件，而路径里的变量可能是空的：$2"],[/^(?:Files here can run code without asking\.|Codex can read, edit, and run files here).*$/,"信任之后，里面的文件可以直接运行代码"]];
+const ASK_O=[[/^Yes(?:, proceed)?(?: \(y\))?$/,"允许"],[/^No(?: \((?:esc|n)\))?$/,"拒绝"],[/^No, and tell (?:Claude|Codex) what to do differently.*$/,"拒绝，再告诉它怎么改"],[/^Yes, and switch to auto mode.*$/,"允许，以后改用自动模式"],[/^Yes, and switch to accept edits.*$/,"允许，这次对话里改文件不再问"],[/^Yes, and always allow access to (.+) from this project$/,"允许，这个项目以后都能访问 $1"],[/^Yes, and don['’]t ask again for commands that start with `?(.+?)`?(?: \(p\))?$/,"允许，以后 $1 开头的命令不再问"],[/^Yes, and don['’]t ask again for (.+?)(?: \(\w\))?$/,"允许，以后 $1 不再问"],[/^Yes, and use auto mode$/,"按计划做，用自动模式"],[/^Yes, (?:and )?manually approve edits$/,"按计划做，改文件时逐个问我"],[/^Yes, I trust this folder$/,"信任"],[/^No, exit$/,"不信任，退出"],[/^Trust and continue$/,"信任，继续"],[/^Back to Agent Command Center$/,"不信任，返回"],[/^Submit answers$/,"提交"],[/^Cancel$/,"取消"],[/^Type something(?: else)?\.?$/,"自己写…"],[/^Tell Claude what to change$/,"告诉它怎么改…"],[/^Chat about this$/,"先聊聊这个…"]];
+const zh=(list,t)=>{for(const[re,to]of list)if(re.test(t))return t.replace(re,to);return t};
+function toAsk(btn){const r=current();if(!r)return;if(live.on){if(xt?.sh||!xt)showTab("")}else go(r,"open",btn||{})}
+function drawAsk(){
+  const box=$("#askbox"),r=view&&view!=="new"&&!peek?current():null,c=r&&!r.trashed&&(live.on?live.status==="waiting"||!live.status&&live.age>slow():r.running&&r.status!=="idle")?doing?.card:null;
+  const key=c?view+c.sig+picking1+c.more+c.body.length:"";if(box.dataset.key===key)return;box.dataset.key=key;box.hidden=!c;if(!c){box.replaceChildren();shownAsk="";return}
+  if(shownAsk!==view+c.sig){shownAsk=view+c.sig;shownAt=Date.now()}
+  const quiz=/^Ask\b/.test(c.title),who=agentName(r.kind),h=el("header"),see=el("button","text",live.on?"看终端":"去终端看"),out=[h];
+  const tabs=c.title.replace(/^Ask\s*·?\s*/,"").split(/\s{2,}/).filter(Boolean).map(x=>x==="Submit"?"提交":x).join(" · ");
+  const title=zh(ASK_T,c.title);h.append(el("b","",who+(quiz?" 问你":title!==c.title?" "+title:" 在等你确认")));const sub=quiz?tabs:[title===c.title?c.title:"",c.note].filter(Boolean).join(" · ");if(sub){const x=el("span","",sub);x.title=sub;h.append(x)}
+  see.type="button";see.onclick=()=>toAsk(see);const far=PHONE&&!live.on;if(!inside&&!far)h.append(see); /* 手机上不能替你操作电脑“终端”App 里的窗口，只给看 */
+  if(c.body){const pre=el("pre");if(/^\s*\d+ [-+]/m.test(c.body)&&/^(Edit|Update|Create|Write|Overwrite) file/.test(c.title))for(const l of c.body.split("\n")){const m=l.match(/^\s*\d+ ([-+])/);pre.append(el("span",m?m[1]==="+"?"plus":"minus":"",l+"\n"))}else pre.textContent=c.body;pre.tabIndex=0;out.push(pre)}
+  if(c.more)out.push(el("p","because",c.more>0?"上面还有 "+c.more+" 行没显示出来，拿不准就到终端里看全":"内容可能没显示全，拿不准就到终端里看"));
+  if(c.why){const w=el("p","because",zh(ASK_W,c.why));w.title=c.why;out.push(w)}
+  const q=el("p","q",zh(ASK_Q,c.ask));q.title=c.ask;out.push(q);
+  const row=el("div","picks"+(quiz&&c.options.some(o=>o.note)?" list":""));
+  c.options.forEach((o,i)=>{const tail=o.note.replace(/\n/g," "),full=quiz||!tail?o.label:o.label+(/\/\S*$/.test(o.label)&&!/^\(/.test(tail)?"":" ")+tail,t=zh(ASK_O,full),b=el("button",!quiz&&/^Yes(?:, proceed)?(?: \(y\))?$/.test(o.label)||o.label==="Submit answers"?"pk go":"pk",t);
+    b.type="button";if(t!==full)b.title=full;if(quiz&&tail)b.append(el("small","",tail));b.disabled=!!picking1;b.onclick=()=>o.write?toAsk(b):pick(c,i);row.append(b)});
+  out.push(far?el("p","because","这个对话开在电脑的终端里，请在电脑上选"):row);const keep=box.querySelector("pre")?.scrollTop||0;box.replaceChildren(...out);const pre=box.querySelector("pre");if(pre)pre.scrollTop=keep}
+async function pick(c,n){
+  if(picking1||Date.now()-shownAt<500)return; /* 刚换成下一个提问，连点的那一下不算 */
+  const id=view;picking1=c.sig;calm="";drawAsk();
+  try{const m=(await api("/api/answer",{id,n,sig:c.sig})).message;if(m)toast(m);else if(id===view&&doing?.card?.sig===c.sig)doing={...doing,card:null}}
+  catch(e){toast(e.message,true)}
+  finally{picking1="";drawAsk();if(id===view)pull();load(true)}}
+/* 认不出来的提问（比如能勾好几个的），而且对话开在“终端”App 里：你正看着这个对话时，直接切到那个窗口。
+   只在它从“没在等”变成“在等”时弹一次；正在打字不弹，免得按键落进终端替你点了同意 */
+let calm="",waitFrom=0,lastKey=0,focusAt=Date.now(),gotAt=0;
+addEventListener("keydown",()=>lastKey=Date.now(),true);addEventListener("focus",()=>{focusAt=Date.now();calm=""});
+function typing(){const a=document.activeElement;return Date.now()-lastKey<3000||a?.tagName==="IFRAME"||!!a?.closest?.("#xt")||/^(TEXTAREA|INPUT)$/.test(a?.tagName||"")&&!!a.value||!!a?.isContentEditable||!!document.querySelector("dialog[open]")||!!$("#text").value.trim()}
+async function popTerm(){
+  if(isWin||inside||PHONE||!/^(127\.0\.0\.1|localhost|\[::1\])$/.test(location.hostname))return;
+  if(!document.hasFocus()){calm="";waitFrom=0;return}
+  const id=view,r=id&&id!=="new"?current():null,away=!!r&&!r.trashed&&r.running&&!r.web&&!r.bg&&!live.on;
+  if(!away||r.status!=="waiting"||doing?.card){waitFrom=0;if(away&&r.status!=="waiting"&&gotAt>focusAt)calm=id;return}
+  if(calm!==id)return;waitFrom||=Date.now();if(Date.now()-waitFrom<4000||typing())return;
+  calm="";waitFrom=0;await load(true);const x=current();if(view===id&&x?.running&&x.status==="waiting"&&!x.web&&!live.on&&!doing?.card&&document.hasFocus()&&!typing())go(x,"open",{})}
+setInterval(()=>{if(view&&!document.hidden){reconcileCurrentSent();pulse();drawAsk();popTerm()}},1000);
 function putSentBack(x){
   sent=sent.filter(y=>y!==x);saveSent();
   if(x.text){
@@ -2281,19 +2876,29 @@ function reconcileCurrentSent(){
 let models=[];
 function composer(){
   if(peek||SUBAGENT_ID_RE.test(view)){$("#say").hidden=true;return}
-  docFoot();if(view==="new")return drawNew();const r=current(),bar=$("#say");$("#where").hidden=$("#newmeta").hidden=$("#freshterm").hidden=true;$("#skillgo").hidden=$("#model").hidden=squeeze.hidden=false;$("#text").placeholder=inside?"在旁边问一句，不影响主对话":"接着聊，打 @ 引用别的对话，可以粘贴或拖入图片、文件";if(!r||r.trashed){bar.hidden=true;return}
+  docFoot();if(view==="new")return drawNew();const r=current(),bar=$("#say");$("#where").hidden=$("#newmeta").hidden=$("#freshterm").hidden=true;$("#skillgo").hidden=$("#model").hidden=squeeze.hidden=false;$("#text").placeholder=inside?"在旁边问一句，不影响主对话":isPhoneUI()?"接着聊，@ 引用对话":"接着聊，打 @ 引用别的对话，可以粘贴或拖入图片、文件";if(!r||r.trashed){bar.hidden=true;return}
   const cc=fam(r.kind)==="claude",canMod=hasModel(r.kind),who=agentName(r.kind);$("#skillgo").hidden=!(cc||r.kind==="dsh");squeeze.hidden=!cc;$("#model").hidden=!canMod;
   const away=!live.on&&r.running&&!r.web&&!r.bg,block=r.missing&&!r.running?"原目录已不存在，不能接着聊":"";if(away)$("#model").hidden=true;
   const shut=bar.hidden||$("#box").hidden;bar.hidden=false;$("#box").hidden=!!block;$("#editnote").hidden=inside||!editBanner[view]||!!block;if(shut)grow();$("#why").textContent=block||why;$("#why").className=!block&&why?"err":"";
   if(focusEnd===view&&!block){focusEnd="";const tx=$("#text");tx.focus();const len=tx.value.length;try{tx.setSelectionRange(len,len)}catch{}}
   const busy=live.on&&live.status==="busy";$("#esc").hidden=!busy;$("#stop").hidden=!live.on;$("#show").hidden=!live.on||!inside;$("#show").textContent=xt&&!xt.sh?"收起画面":"终端画面";
-  $("#send").disabled=!ready(view,$("#text"));$("#send").textContent=busy?"排队发送":"发送";
+  const sb=$("#send"),hasIn=ready(view,$("#text"));
+  if(isPhoneUI()){
+    const asStop=busy&&!hasIn;
+    sb.classList.toggle("mstop",asStop);
+    sb.disabled=asStop?false:!hasIn;
+    sb.setAttribute("aria-label",asStop?"中断":busy?"排队发送":"发送");
+    sb.replaceChildren(icon(asStop?"stop":"sendup"));
+  }else{
+    sb.classList.remove("mstop");sb.removeAttribute("aria-label");
+    sb.disabled=!hasIn;sb.textContent=busy?"排队发送":"发送";
+  }
   const shell=live.on&&live.status==="shell",full=busy||live.on&&live.status!=="idle"&&!shell||sent.some(x=>x.id===view);if(canMod)drawModel(r,full||shell);squeeze.disabled=full||!r.ctx?.[0];squeeze.title=full?"等 "+who+" 做完再压缩":r.ctx?.[0]?"把前面的内容总结成摘要，腾出上下文":"还没有可压缩的内容";
   $("#text").setAttribute("aria-label","发给 "+who+" 的内容");
-  $("#hint").textContent=squeezing()&&live.status!=="waiting"?"正在压缩前面的内容，可能要一两分钟":away?r.status==="waiting"?who+" 在等你确认，点“跳转”到终端里处理":(r.status==="busy"?who+" 正在处理，":"")+"终端里开着，发的话会直接送进那个窗口":!live.on?r.bg?"在 "+who+" 后台开着，发消息会接到网页里":r.nap&&!r.running?"已休眠，发消息会自动接上":"Enter 发送，Shift+Enter 换行":live.status==="waiting"?who+" 在等你确认，"+askAt():busy?who+" 正在处理":shell?"这一轮说完了，还有后台命令在跑":live.guests?"网页和终端同时开着，在哪边说都行":live.status?who+" 在后台开着，关掉网页也不会停":live.age>slow()?who+" 在等你确认，"+askAt():"正在启动 "+who+"…"}
-const askAt=()=>xt&&!xt.sh?"在终端画面里选一下，按回车":inside?"点“终端画面”处理":"点右上角的终端图标处理";
+  $("#hint").textContent=squeezing()&&live.status!=="waiting"?"正在压缩前面的内容，可能要一两分钟":away?r.status==="waiting"?who+" 在等你确认，"+(doing?.card?askAt():"要到终端里处理"):(r.status==="busy"?who+" 正在处理，":"")+"终端里开着，发的话会直接送进那个窗口":!live.on?r.bg?"在 "+who+" 后台开着，发消息会接到网页里":r.nap&&!r.running?"已休眠，发消息会自动接上":"Enter 发送，Shift+Enter 换行":live.status==="waiting"?who+" 在等你确认，"+askAt():busy?who+" 正在处理":shell?"这一轮说完了，还有后台命令在跑":live.guests?"网页和终端同时开着，在哪边说都行":live.status?who+" 在后台开着，关掉网页也不会停":live.age>slow()?who+" 在等你确认，"+askAt():"正在启动 "+who+"…"}
+const askAt=()=>doing?.card?"在下面选一下就行":xt&&!xt.sh?"在终端画面里选一下，按回车":inside?"点“终端画面”处理":"点右上角的终端图标处理";
 /* 等多久还没就绪就当它在等人确认：Codex、agy、pi 启动比 Claude 慢 */
-const slow=()=>fam(live.kind||"claude")==="claude"?4:12;
+let noCard=0,needWas="";const slow=()=>fam(live.kind||"claude")==="claude"?4:12;
 function setLive(d,fresh){
   const was=live;live=d||{on:false};
   if((was.on||sent.some(x=>x.id===view))&&live.moved){
@@ -2309,7 +2914,9 @@ function setLive(d,fresh){
   reconcileCurrentSent();
   if(live.failed!=null&&(was.on||sent.some(x=>x.id===view))){const who=agentName(current()?.kind||"claude");why=live.failed?who+" 没能启动：\n"+live.failed:who+" 意外退出了，记录都在，接着发消息就能继续。";const lost=sent.filter(x=>x.id===view),back=lost.map(x=>x.text).filter(Boolean);store[view]=[...lost.flatMap(x=>x.files||[]),...held(view)];showFiles(view);sent=sent.filter(x=>x.id!==view);saveSent();showSending();
     if(back.length&&!$("#text").value){$("#text").value=back.join("\n");draft(view,$("#text").value);grow()}}
-  const need=live.on&&(live.status==="waiting"||!live.status&&live.age>slow()),needed=was.on&&(was.status==="waiting"||!was.status&&was.age>slow());
+  /* 能搬到网页上的提问就不用打开终端画面；画面可能还没画完，等一小会儿再下结论 */
+  const stuck=live.on&&(live.status==="waiting"||!live.status&&live.age>slow());if(!stuck||doing?.card||!was.on)noCard=stuck&&!doing?.card?Date.now():0;else noCard||=Date.now();
+  const need=stuck&&!doing?.card&&(live.kind==="dsh"||Date.now()-noCard>1800),needed=was.on&&needWas===view;needWas=need?view:"";
   if(need&&!needed&&xt?.sh)toast(agentName(live.kind||"claude")+" 在等你确认，点终端上面的“对话画面”去处理");/* 正在终端里打字，不抢过来 */
   if(need&&!needed&&!xt){auto=true;openScreen(slash)}else if(!need&&needed&&auto)closeScreen();
   if(need)slash=false;
@@ -2323,7 +2930,7 @@ async function send(){
 /* files 为空表示点按钮发的命令，不动输入框里没发出去的内容 */
 async function say(text,files){
   const t=$("#text"),id=view,typed=!!files;files??=[];
-  if(live.on&&live.status==="waiting"){toast(agentName(live.kind||"claude")+" 正在等你确认，"+(inside?"请先在终端画面里处理":"请先点右上角的终端图标处理"),true);return}
+  if(live.on&&live.status==="waiting"){toast(agentName(live.kind||"claude")+" 正在等你确认，"+(inside?"请先在终端画面里处理":doing?.card?"请先在上面选一下":"请先点右上角的终端图标处理"),true);return}
   const lastB=blocks.length?blocks[blocks.length-1]:null;
   const x={id,text,files,at:Date.now(),epoch:epoch||"",after:lastB?lastB.i:-1,queued:!!(live.on&&live.status==="busy"),idleAt:0,stuck:false};why="";slash=text[0]==="/";
   sent.push(x);sentOwned.add(id);saveSent();if(typed){t.value="";draft(id,"");delete editBanner[id];grow();store[id]=[];showFiles(id)}stick=true;showSending();composer();refreshBars();bottom();
@@ -2334,7 +2941,7 @@ $("#text").addEventListener("compositionstart",()=>{composing=true});
 $("#text").addEventListener("compositionend",()=>{composing=false;menuType($("#text"))});
 $("#text").oninput=e=>{if(!composing&&!e?.isComposing)menuType($("#text"));draft(view,$("#text").value);grow();composer()};
 $("#text").onkeydown=e=>{if(e.isComposing||e.keyCode===229||menuKey(e))return;
-  if(e.key==="Enter"&&!e.shiftKey&&!e.altKey){e.preventDefault();send()}
+  if(e.key==="Enter"&&!e.shiftKey&&!e.altKey){if(isSoftEnter(e))return;e.preventDefault();send()}
   else if(e.key==="Escape"&&live.on&&live.status==="busy"){e.preventDefault();key("\x1b")}};
 $("#text").addEventListener("paste",e=>{const f=pasted(e);if(f.length){e.preventDefault();addFiles(view,f,"paste")}});
 dropZone("#chat","#box",f=>$("#say").hidden||$("#box").hidden?toast("这个对话现在不能在网页里发文件",true):addFiles(view,f,"drag"));
@@ -2377,7 +2984,36 @@ $("#model").onchange=async()=>{if(view==="new"){freshModel=$("#model").value;ret
 const squeezing=()=>sent.some(x=>x.id===view&&/^\/compact\b/.test(x.text));
 const squeeze=ib("squeeze","",()=>{const r=current(),p=pct(r),who=agentName(r.kind);ask("压缩这个对话？",r.title,"上下文已用 "+wan(r.ctx[0])+(p==null?"":"（"+p+"%）"),who+" 会把前面的内容总结成摘要再继续，细节可能丢一些。这里的聊天记录不会少。","压缩",()=>{if(r.id===view)say("/compact")})},"named");
 squeeze.id="squeeze";squeeze.append("压缩");$("#model").after(squeeze);
-$("#send").onclick=send;$("#esc").onclick=()=>key("\x1b");
+const choosePhoto=id=>{const c=$("#choosepic");c.value="";c.onchange=()=>addFiles(id,[...c.files]);c.click()};
+$("#mplus").append(icon("add"));
+$("#mplus").onclick=e=>{
+  const isNew=view==="new",r=isNew?null:current(),k=isNew?freshKind:r?.kind||"claude",cc=fam(k)==="claude",canMod=hasModel(k);
+  const items=[];
+  if(cc||k==="dsh")items.push(["技能和命令（/）",()=>menuButton($("#text"),"cmd")]);
+  items.push(["拍照 / 选照片",()=>choosePhoto(view)]);
+  items.push(["添加文件或文件夹",()=>pickFiles(view)]);
+  items.push(["引用别的对话（@）",()=>menuButton($("#text"),"ref")]);
+  if(isNew){
+    const at=$("#dir").value||freshAt||defAt()||latest.cwd||"~";
+    const skipOn=$("#skip").checked;
+    items.push(null,["项目目录："+nameOf(at),()=>openBrowse("dir",at,p=>{freshAt=p;composer();$("#text").focus()})]);
+    if(isGitDir(at))items.push(["分支 / Worktree："+(gitBranchOf(at)||"Git"),ev=>openWorktreeMenu(ev,at,"new")]);
+    if(canMod){
+      const s=$("#model");
+      items.push(["切换模型："+(s.selectedOptions[0]?.textContent||"默认"),ev=>popMenu(ev,[...s.options].map(o=>[(o.value===s.value?"✓ ":"")+o.textContent,()=>{freshModel=o.value;s.value=o.value;drawNew();$("#text").focus()}]))]);
+    }
+    items.push(["确认方式："+(skipOn?"不用逐步确认":"每步都要确认"),()=>{$("#skip").checked=!skipOn;localStorage.skip=!skipOn?"1":"0";drawNew()}]);
+  }else{
+    if(canMod&&!$("#model").hidden&&!$("#model").disabled){
+      const s=$("#model");
+      items.push(null,["切换模型："+(s.selectedOptions[0]?.textContent||"默认"),ev=>popMenu(ev,[...s.options].map(o=>[(o.value===s.value?"✓ ":"")+o.textContent,()=>{s.value=o.value;s.onchange()}]))]);
+    }
+    if(cc&&!squeeze.disabled)items.push(["压缩对话",()=>squeeze.click()]);
+    if(live.on)items.push(null,["结束对话",()=>$("#stop").click(),true]);
+  }
+  popMenu(e,items);
+};
+$("#send").onclick=()=>{if(isPhoneUI()&&$("#send").classList.contains("mstop")){key("\x1b");return}send()};$("#esc").onclick=()=>key("\x1b");
 $("#stop").onclick=()=>{const id=view,run=async()=>{try{toast((await api("/api/stop",{id})).message)}catch(e){toast(e.message,true)}pull()};
   live.status==="idle"?run():ask(agentName(live.kind||"claude")+" 还在忙，现在结束？",current()?.title||"","","正在做的事和后台命令会中断，已有记录会保留。","结束",run)};
 /* 按键逐批按顺序送出，避免打得快时乱序 */
@@ -2406,13 +3042,13 @@ const shellBtns=(dir,gone)=>{if(inside||!shellOk)return[];const on=shellHere(dir
 /* 对话顶栏只放一个终端入口：在“终端”App 里跑的跳过去；网页里开着的看它的画面；没在跑的开这个文件夹的终端 */
 function termBtns(r){
   if(r.trashed)return[];
-  if(r.running&&!r.web&&!r.bg||!live.on&&!shellOk)return[mainBtn(r)];
+  if(r.running&&!r.web&&!r.bg||!live.on&&!shellOk)return PHONE?[]:[mainBtn(r)];
   if(!live.on)return shellBtns(r.cwd,r.missing);
   const on=!!xt,asks=!on&&live.status==="waiting",b=ib("term",on?"收起终端":asks?"在等你确认，点开处理":"看这个对话的终端画面",()=>xt?closeScreen():showTab(""),asks?"asks":"");
   b.setAttribute("aria-pressed",on);b.id="shellgo";return[b]}
 /* 用“终端”App 打开这个对话：放在终端面板顶上，普通终端那一页不放，免得以为是打开它 */
 function drawAppBtn(){
-  const b=$("#toapp"),r=view&&view!=="new"&&!inside?current():null,show=!!r&&!r.trashed&&!(r.running&&!r.web&&!r.bg)&&!(live.on&&xt?.sh)&&!(r.missing&&!r.running);
+  const b=$("#toapp"),r=view&&view!=="new"&&!inside?current():null,show=!PHONE&&!!r&&!r.trashed&&!(r.running&&!r.web&&!r.bg)&&!(live.on&&xt?.sh)&&!(r.missing&&!r.running);
   b.hidden=!show;if(show){b.textContent=r.web?"用"+TERM_APP()+"打开":"用"+TERM_APP()+"继续对话";b.title=r.web?TERM_APP()+"里打开同一个对话，和网页可以同时用":"在"+TERM_APP()+"的新窗口里接着这个对话";b.onclick=()=>go(r,"open",b)}}
 function drawTabs(){
   if(!xt)return;drawAppBtn();const talk=!!view&&live.on,asks=talk&&!!xt.sh&&live.status==="waiting",key=JSON.stringify([xt.sh,talk,asks,shells,shellOk]),box=$("#tabs");if(box.dataset.key===key)return;box.dataset.key=key;
@@ -2422,17 +3058,63 @@ function drawTabs(){
   if(shellOk&&!inside)out.push(ib("add","再开一个终端",()=>openShell(shells.find(x=>x.id===xt?.sh)?.cwd||current()?.cwd||"~",true)));
   box.replaceChildren(...out);box.querySelector(".on")?.scrollIntoView({block:"nearest",inline:"nearest"});
   $("#screen header>span").textContent=xt.sh?"":"点一下画面，就能用方向键、回车和 Esc 操作"}
+/* 手机全屏终端快捷键栏与触摸上下滑翻历史 */
+const TERM_KEYS=[["Esc","\x1b"],["Tab","\t"],["⇧Tab","\x1b[Z"],["↑","\x1b[A"],["↓","\x1b[B"],["←","\x1b[D"],["→","\x1b[C"],["回车","\r"],["Ctrl+C","\x03"],["1","1"],["2","2"],["3","3"],["键盘","__kbd__"]];
+$("#termback").append(icon("back"));$("#termback").onclick=()=>closeScreen();
+{const bar=$("#termkeys");
+  for(const[label,seq]of TERM_KEYS){
+    const b=el("button","",label);b.type="button";b.tabIndex=-1;b.dataset.seq=seq;
+    const fire=()=>{
+      if(!xt)return;
+      if(seq==="__kbd__"){
+        const ta=$("#xt textarea");if(!ta)return;
+        if(document.activeElement===ta||kbdHeight>60){ta.blur();b.classList.remove("on")}
+        else{xt.term?.focus();b.classList.add("on")}
+        return;
+      }
+      key(seq,xt.id);
+    };
+    b.addEventListener("mousedown",e=>e.preventDefault());
+    b.addEventListener("pointerdown",e=>{if(e.pointerType!=="touch")e.preventDefault()});
+    let tx=0,ty=0,drag=false,touched=0;
+    b.addEventListener("touchstart",e=>{if(e.touches.length===1){tx=e.touches[0].clientX;ty=e.touches[0].clientY;drag=false}},{passive:true});
+    b.addEventListener("touchmove",e=>{if(e.touches.length===1&&Math.hypot(e.touches[0].clientX-tx,e.touches[0].clientY-ty)>8)drag=true},{passive:true});
+    b.addEventListener("touchend",e=>{if(!drag){e.preventDefault();touched=Date.now();fire()}},{passive:false});
+    b.onclick=e=>{if(Date.now()-touched<400)return;e.preventDefault();fire()};
+    bar.append(b);
+  }}
+{const box=$("#xt");let sy=0,acc=0,on=false;
+  box.addEventListener("touchstart",e=>{if(e.touches.length===1&&xt?.term){sy=e.touches[0].clientY;acc=0;on=true}},{passive:true});
+  box.addEventListener("touchmove",e=>{
+    if(!on||e.touches.length!==1||!xt?.term)return;
+    const cy=e.touches[0].clientY,dy=sy-cy;sy=cy;acc+=dy;
+    const step=16;
+    if(Math.abs(acc)>=step){
+      const lines=Math.trunc(acc/step);acc-=lines*step;
+      const t=xt.term,alt=t.buffer?.active?.type==="alternate",mouse=t.modes?.mouseTrackingMode&&t.modes.mouseTrackingMode!=="none";
+      if(!alt&&!mouse){t.scrollLines(lines)}
+      else{
+        const scr=box.querySelector(".xterm-screen")||box,r=scr.getBoundingClientRect();
+        scr.dispatchEvent(new WheelEvent("wheel",{deltaY:lines*28,deltaMode:0,bubbles:true,cancelable:true,clientX:r.left+r.width/2,clientY:r.top+r.height/2}));
+      }
+    }
+    e.preventDefault();
+  },{passive:false});
+  box.addEventListener("touchend",()=>{on=false},{passive:true});
+  box.addEventListener("touchcancel",()=>{on=false},{passive:true})}
 async function openScreen(focus,sh=""){
-  if(xt)return;const id=sh||view,me=xt={id,sh,stop:new AbortController()};if(sh)auto=false;$("#screen").hidden=false;placeScreen();drawTabs();if(view){composer();head()}
+  if(xt)return;const id=sh||view,me=xt={id,sh,stop:new AbortController(),closedByUser:false};termWantReconnect=null;if(sh)auto=false;$("#screen").hidden=false;placeScreen();drawTabs();if(isPhoneUI())pushLayer("term",()=>closeScreen(true));if(view){composer();head()}
   try{await loadLib();if(xt!==me)return;
-    const r=await fetch("/api/term?id="+id,{headers:{"X-Token":TOKEN},signal:me.stop.signal});if(!r.ok)throw Error((await r.json()).error);if(xt!==me)return;
+    const r=await fetch("/api/term?id="+id,{headers:{"X-Token":TOKEN},signal:me.stop.signal});
+    if(!r.ok){const err=await r.json().catch(()=>({error:"终端打开失败"}));throw Error(err.error||"终端打开失败")}
+    if(xt!==me)return;setNetDown(false);
     const th=r.headers.get("X-Theme"),look=sh?night()?DARK:LIGHT:th.startsWith("light")||th==="auto"&&matchMedia("(prefers-color-scheme:light)").matches?LIGHT:DARK,[cols,rows]=r.headers.get("X-Size").split(",").map(Number);
-    const t=me.term=new Terminal({cols,rows,fontSize:13,fontFamily:'Menlo,"PingFang SC",monospace',theme:look,scrollback:5000,allowProposedApi:true}),fit=new FitAddon.FitAddon();
+    const t=me.term=new Terminal({cols,rows,fontSize:isPhoneUI()?12:13,fontFamily:'Menlo,"PingFang SC",monospace',theme:look,scrollback:5000,allowProposedApi:true}),fit=new FitAddon.FitAddon();
     t.loadAddon(fit);t.loadAddon(new Unicode11Addon.Unicode11Addon());t.unicode.activeVersion="11";$("#xt").style.background=look.background;t.open($("#xt"));
     /* 回放旧画面时，里面的终端查询不能再回答一遍，否则会变成乱输入 */
     let ready=false,left=+r.headers.get("X-Replay");
     const size=()=>{if(xt!==me||!ready||!sh&&live.guests)return;fit.fit();api("/api/size",{id,cols:t.cols,rows:t.rows}).catch(()=>{})};
-    const begin=()=>{ready=true;size();if(focus)t.focus()};
+    const begin=()=>{ready=true;size();if(focus&&!isPhoneUI())t.focus()};
     t.onData(d=>{if(ready)key(d,id)});t.onBinary(d=>{if(ready)key(d,id)});
     t.attachCustomKeyEventHandler(e=>{if(e.key==="Enter"&&e.shiftKey&&!e.isComposing){if(e.type==="keydown"){e.preventDefault();key(sh?"\r":"\n",id)}return false}return true});
     let wait;me.watch=new ResizeObserver(()=>{clearTimeout(wait);wait=setTimeout(size,120)});me.watch.observe($("#xt"));
@@ -2442,8 +3124,19 @@ async function openScreen(focus,sh=""){
       if(v.length)t.write(v)}
     if(sh)shells=shells.filter(x=>x.id!==sh);
     if(xt===me){closeScreen();if(sh)load(true);else pull()}}
-  catch(e){if(xt===me){closeScreen();toast(e.message,true)}}}
-function closeScreen(){const me=xt;xt=null;auto=false;$("#screen").hidden=true;$("#chat").classList.remove("t-right");if(!me)return;const had=$("#xt").contains(document.activeElement);me.stop.abort();me.watch?.disconnect();me.term?.dispose();$("#xt").replaceChildren();if(view){head();composer();if(had)$("#text").focus()}}
+  catch(e){
+    if(xt===me){
+      const netErr=e instanceof TypeError||/network|abort|failed/i.test(String(e?.message||""));
+      if(!me.closedByUser&&netErr&&!stopped){
+        closeScreen(false,true);
+        termWantReconnect={id,sh};
+        setNetDown(true);
+      }else{
+        closeScreen();
+        if(!me.closedByUser)toast(e.message,true);
+      }
+    }}}
+function closeScreen(fromPop=false,keepReconnect=false){const me=xt;xt=null;auto=false;if(!keepReconnect)termWantReconnect=null;$("#screen").hidden=true;$("#chat").classList.remove("t-right");if(!fromPop)popLayer("term");if(!me)return;me.closedByUser=true;const had=$("#xt").contains(document.activeElement);me.stop.abort();me.watch?.disconnect();me.term?.dispose();$("#xt").replaceChildren();if(view){head();composer();if(had&&!isPhoneUI())$("#text").focus()}}
 $("#show").onclick=()=>xt&&!xt.sh?closeScreen():showTab("");$("#fold").onclick=closeScreen;
 $("#tall").onclick=()=>{$("#tall").textContent=$("#screen").classList.toggle("tall")?"还原":"放大";placeScreen()};
 /* ---------- 菜单：技能（/）与引用对话（@）共用 ---------- */
@@ -2525,7 +3218,7 @@ addEventListener("mousedown",e=>{if(menu&&!menu.el.contains(e.target)&&!e.target
 /* ---------- 用量 ---------- */
 let quota=[];
 /* 看对话时窄窗口没有左侧栏，设置和用量挪到列表下面 */
-function placeUsage(){const f=$("#foot"),side=!!view&&!document.body.classList.contains("w-wide");if(side!==(f.parentNode.id==="list"))$(side?"#list":"#nav").append(f);f.classList.toggle("snug",f.clientWidth-(side?24:0)<206)}
+function placeUsage(){const f=$("#foot"),side=!isPhoneUI()&&!!view&&!document.body.classList.contains("w-wide");if(side!==(f.parentNode.id==="list"))$(side?"#list":"#nav").append(f);f.classList.toggle("snug",f.clientWidth-(side?24:0)<206)}
 const worn=x=>x.reset&&new Date(x.reset)<new Date()?0:x.used,shown1=n=>n>0&&n<1?"<1%":Math.round(n)+"%";
 const until=t=>{if(!t)return"";const d=new Date(t),m=Math.round((d-new Date())/6e4);return m<=0?"已重置":(m<60?m+" 分钟":m<1440?Math.floor(m/60)+" 小时"+(m%60?" "+m%60+" 分":""):Math.floor(m/1440)+" 天 "+Math.floor(m%1440/60)+" 小时")+"后重置"};
 function drawUsage(){
@@ -2538,15 +3231,15 @@ function drawUsage(){
 let quotaAt;async function loadUsage(now){clearTimeout(quotaAt);let wait=60000;try{quota=(await api("/api/usage"+(now===true?"?now":""))).tools;drawUsage();if(quota.some(t=>t.busy))wait=2000}catch{}if(!stopped)quotaAt=setTimeout(function again(){document.hidden?quotaAt=setTimeout(again,5000):loadUsage()},wait)}
 /* 鼠标放上去就看明细，挪开收起；点开是带刷新的完整窗口 */
 let peekAt;const peekOff=()=>{clearTimeout(peekAt);$("#peek").hidden=true};
-function peekOn(){clearTimeout(peekAt);if(!quota.length)return;drawUsage();const p=$("#peek"),r=$("#usage").getBoundingClientRect();p.hidden=false;p.style.left=Math.max(8,Math.min(r.left,innerWidth-p.offsetWidth-8))+"px";p.style.top=(r.top>p.offsetHeight+16?r.top-p.offsetHeight-8:r.bottom+8)+"px"}
+function peekOn(){if(isTouch())return;clearTimeout(peekAt);if(!quota.length)return;drawUsage();const p=$("#peek"),r=$("#usage").getBoundingClientRect();p.hidden=false;p.style.left=Math.max(8,Math.min(r.left,innerWidth-p.offsetWidth-8))+"px";p.style.top=(r.top>p.offsetHeight+16?r.top-p.offsetHeight-8:r.bottom+8)+"px"}
 for(const q of["#usage","#peek"]){$(q).onmouseenter=peekOn;$(q).onmouseleave=()=>{clearTimeout(peekAt);peekAt=setTimeout(peekOff,180)}}$("#usage").onfocus=e=>{if(e.target.matches(":focus-visible"))peekOn()};$("#usage").onblur=peekOff;
-$("#usage").onclick=()=>{peekOff();drawUsage();$("#quota").showModal()};$("#quotaoff").onclick=()=>$("#quota").close();$("#quotanow").onclick=()=>loadUsage(true);
+$("#usage").onclick=()=>{closeDrawer(true);peekOff();drawUsage();$("#quota").showModal()};$("#quotaoff").onclick=()=>$("#quota").close();$("#quotanow").onclick=()=>loadUsage(true);
 /* ---------- 本机文件：项目里的文件树、“本机”页面、选路径的窗口 ---------- */
 const watched=()=>[...unfolded].map(k=>k.slice(k.indexOf("\n")+1));
 let where="",places=[],folders={},treeRev=0,unfolded=new Set(),browse=null,dirBusy=false;
 const nameOf=p=>p==="~"?"个人目录":p==="/"?(isWin?"此电脑":"电脑"):isWin&&/^[A-Za-z]:\\?$/.test(p)?p.slice(0,2):pathBase(p),joinPath=(d,n)=>{if(!isWin)return d==="/"?"/"+n:d+"/"+n;if(d==="/")return/^[A-Za-z]:$/.test(n)?n+"\\":n;return/[\\/]$/.test(d)?d+n:d+"\\"+n};
 const upOf=p=>{if(!isWin)return p==="~"?"/Users":p.slice(0,p.lastIndexOf("/"))||"/";if(p==="/")return"/";if(p==="~"){const ha=folders["~"]?.abs;return ha?upOf(ha):"/"}if(/^[A-Za-z]:\\?$/.test(p))return"/";const t=p.replace(/[\\/]+$/,""),i=Math.max(t.lastIndexOf("\\"),t.lastIndexOf("/"));if(i<0)return"/";const par=t.slice(0,i);return/^[A-Za-z]:$/.test(par)?par+"\\":par||"/"},absOf=(p,x)=>joinPath(folders[p].abs,x.name);
-const showHidden=()=>localStorage.hidden==="1",goDir=p=>location.hash="files"+(p==="~"?"":":"+encodeURIComponent(p));
+const showHidden=()=>localStorage.hidden==="1",goDir=p=>goHash("files"+(p==="~"?"":":"+encodeURIComponent(p)));
 const pinnedDir=p=>places.some(x=>x.path===p),canAttach=()=>!!view&&!$("#say").hidden&&!$("#box").hidden;
 /* 读这些目录的内容；有变化才返回真 */
 async function readDirs(paths){
@@ -2574,25 +3267,64 @@ function actions(p,x){const up=upOf(p);return[
   x.dir&&shellOk&&["在这里打开终端",()=>openShell(p)],
   x.dir&&!inside&&!peek&&(x.root||isGitDir(p))&&["看 Git 改动",()=>openGit(p,false)],
   canAttach()&&["加到输入框",async()=>{const id=view;try{const path=await fullPath(p,x);attach(id,[{name:x.name,size:x.size,dir:x.dir,path}]);if(view===id)$("#text").focus()}catch(e){toast(e.message,true)}}],
-  ...(x.dir?[["在右侧列出",()=>goDir(p)]]:[["查看",()=>viewFile(p)],["用默认程序打开",()=>diskDo("open",p)]]),
-  ["在"+FM()+"中显示",()=>diskDo("reveal",p)],
+  ...(x.dir?[["在右侧列出",()=>goDir(p)]]:[["查看",()=>viewFile(p)],!PHONE&&["用默认程序打开",()=>diskDo("open",p)]]),
+  !PHONE&&["在"+FM()+"中显示",()=>diskDo("reveal",p)],
   x.dir&&[pinnedDir(p)?rows.some(r=>r.cwd===p)?"取消置顶":"从项目里移除":"置顶到项目",()=>pinDir(p,!pinnedDir(p))],
-  ["复制路径",()=>fullPath(p,x).then(t=>navigator.clipboard.writeText(t)).then(()=>toast("已复制路径"),()=>toast("没能复制",true))],
+  ["复制路径",()=>fullPath(p,x).then(t=>copyText(t,"已复制路径"))],
   !x.dir&&["加到资料空间",async()=>{try{const path=await fullPath(p,x);libAdd([path],"")}catch(e){toast(e.message,true)}}],
   x.dir&&["新建文件",()=>newFile(p,x.key)],x.dir&&["新建文件夹",()=>newDir(p)],
   !fixed(p,x)&&["重命名",()=>askName("重命名",x.name,"改名",n=>diskDo("rename",p,n))],
   !fixed(p,x)&&["移到"+TRASH_NAME(),()=>ask("移到"+(isWin?"回收站":"系统废纸篓")+"？",x.name,p,x.dir?"整个文件夹连同里面的内容都会移走。":"","移到"+TRASH_NAME(),()=>diskDo("trash",p)),true]].filter(Boolean)}
 const newDir=p=>askName("新建文件夹","","新建",n=>diskDo("mkdir",p,n));
-function popOff(){const m=$("#pop");if(m){m.remove();document.querySelectorAll(".aimed").forEach(x=>x.classList.remove("aimed"));m.from?.isConnected&&m.from.focus()}}
+function cleanMenuItems(list){
+  const out=[];
+  for(const x of list){
+    if(x===false||x===undefined)continue;
+    if(x===null){if(out.length&&out.at(-1)!==null)out.push(null);continue}
+    out.push(x);
+  }
+  while(out.length&&out.at(-1)===null)out.pop();
+  return out}
+function attachSheetSwipe(m,close){
+  let sy=0,dy=0,drag=false;
+  m.addEventListener("touchstart",e=>{if(e.touches.length===1&&m.scrollTop<=0){sy=e.touches[0].clientY;dy=0;drag=true}},{passive:true});
+  m.addEventListener("touchmove",e=>{
+    if(!drag||e.touches.length!==1)return;
+    dy=e.touches[0].clientY-sy;
+    if(dy>0&&m.scrollTop<=0){m.style.transform=`translateY(${dy}px)`;e.preventDefault()}
+    else if(dy<0){drag=false;m.style.transform=""}
+  },{passive:false});
+  m.addEventListener("touchend",()=>{if(!drag)return;drag=false;if(dy>70)close();else m.style.transform=""},{passive:true});
+  m.addEventListener("touchcancel",()=>{drag=false;m.style.transform=""},{passive:true})}
+function popOff(reuse=false,fromPop=false){
+  $("#pop-mask")?.remove();
+  const m=$("#pop");
+  if(m){
+    m.remove();
+    document.querySelectorAll(".aimed").forEach(x=>x.classList.remove("aimed"));
+    if(!isPhoneUI())m.from?.isConnected&&m.from.focus();
+    if(!fromPop)popLayer("pop",reuse);
+  }}
 function popMenu(e,list){
-  e.preventDefault();e.stopPropagation();popOff();const m=el("div");m.id="pop";m.setAttribute("role","menu");m.from=e.currentTarget;m.from.classList?.add("aimed");
-  m.append(...list.map(x=>{if(!x)return el("hr");if(!Array.isArray(x)&&x.label)return el("div","poplab",x.label);const[t,run,bad,tip]=x,b=el("button",bad?"bad":"",t);b.setAttribute("role","menuitem");if(tip)b.title=tip;b.onclick=()=>{popOff();run()};return b}));document.body.append(m);
-  const r=m.getBoundingClientRect(),at=e.clientX||e.clientY?[e.clientX,e.clientY]:(q=>[q.left,q.bottom])(e.currentTarget.getBoundingClientRect());
-  m.style.left=Math.max(8,Math.min(at[0],innerWidth-r.width-8))+"px";m.style.top=Math.max(8,Math.min(at[1],innerHeight-r.height-8))+"px";
-  if(m.from.matches?.(".lib-drop,#libpick button")){const q=m.from.getBoundingClientRect();m.style.left=Math.max(8,Math.min(q.left,innerWidth-r.width-8))+"px";m.style.top=(q.bottom+6+r.height>innerHeight-8?q.top-r.height-10:q.bottom+6)+"px"}/* 贴着按钮，下面放不下就往上开 */
-  m.querySelector("button")?.focus({preventScroll:true});
+  e.preventDefault();e.stopPropagation();const items=cleanMenuItems(list);if(!items.length)return;
+  popOff(true);
+  const mob=isPhoneUI(),m=el("div");m.id="pop";m.setAttribute("role","menu");m.from=e.currentTarget;m.from?.classList?.add("aimed");
+  if(mob){
+    const mask=el("div");mask.id="pop-mask";mask.onclick=()=>popOff();document.body.append(mask);
+    m.append(el("div","pop-grab"));
+  }
+  m.append(...items.map(x=>{if(!x)return el("hr");if(!Array.isArray(x)&&x.label)return el("div","poplab",x.label);const[t,run,bad,tip]=x,b=el("button",bad?"bad":"",t);b.setAttribute("role","menuitem");if(tip)b.title=tip;b.onclick=()=>{popOff(true);run()};return b}));document.body.append(m);
+  if(mob){
+    pushLayer("pop",()=>popOff(false,true));
+    attachSheetSwipe(m,()=>popOff());
+  }else{
+    const r=m.getBoundingClientRect(),at=e.clientX||e.clientY?[e.clientX,e.clientY]:(q=>[q.left,q.bottom])(e.currentTarget.getBoundingClientRect());
+    m.style.left=Math.max(8,Math.min(at[0],innerWidth-r.width-8))+"px";m.style.top=Math.max(8,Math.min(at[1],innerHeight-r.height-8))+"px";
+    if(m.from?.matches?.(".lib-drop,#libpick button")){const q=m.from.getBoundingClientRect();m.style.left=Math.max(8,Math.min(q.left,innerWidth-r.width-8))+"px";m.style.top=(q.bottom+6+r.height>innerHeight-8?q.top-r.height-10:q.bottom+6)+"px"}/* 贴着按钮，下面放不下就往上开 */
+    m.querySelector("button")?.focus({preventScroll:true});
+  }
   m.onkeydown=k=>{const l=[...m.querySelectorAll("button")],i=l.indexOf(document.activeElement);if(k.key==="Escape"||k.key==="Tab"){k.preventDefault();k.stopPropagation();popOff()}else if(k.key==="ArrowDown"||k.key==="ArrowUp"){k.preventDefault();l[(i+(k.key==="ArrowDown"?1:l.length-1))%l.length].focus()}}}
-addEventListener("mousedown",e=>{if(!e.target.closest("#pop"))popOff()});addEventListener("wheel",e=>{if(!e.target.closest?.("#pop"))popOff()},{passive:true});addEventListener("resize",popOff);
+addEventListener("mousedown",e=>{if(!e.target.closest("#pop,#pop-mask"))popOff()});addEventListener("wheel",e=>{if(!e.target.closest?.("#pop"))popOff()},{passive:true});addEventListener("resize",()=>{if(!isPhoneUI())popOff()});
 /* 左侧这一栏不弹浏览器自己的右键菜单 */
 for(const x of["#side","#disk"])$(x).addEventListener("contextmenu",e=>e.preventDefault());
 /* 左侧的项目：名字、箭头、数量，点箭头在下面展开文件 */
@@ -2639,7 +3371,7 @@ function drawProj(list,cur,pick){
     if(pinned&&gone)d.oncontextmenu=e=>popMenu(e,[["取消置顶",()=>pinDir(v,false)]]);
     const tw=arrow(live?unfolded.has(k):null,live&&(()=>unfold(k,v)));tw.dataset.k=k;d.append(tw,b);
     if(v&&!gone){movable(d,nameOf(v),async()=>({name:nameOf(v),dir:true,path:await fullPath(v,{name:nameOf(v)})}));d.oncontextmenu=e=>popMenu(e,actions(v,{name:nameOf(v),dir:true,root:true,key:k}))}
-    else if(v&&!pinned)d.oncontextmenu=e=>popMenu(e,[["看它的对话（原文件夹已不存在）",()=>d.click()],["复制路径",()=>navigator.clipboard.writeText(v).then(()=>toast("已复制路径"),()=>toast("没能复制",true))]]);
+    else if(v&&!pinned)d.oncontextmenu=e=>popMenu(e,[["看它的对话（原文件夹已不存在）",()=>d.click()],["复制路径",()=>copyText(v,"已复制路径")]]);
     d.append(el("small","",n));
     if(v&&!gone){const add=ib("add","在这个项目里新建",e=>{e.stopPropagation();popMenu(e,[["新对话",()=>fresh(v,NAME[src]?src:undefined)],["新建文件",()=>newFile(v,k)],["新建文件夹",()=>newDir(v)]])},"more");add.dataset.k="a"+k;d.append(add)}
     const res=[d];
@@ -2657,8 +3389,8 @@ function quickRow(){
     b.onclick=()=>{QUICK.forEach(([o])=>o!==p&&unfolded.delete("quick\n"+o));unfold(k,p)};b.oncontextmenu=e=>popMenu(e,actions(p,{name:p.slice(2),dir:true,root:true}));return b}));
   if(!now)return have.length?[row]:[];const box=el("div","quickin");box.append(...tree("quick",now,0));return[row,box]}
 function flipDisk(on=!unfolded.has(DISK)){if(on===unfolded.has(DISK))return;unfold(DISK,"~");$("#disk").hidden=!on;$("#diskgo").setAttribute("aria-expanded",on);if(!on&&$("#disk").contains(document.activeElement))$("#diskgo").focus()}
-{const menu=e=>popMenu(e,[["在右侧列出",()=>{flipDisk(false);goDir("~")}],[showHidden()?"不显示隐藏文件":"显示隐藏文件",()=>setHidden(!showHidden())],["新建文件",()=>newFile("~")],["新建文件夹",()=>newDir("~")],["在"+FM()+"中显示",()=>diskDo("reveal","~")]]);
-  $("#diskh").append(el("b","","本机"),ib("dots","更多操作",menu),ib("close","收起",()=>flipDisk(false)));$("#diskgo").prepend(icon("disk"));$("#diskgo").onclick=()=>flipDisk();
+{const menu=e=>popMenu(e,[["在右侧列出",()=>{flipDisk(false);goDir("~")}],[showHidden()?"不显示隐藏文件":"显示隐藏文件",()=>setHidden(!showHidden())],["新建文件",()=>newFile("~")],["新建文件夹",()=>newDir("~")],!PHONE&&["在"+FM()+"中显示",()=>diskDo("reveal","~")]].filter(Boolean));
+  $("#diskh").append(el("b","","本机"),ib("dots","更多操作",menu),ib("close","收起",()=>flipDisk(false)));$("#diskgo").prepend(icon("disk"));$("#diskgo").onclick=()=>{if(isPhoneUI()){closeDrawer(true);goDir("~");return}flipDisk()};
   $("#foot").addEventListener("keydown",e=>{if(e.key==="Escape"&&unfolded.has(DISK)){e.preventDefault();e.stopPropagation();flipDisk(false)}})}
 function drawPlaces(){
   const box=$("#diskl"),open=unfolded.has(DISK),key=JSON.stringify([open,places,[...unfolded],treeRev,!!view,showHidden(),seeing()]);if(!open||box.dataset.key===key||$("#pop"))return;box.dataset.key=key;
@@ -2679,7 +3411,7 @@ function drawDisk(){
   if(key===diskKey&&$("#main .crumbs")||$("#pop"))return;diskKey=key;
   const h=el("div"),d=el("div"),pin=ib("pin",pinnedDir(p)?"取消置顶":"置顶到项目",()=>pinDir(p,!pinnedDir(p)),pinnedDir(p)?"on":""),nf=ib("newfile","新建文件",()=>newFile(p)),mk=ib("mkdir","新建文件夹",()=>newDir(p)),rv=ib("reveal","在"+FM()+"中显示",()=>diskDo("reveal",p)),go=el("button","btn go","在这里新对话");h.id="title";
   const m=el("span","m",f&&!f.error?f.items.length+f.more+" 项":"");if(mine){const b=el("button","link",mine+" 个对话");b.onclick=()=>{src="";proj=p;keepProj=true;location.hash=""};m.append(" · ",b)}
-  d.append(el("strong","",nameOf(p)),m);go.onclick=()=>fresh(p);go.disabled=!!f?.error;h.append(d,pin,nf,mk,rv,...(f?.error?[]:shellBtns(p)),go);
+  d.append(el("strong","",nameOf(p)),m);go.onclick=()=>fresh(p);go.disabled=!!f?.error;h.append(d,pin,nf,mk,...(PHONE?[]:[rv]),...(f?.error?[]:shellBtns(p)),go);
   const out=[quick(p,goDir),h,crumbs(p,goDir)];out[2].append(hiddenBox());
   if(!f)out.push(el("p","empty","正在读取…"));else if(f.error)out.push(el("p","empty",f.error));
   else{const l=f.items.filter(x=>x.name.toLowerCase().includes(q));out.push(...rowsOf(p,l,x=>{const at=joinPath(p,x.name),menu=e=>popMenu(e,actions(at,x)),tail=[];
@@ -2687,7 +3419,7 @@ function drawDisk(){
       const r=fileRow(p,x,x.dir?()=>goDir(at):()=>viewFile(at),tail);r.oncontextmenu=menu;return r}));if(!l.length)out.push(el("p","empty",q?"这里没有名字带“"+q+"”的":"空文件夹"))}
   $("#main").replaceChildren(...out)}
 /* 选路径的窗口：mode 为 dir 选一个文件夹，file 可多选文件和文件夹 */
-function openBrowse(mode,path,done){browse={mode,path,done,picked:new Map()};$("#browseh").textContent=mode==="dir"?"选择文件夹":"添加文件或文件夹";$("#bsystem").hidden=mode==="dir";$("#bnew").hidden=mode!=="dir";$("#browse").showModal();browseTo(path)}
+function openBrowse(mode,path,done){browse={mode,path,done,picked:new Map()};$("#browseh").textContent=mode==="dir"?"选择文件夹":"添加文件或文件夹";$("#bsystem").hidden=PHONE||mode==="dir";$("#bnew").hidden=mode!=="dir";$("#browse").showModal();browseTo(path)}
 function browseTo(p){browse.path=p;part=PART;drawBrowse();$("#blist").scrollTop=0;showDirs([p,...(folders["~"]?[]:["~"])])}
 function drawBrowse(){
   const b=browse,p=b.path,f=folders[p],n=b.picked.size,box=$("#blist"),at=box.scrollTop;$("#bplaces").replaceChildren(quick(p,browseTo));$("#bcrumbs").replaceChildren(crumbs(p,browseTo));
@@ -2750,12 +3482,12 @@ function placeScreen(){
       placeScreen()});
     g.ondblclick=()=>{delete localStorage[{bottom:"termh",right:"termw",float:"termbox"}[s.dataset.at]];placeScreen()}}}
 $("#navgo").append(icon("left"));$("#navgo").onclick=()=>{const on=document.body.classList.contains("w-wide");localStorage.nav=on?"0":"1";fit();aimShow();if(!on&&!document.body.classList.contains("w-wide"))toast(doc?"窗口放不下这么多栏，先收起右边的文档，或把窗口拉宽":"窗口太窄放不下导航栏，拉宽后会自动出现")};
-function openDoc(id){if(id===doc&&(note||!isNote(id)))return id==="new"&&paper?.focus();if(!id||id==="side"||id==="tasks"){docFull=false;document.body.classList.remove("docfull")}if(note)saveNote();if(id!=="file"&&sight){fileOff();sight=null}if(doc==="tasks"&&id!=="tasks"){stopTasksPoll();taskOpen=[];taskCards.clear();taskDomKey=""}if(doc==="git"&&id!=="git"){stopGitPoll();gitDomKey=""}const shut=!doc;note=null;doc=id;if(id!=="side"&&id!=="file"&&id!=="tasks"&&id!=="git")localStorage.doc=id;fit();$("#note").classList.toggle("come",shut&&!!id);showDoc();docNav();headKey="";if(view)head()}
-const newDoc=()=>openDoc("new");
+function openDoc(id,fromPop=false){if(id===doc&&(note||!isNote(id)))return id==="new"&&paper?.focus();if(!id||id==="side"||id==="tasks"){docFull=false;document.body.classList.remove("docfull")}if(note)saveNote();if(id!=="file"&&sight){fileOff();sight=null}if(doc==="tasks"&&id!=="tasks"){stopTasksPoll();taskOpen=[];taskCards.clear();taskDomKey=""}if(doc==="git"&&id!=="git"){stopGitPoll();gitDomKey=""}const shut=!doc;note=null;doc=id;if(id!=="side"&&id!=="file"&&id!=="tasks"&&id!=="git")localStorage.doc=id;if(id&&shut&&isPhoneUI())pushLayer("doc",()=>openDoc("",true));else if(!id&&!shut&&!fromPop)popLayer("doc");fit();$("#note").classList.toggle("come",shut&&!!id);showDoc();docNav();headKey="";if(view)head()}
+const newDoc=()=>{closeDrawer(true);openDoc("new")};
 function docNav(){const box=$("#docs"),open=localStorage.docsOpen==="1",key=JSON.stringify([notes.map(n=>[n.id,n.title]),doc,open,canAttach()]);if(box.dataset.key!==key&&!$("#pop")){box.dataset.key=key;
-    const flip=()=>{localStorage.docsOpen=open?"0":"1";docNav()},s=section("文档","doc","文档",open,()=>openDoc(doc==="list"?"":"list"),flip,[ib("add","新建文档",newDoc)]),out=[s],nm=s.querySelector(".nm");nm.append(el("small","",notes.length));nm.title="在右边列出文档，不影响正在看的对话";
-    if(open){for(const n of notes){const d=deepen(el("div","node"+(n.id===doc?" on":"")),1),b=el("button","nm");b.append(arrow(null),icon("doc"),el("span","",n.title));b.title=n.title+"\n点开在右侧编辑，也可以拖进对话";b.dataset.k="d"+n.id;b.onclick=()=>openDoc(n.id);
-        const act=run=>()=>noteCarry(n.id)().then(run).catch(e=>toast(e.message,true)),menu=e=>popMenu(e,[["打开",()=>openDoc(n.id)],canAttach()&&["加到输入框",act(f=>{attach(view,[f]);$("#text").focus()})],["在访达中显示",act(f=>diskDo("reveal",f.path))],["复制路径",act(f=>navigator.clipboard.writeText(f.path).then(()=>toast("已复制路径")))]].filter(Boolean));
+    const flip=()=>{localStorage.docsOpen=open?"0":"1";docNav()},s=section("文档","doc","文档",open,()=>{closeDrawer(true);openDoc(doc==="list"?"":"list")},flip,[ib("add","新建文档",newDoc)]),out=[s],nm=s.querySelector(".nm");nm.append(el("small","",notes.length));nm.title="在右边列出文档，不影响正在看的对话";
+    if(open){for(const n of notes){const d=deepen(el("div","node"+(n.id===doc?" on":"")),1),b=el("button","nm");b.append(arrow(null),icon("doc"),el("span","",n.title));b.title=n.title+"\n点开在右侧编辑，也可以拖进对话";b.dataset.k="d"+n.id;b.onclick=()=>{closeDrawer(true);openDoc(n.id)};
+        const act=run=>()=>noteCarry(n.id)().then(run).catch(e=>toast(e.message,true)),menu=e=>popMenu(e,[["打开",()=>openDoc(n.id)],canAttach()&&["加到输入框",act(f=>{attach(view,[f]);$("#text").focus()})],!PHONE&&["在"+FM()+"中显示",act(f=>diskDo("reveal",f.path))],["复制路径",act(f=>copyText(f.path,"已复制路径"))]].filter(Boolean));
         d.oncontextmenu=menu;d.append(b,ib("dots","更多操作",menu));out.push(movable(d,n.title,noteCarry(n.id)))}
       if(!notes.length)out.push(deepen(el("p","leaf","还没有文档"),1))}
     redraw(box,out)}
@@ -2833,7 +3565,7 @@ function editorOf(d,s){
 function newFile(p,key){askName("新建文件","未命名.txt","新建",async n=>{let r;try{r=await api("/api/file",{do:"new",path:p,name:n})}catch(e){return toast(e.message,true)}
     if(key)unfolded.add(key);await showDirs([...new Set([...watched(),p,...(page==="files"?[where]:[])])]);viewFile(r.path);const s=sight;for(let i=0;i<60&&sight===s&&!s.d;i++)await new Promise(f=>setTimeout(f,50));if(sight===s&&s.d)editFile()},true)}
 const sayNone=(t,...more)=>{const n=el("div","none");n.append(el("p","",t),...more);return n};
-const outBtn=(t="用默认程序打开")=>{const b=el("button","btn",t);b.onclick=()=>diskDo("view",sight.path);return b};
+const outBtn=(t="用默认程序打开")=>{if(PHONE)return el("span");const b=el("button","btn",t);b.onclick=()=>diskDo("view",sight.path);return b};
 const rich=d=>!!d.page||d.type==="image"&&d.text!=null||d.type==="text"&&/^(md|markdown|csv|tsv)$/.test(d.ext);
 function drawSight(){
   const s=sight,d=s.d,box=el("div"),put=(...x)=>box.append(...x);box.id="sight";sightHead();
@@ -2878,17 +3610,17 @@ function codeOf(d,s){
   c.id="code";c.tabIndex=0;c.classList.toggle("long",localStorage.wrap==="0"&&!hex||hex);c.classList.toggle("raw",!first);c.style.setProperty("--n",String(first+lines.length).length);let g;
   lines.forEach((l,i)=>{if(i%200===0){g=el("section");g.style.containIntrinsicSize="auto "+Math.min(200,lines.length-i)*20.6+"px";c.append(g)}const x=el("div");if(first){x.dataset.n=first+i;if(s.line===first+i)x.className="at"}if(diff){const t=d.text&&typeof l[0]==="string"?l[0][0]:"";if(t==="+")x.classList.add("add");else if(t==="-")x.classList.add("del")}x.append(...(l.length?l:[el("br")]));g.append(x)});return c}
 function sightHead(){
-  const s=sight;if(!s)return;const d=s.d,name=d?.name||baseName(s.path),box=el("div","info"),out=[],pic=d?.type==="image";
+  const s=sight;if(!s)return;const d=s.d,name=d?.name||baseName(s.path),box=el("div","info"),out=[ib("back","返回",closeFile,"mback")],pic=d?.type==="image";
   box.append(el("b","",name),el("small","",d?mb(d.size)+" · "+when(d.ts)+" · "+d.short.slice(0,-name.length-1):""));box.title=(d?.path||s.path)+"\n可以直接拖进对话";movable(box,name,()=>({name,size:d?.size,path:s.path}));out.push(box);
   if(s.edit){const b=el("button","btn go","保存");b.id="filesave";b.title=CMD_KEY()+"S";b.disabled=!s.dirty;b.onclick=()=>saveFile(s).then(ok=>ok&&toast("已保存"));out.push(b,ib("eye","编辑完了，保存并回到查看",()=>editFile(false)))}
   else if(d?.edit)out.push(ib("edit","编辑",()=>editFile()));
   if(d&&rich(d)&&!s.edit)out.push(ib(s.plain?"eye":"code",s.plain?"看效果":"看源码",()=>{s.plain=!s.plain;s.top=0;drawSight()}));
-  if(d){const web=/^x?html?$/.test(d.ext);out.push(ib("out",web?"在浏览器里打开":"用默认程序打开",()=>diskDo(web?"open":"view",s.path)))}
-  out.push(ib("dots","更多操作",e=>popMenu(e,[d&&["复制全部内容",()=>navigator.clipboard.writeText(d.text).then(()=>toast(d.cut?"已复制显示出来的这一段":"已复制"),()=>toast("没能复制",true))],d?.url&&["在新标签页打开",()=>window.open(d.url+(d.type==="page"?"":encodeURIComponent(d.name)),"_blank","noopener")],
+  if(d&&!PHONE){const web=/^x?html?$/.test(d.ext);out.push(ib("out",web?"在浏览器里打开":"用默认程序打开",()=>diskDo(web?"open":"view",s.path)))}
+  out.push(ib("dots","更多操作",e=>popMenu(e,[d&&["复制全部内容",()=>copyText(d.text,d.cut?"已复制显示出来的这一段":"已复制")],d?.url&&["在新标签页打开",()=>window.open(d.url+(d.type==="page"?"":encodeURIComponent(d.name)),"_blank","noopener")],
     d?.type==="text"&&[localStorage.wrap==="0"?"长行自动换行":"长行不换行",()=>{localStorage.wrap=localStorage.wrap==="0"?"1":"0";s.top=scroller()?.scrollTop||0;drawSight()}],
-    canAttach()&&["加到输入框",async()=>{if(s.dirty&&!await saveFile(s))return;setDocFull(false);attach(view,[{name,size:d?.size,path:s.path}]);$("#text").focus()}],["在"+FM()+"中显示",()=>diskDo("reveal",s.path)],["复制路径",()=>navigator.clipboard.writeText(s.path).then(()=>toast("已复制路径"),()=>toast("没能复制",true))]].filter(x=>x&&(x[0]!=="复制全部内容"||d.text!=null&&d.type!=="hex")))));
+    canAttach()&&["加到输入框",async()=>{if(s.dirty&&!await saveFile(s))return;setDocFull(false);attach(view,[{name,size:d?.size,path:s.path}]);$("#text").focus()}],!PHONE&&["在"+FM()+"中显示",()=>diskDo("reveal",s.path)],["复制路径",()=>copyText(s.path,"已复制路径")]].filter(x=>x&&(x[0]!=="复制全部内容"||d.text!=null&&d.type!=="hex")))));
   const fb=ib(docFull?"shrink":"expand",docFull?"退出全屏":"全屏",()=>setDocFull(!docFull));fb.id="docfull";fb.setAttribute("aria-pressed",docFull);
-  out.push(fb,ib("close",s.back==="side"?"关闭，回到侧聊":s.back==="tasks"?"关闭，回到子任务":s.back==="git"?"关闭，回到 Git 改动":s.back?"关闭，回到文档":"关闭",closeFile));$("#notetop").replaceChildren(...out);sightSay()}
+  out.push(fb,ib("close",s.back==="side"?"关闭，回到侧聊":s.back==="tasks"?"关闭，回到子任务":s.back==="git"?"关闭，回到 Git 改动":s.back?"关闭，回到文档":"关闭",closeFile,"noteclose"));$("#notetop").replaceChildren(...out);sightSay()}
 /* 看着的文件被改了（比如 AI 正在改它）就自动换成新的，停在原来的位置 */
 setInterval(async()=>{const s=sight,d=s?.d;if(doc!=="file"||!d||document.hidden||d.type==="video"||d.type==="audio"||$("#pop"))return;
   let n;try{n=await fileInfo(s.path,"&known="+encodeURIComponent(d.v)+(s.tail?"&tail=1":""))}catch{return}if(n.same||sight!==s||s.d!==d||s.dirty||s.saving||!s.edit&&String(getSelection()))return;s.top=scroller()?.scrollTop||0;s.line=0;s.d=n;const t=$("#ink"),at=t&&document.activeElement===t?[t.selectionStart,t.selectionEnd]:null;if(s.edit){if(!n.edit)s.edit=false;else s.text=flatText(n)}drawSight();if(at&&$("#ink")){$("#ink").focus({preventScroll:true});$("#ink").setSelectionRange(...at)}},3000);
@@ -2905,8 +3637,8 @@ function zoomPics(list,i){
     base=()=>{const w=img.naturalWidth||800,h=img.naturalHeight||600,W=innerWidth,H=innerHeight;fitK=Math.min(1,(W-48)/w,(H-120)/h);if(w<64&&h<64)fitK=4;k=fitK;x=(W-w*k)/2;y=(H-h*k)/2+20;place()},
     to=(n,cx=innerWidth/2,cy=innerHeight/2)=>{if(!img?.naturalWidth)return;n=Math.min(Math.max(n,Math.min(fitK,.05)),Math.max(12,fitK*4));if(n<=fitK)return base();x=cx-(cx-x)*n/k;y=cy-(cy-y)*n/k;k=n;place()};
   const head=el("header"),nm=el("b"),pc=el("span"),no=el("span"),prev=ib("prev","上一张",()=>go(-1),"side-l"),next=ib("right","下一张",()=>go(1),"side-r"),minus=ib("minus","缩小",()=>to(k/1.4)),plus=ib("add","放大",()=>to(k*1.4)),
-    out=ib("out","在新标签页打开",()=>url&&window.open(url,"_blank","noopener")),rv=ib("reveal","在"+FM()+"中显示",()=>diskDo("reveal",list[i].path));head.append(nm,no,minus,pc,plus,out,rv,ib("close","关闭",()=>z.close()));
-  const show=async()=>{const me=++my,it=list[i];nm.textContent=it.name;no.textContent=list.length>1?(i+1)+" / "+list.length:"";no.hidden=prev.hidden=next.hidden=list.length<2;rv.hidden=!it.path;pc.textContent="";url="";const w=el("div","wait","正在打开…");z.replaceChildren(head,prev,next,w);
+    out=ib("out","在新标签页打开",()=>url&&window.open(url,"_blank","noopener")),rv=ib("reveal","在"+FM()+"中显示",()=>diskDo("reveal",list[i].path));head.append(nm,no,minus,pc,plus,out,...(PHONE?[]:[rv]),ib("close","关闭",()=>z.close()));
+  const show=async()=>{const me=++my,it=list[i];nm.textContent=it.name;no.textContent=list.length>1?(i+1)+" / "+list.length:"";no.hidden=prev.hidden=next.hidden=list.length<2;rv.hidden=PHONE||!it.path;pc.textContent="";url="";const w=el("div","wait","正在打开…");z.replaceChildren(head,prev,next,w);
       try{const u=await it.get(),g=new Image();g.alt=it.name||"图片";g.src=u;g.draggable=false;await g.decode().catch(()=>{if(!g.naturalWidth)throw Error("这张图片显示不出来")});if(me!==my||!z.open)return;url=u;img=g;w.replaceWith(g);base()}catch(e){if(me===my)w.textContent=e.message||"图片打不开"}},
     go=n=>{if(list.length>1){i=(i+n+list.length)%list.length;show()}};
   let down=null;
@@ -2993,7 +3725,7 @@ function tasksHead(){
   if($("#notetop").dataset.key===key)return;
   const box=el("div","info");
   box.append(el("b","","子任务"),el("small","",taskHeadSub(total,run)));
-  $("#notetop").replaceChildren(box,ib("close","收起子任务",()=>openDoc("")));
+  $("#notetop").replaceChildren(ib("back","返回",()=>openDoc(""),"mback"),box,ib("close","收起子任务",()=>openDoc(""),"noteclose"));
   $("#notetop").dataset.key=key;
 }
 function scheduleTasksPoll(id,run){
@@ -3400,8 +4132,9 @@ function gitHead(){
   out.push(box);
   if(d?.repo){const nb=ib("compose","在这个目录里新对话",()=>fresh(gitDir));out.push(nb)}
   out.push(ib("refresh","刷新",()=>fetchGit(gitDir,true)));
+  out.unshift(ib("back","返回",()=>openDoc(""),"mback"));
   const fb=ib(docFull?"shrink":"expand",docFull?"退出全屏":"全屏",()=>setDocFull(!docFull));fb.id="docfull";fb.setAttribute("aria-pressed",docFull);
-  out.push(fb,ib("close","关闭",()=>openDoc("")));
+  out.push(fb,ib("close","关闭",()=>openDoc(""),"noteclose"));
   $("#notetop").replaceChildren(...out);
   $("#notetop").dataset.key="git:"+gitDir+":"+(d?.v||"")+":"+docFull;
 }
@@ -3546,7 +4279,7 @@ function gitCiteFile(relPath){
     try{t.setSelectionRange(pos,pos)}catch{}
     draft(view,t.value);grow();composer();
   }else{
-    navigator.clipboard.writeText(relPath).then(()=>toast("已复制相对路径："+relPath),()=>toast("请先打开一个对话再引用",true));
+    copyText(relPath,"已复制相对路径："+relPath);
   }
 }
 function toggleGitFile(path){
@@ -3706,8 +4439,9 @@ async function openWorktreeMenu(e,dir,mode){
   if(!d||!d.repo)return toast("这个文件夹不在 Git 仓库里",true);
   const trees=d.trees||[];
   const mainRoot=(trees.find(t=>t.main)?.path)||repos[dir]?.main||d.root||dir;
-  popOff();
-  const m=el("div");m.id="pop";m.setAttribute("role","menu");m.from=anchor;anchor?.classList?.add("aimed");
+  popOff(true);
+  const mob=isPhoneUI(),m=el("div");m.id="pop";m.setAttribute("role","menu");m.from=anchor;anchor?.classList?.add("aimed");
+  if(mob){const mask=el("div");mask.id="pop-mask";mask.onclick=()=>popOff();document.body.append(mask);m.append(el("div","pop-grab"))}
   for(const t of trees){
     const row=el("div","wt-row");
     const b=el("button","wt-main");b.type="button";b.setAttribute("role","menuitem");
@@ -3721,7 +4455,7 @@ async function openWorktreeMenu(e,dir,mode){
     b.append(chk,inf);
     b.title=(t.branch||t.name)+"\n"+t.path;
     b.onclick=()=>{
-      popOff();
+      popOff(true);
       if(t.missing)return toast("这个 worktree 目录已不存在",true);
       if(mode==="panel"){openGit(t.path,false)}
       else if(mode==="new"){freshAt=t.path;composer();$("#text").focus()}
@@ -3731,7 +4465,7 @@ async function openWorktreeMenu(e,dir,mode){
     if(!t.main){
       const del=el("button","wt-del");del.type="button";del.title="删除这个 worktree";del.setAttribute("aria-label","删除 worktree "+t.branch);
       del.append(icon("trash"));
-      del.onclick=ev=>{ev.stopPropagation();popOff();removeWorktree(dir,t,mainRoot,mode)};
+      del.onclick=ev=>{ev.stopPropagation();popOff(true);removeWorktree(dir,t,mainRoot,mode)};
       row.append(del);
     }
     m.append(row);
@@ -3739,14 +4473,19 @@ async function openWorktreeMenu(e,dir,mode){
   m.append(el("hr"));
   const addB=el("button","wt-add");addB.type="button";addB.setAttribute("role","menuitem");
   addB.append(icon("add"),"新建 worktree…");
-  addB.onclick=()=>{popOff();openWtNewDialog(dir,mainRoot,mode)};
+  addB.onclick=()=>{popOff(true);openWtNewDialog(dir,mainRoot,mode)};
   m.append(addB);
   document.body.append(m);
-  const r=m.getBoundingClientRect(),q=anchor?.getBoundingClientRect?.();
-  const left=q?q.left:(cx||8),topPos=q?(q.bottom+6+r.height>innerHeight-8?q.top-r.height-6:q.bottom+6):(cy||8);
-  m.style.left=Math.max(8,Math.min(left,innerWidth-r.width-8))+"px";
-  m.style.top=Math.max(8,Math.min(topPos,innerHeight-r.height-8))+"px";
-  m.querySelector("button")?.focus({preventScroll:true});
+  if(mob){
+    pushLayer("pop",()=>popOff(false,true));
+    attachSheetSwipe(m,()=>popOff());
+  }else{
+    const r=m.getBoundingClientRect(),q=anchor?.getBoundingClientRect?.();
+    const left=q?q.left:(cx||8),topPos=q?(q.bottom+6+r.height>innerHeight-8?q.top-r.height-6:q.bottom+6):(cy||8);
+    m.style.left=Math.max(8,Math.min(left,innerWidth-r.width-8))+"px";
+    m.style.top=Math.max(8,Math.min(topPos,innerHeight-r.height-8))+"px";
+    m.querySelector("button")?.focus({preventScroll:true});
+  }
   m.onkeydown=k=>{const l=[...m.querySelectorAll("button")],i=l.indexOf(document.activeElement);if(k.key==="Escape"||k.key==="Tab"){k.preventDefault();k.stopPropagation();popOff()}else if(k.key==="ArrowDown"||k.key==="ArrowUp"){k.preventDefault();l[(i+(k.key==="ArrowDown"?1:l.length-1))%l.length].focus()}};
 }
 let wtCtx=null;
@@ -3822,7 +4561,7 @@ function dropSide(){const id=asideId,at=view,s=sides.find(x=>x.id===id),go=async
   s?ask("删除这个侧聊？",sideName(s),"","正在回答的话会停下。会移到"+TRASH_NAME()+"，随时可以恢复，主对话不受影响。","删除",go):go()}
 function sideHead(){const mine=sidesOf(view),s=mine.find(x=>x.id===asideId),box=el("div","info"),k=mine.indexOf(s)+1;
   box.append(el("b","",sideName(s)),el("small","",s?"侧聊"+(mine.length>1?" "+k+" / "+mine.length:""):"侧聊 · 主对话看不到这里"));box.title=sideName(s);
-  $("#notetop").replaceChildren(...[mine.length>(s?1:0)&&ib("all","切换侧聊",e=>popMenu(e,mine.map(x=>[(x.id===asideId?"✓ ":"")+sideName(x),()=>openSide(view,x.id)]))),box,s&&ib("add","再开一个侧聊",()=>openSide(view,"")),ib("trash",s?"删除这个侧聊":"不要这个侧聊了",dropSide,"danger"),ib("close","收起侧聊",()=>openDoc(""))].filter(Boolean));$("#notetop").dataset.key=sideKey()}
+  $("#notetop").replaceChildren(...[ib("back","返回",()=>openDoc(""),"mback"),mine.length>(s?1:0)&&ib("all","切换侧聊",e=>popMenu(e,mine.map(x=>[(x.id===asideId?"✓ ":"")+sideName(x),()=>openSide(view,x.id)]))),box,s&&ib("add","再开一个侧聊",()=>openSide(view,"")),ib("trash",s?"删除这个侧聊":"不要这个侧聊了",dropSide,"danger"),ib("close","收起侧聊",()=>openDoc(""),"noteclose")].filter(Boolean));$("#notetop").dataset.key=sideKey()}
 const sideKey=()=>asideId+JSON.stringify(sidesOf(view));
 function docHead(){
   if(doc!=="tasks"&&doc!=="git")delete $("#notetop").dataset.key; /* 顶栏换成别的了，回到子任务时要重画，不然标题还是“文档” */
@@ -3830,11 +4569,11 @@ function docHead(){
   if(doc==="side")return sideHead();
   if(doc==="tasks")return tasksHead();
   if(doc==="git")return gitHead();
-  const one=isNote(doc),box=el("div","info"),out=[];box.append(el("b","",one?note&&note.text.trim()?noteTitle(note.text):"新文档":"文档"),el("small","",one?"":notes.length+" 篇"));
+  const one=isNote(doc),box=el("div","info"),out=[ib("back","返回",()=>openDoc(""),"mback")];box.append(el("b","",one?note&&note.text.trim()?noteTitle(note.text):"新文档":"文档"),el("small","",one?"":notes.length+" 篇"));
   if(one){box.title="可以直接拖进对话";movable(box,"文档",()=>noteCarry(note?.id||"new")())}
   if(one)out.push(ib("all","所有文档",()=>openDoc("list")));out.push(box,ib("add","新建文档",newDoc));if(one)out.push(ib("dots","更多操作",e=>popMenu(e,noteMenu())));
   if(doc){const fb=ib(docFull?"shrink":"expand",docFull?"退出全屏":"全屏",()=>setDocFull(!docFull));fb.id="docfull";fb.setAttribute("aria-pressed",docFull);out.push(fb)}
-  out.push(ib("close","收起文档",()=>openDoc("")));$("#notetop").replaceChildren(...out)}
+  out.push(ib("close","收起文档",()=>openDoc(""),"noteclose"));$("#notetop").replaceChildren(...out)}
 addEventListener("keydown",e=>{if(e.key!=="Escape"||!docFull||e.isComposing||e.keyCode===229||e.defaultPrevented)return;if(document.querySelector("dialog[open]")||menu)return;if($("#pop")){popOff();return}e.preventDefault();e.stopImmediatePropagation();setDocFull(false)});
 const noteSay=t=>{if(doc==="file")return;const m=$("#notetop small");if(m)m.textContent=t;const b=$("#notetop b");if(b&&note)b.textContent=note.text.trim()?noteTitle(note.text):"新文档"};
 const noteFile=n=>({name:noteTitle(n.text)+".md",size:new Blob([n.text]).size,url:"",path:n.path,note:true});
@@ -3847,7 +4586,7 @@ async function noteOut(run){await saveNote();const n=note;if(!n?.path)return toa
 const noteCarry=id=>async()=>{if(note&&(note.id||"new")===id){await saveNote();if(!note?.path)throw Error("先写点内容");return noteFile(note)}return noteFile(await api("/api/doc?id="+id))};
 const noteFresh=()=>noteOut(n=>{setDocFull(false);store.new=[...held("new").filter(f=>f.path!==n.path),noteFile(n)];fresh(newAt())});
 const noteAttach=()=>noteOut(n=>{setDocFull(false);store[view]=held(view).filter(f=>f.path!==n.path);attach(view,[noteFile(n)]);toast("已加到输入框，写上要做什么再发送");$("#text").focus()});
-const noteMenu=()=>[["带着它新开对话",noteFresh],["插入图片或文件…",pickPic],note?.id&&["在"+FM()+"中显示",()=>diskDo("reveal",note.path)],note?.id&&["复制路径",()=>navigator.clipboard.writeText(note.path).then(()=>toast("已复制路径"),()=>toast("没能复制",true))],["删除",dropNote,true]].filter(Boolean);
+const noteMenu=()=>[["带着它新开对话",noteFresh],["插入图片或文件…",pickPic],!PHONE&&note?.id&&["在"+FM()+"中显示",()=>diskDo("reveal",note.path)],note?.id&&["复制路径",()=>copyText(note.path,"已复制路径")],["删除",dropNote,true]].filter(Boolean);
 /* 正在看能发消息的对话时，主按钮是加到这个对话；否则是新开一个 */
 function docFoot(){const b=$("#noteto"),on=canAttach();if(!b||b.dataset.on===String(on))return;b.dataset.on=on;b.textContent=on?"加到对话":"带着它新开对话";b.title=on?"把这篇文档附到正在看的对话的输入框":"把这篇文档附给 Claude，新开一个对话";b.onclick=on?noteAttach:noteFresh}
 function showNote(){
@@ -3866,7 +4605,7 @@ function fileTag(i,name,path){
   const dir=name.endsWith("/"),t=dir?name.slice(0,-1):name,short=t.length>44?t.slice(0,26)+"…"+t.slice(-16):t;tagW.font="500 14px system-ui,sans-serif";const w=Math.ceil(tagW.measureText(short).width)+42;
   i.classList.add("ftag");i.alt=t;i.title=path+"\n点一下打开";i.src=svgUrl(`<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="26" viewBox="0 0 ${w} 26"><rect width="${w}" height="26" rx="7" fill="#7b8494" fill-opacity=".16"/>${glyph(t,dir,7,4,18)}<text x="30" y="18" font-family="system-ui,sans-serif" font-weight="500" font-size="14" fill="#3f86ea">${xml(short)}</text></svg>`);
   i.onfile=()=>openFile(path,dir);return i}
-const fileMenu=(e,i)=>{const p=i.title.split("\n")[0];popMenu(e,[["打开",i.onfile],["在"+FM()+"中显示",()=>diskDo("reveal",p)],["复制路径",()=>navigator.clipboard.writeText(p).then(()=>toast("已复制路径"),()=>toast("没能复制",true))]])};
+const fileMenu=(e,i)=>{const p=i.title.split("\n")[0];popMenu(e,[["打开",i.onfile],!PHONE&&["在"+FM()+"中显示",()=>diskDo("reveal",p)],["复制路径",()=>copyText(p,"已复制路径")]].filter(Boolean))};
 /* 编辑区：看到的就是排好的样子，存下来仍是普通文字。换行都是 <br>，末尾那个看不见的换行不算内容 */
 let paper=null,innerDrag=false;
 const flat=n=>{let s="";for(const c of n.childNodes){if(c.nodeType===3)s+=c.data;else if(c.nodeName==="BR")s+="\n";else if(c.nodeName==="IMG")s+=c.dataset.pic||"";else if(c.nodeType===1){if(/^(DIV|P)$/.test(c.nodeName)&&s&&!s.endsWith("\n"))s+="\n";s+=flat(c)}}return s.replace(/\u00a0/g," ")};
@@ -3967,7 +4706,7 @@ function drawRules(){
   if(t.disabled)n.textContent="后台程序还没重启，重启后才能单独给它设置。";
   else if(!f)n.textContent="保存后，新开的对话就会照着做；已经开着的对话要重新打开才生效。";
   else if(f.ok===false)n.textContent="当前不可用"+(f.why?"（"+f.why+"）":"")+"，保存时会自动跳过，不写文件。";
-  else{n.replaceChildren(f.error||(f.others?"它自己的规则文件里另外还有 "+f.others+" 行内容，这里不会动它。":"会写进它自己的规则文件。"));if(f.exists){const b=el("button","","打开 "+f.path);b.onclick=()=>diskDo("open",f.path);n.append(" ",b)}}
+  else{n.replaceChildren(f.error||(f.others?"它自己的规则文件里另外还有 "+f.others+" 行内容，这里不会动它。":"会写进它自己的规则文件。"));if(f.exists&&!PHONE){const b=el("button","","打开 "+f.path);b.onclick=()=>diskDo("open",f.path);n.append(" ",b)}}
   const len=(rset.rules[rtab]||"").length;$("#rfull").textContent=len>7000?len+" / 8000 字":""}
 $("#rtext").oninput=()=>{const had=!!(rset.rules[rtab]||"").trim();rset.rules[rtab]=$("#rtext").value;if(had!==!!rset.rules[rtab].trim()||rset.rules[rtab].length>6900)drawRules()};
 $("#rulesgo").onclick=async()=>{try{rset=await api("/api/rules")}catch(e){return toast(e.message,true)}rwas=JSON.stringify(rset.rules);rtab="all";$("#settings").close();drawRules();$("#rules").showModal();$("#rtext").focus()};
@@ -3988,7 +4727,7 @@ function homeAgents(){
   const bi=BUILTIN_ORDER.map(id=>vis.find(a=>a.id===id)).filter(Boolean);
   const cu=vis.filter(a=>!BUILTIN_ORDER.includes(a.id));
   return[...bi,...cu]}
-const isNewHome=()=>view==="new"&&!inside&&innerWidth>=700;
+const isNewHome=()=>view==="new"&&!inside&&!isPhoneUI()&&innerWidth>=700;
 function ensureHomeShell(){
   let root=$("#newhome");
   if(!root){
@@ -4041,7 +4780,7 @@ function fresh(cwd,kind,keepEdit=false){
   const k=kind&&AGENT[kind]?kind:lastKind();
   if(kind&&AGENT[kind])rememberKind(kind);
   freshAt=cwd||"";freshModel=null;freshFocus=true;const h="#new-"+k;
-  if(location.hash===h){headKey="";showFiles("new");head()}else location.hash=h}
+  if(location.hash===h){headKey="";showFiles("new");head()}else goHash(h)}
 /* 新对话的目录：左侧点选了项目就用它；没点选时用设置里的默认目录；没设默认才跟着自动定位标出的项目，再没有就用上次的。已经在新对话页就沿用正选着的 */
 const newAt=()=>page==="files"?where:proj||(view==="new"?freshAt:defAt()||(magnet()&&aimed&&!(current()?.missing&&current().cwd===aimed)?aimed:""));
 function defAt(){return localStorage.newDir||""}
@@ -4160,8 +4899,8 @@ function drawHomeExtra(){
 function drawNew(){
   const isCC=fam(freshKind)==="claude",canMod=hasModel(freshKind),who=agentName(freshKind),mine=latest[freshKind]||"",t=$("#text"),d=$("#dir"),shut=$("#say").hidden||$("#box").hidden,at=freshAt||defAt()||latest.cwd||"~";
   $("#say").hidden=$("#box").hidden=$("#newmeta").hidden=false;$("#where").hidden=true;$("#editnote").hidden=inside||!editBanner.new;if(shut)grow();$("#why").textContent="";
-  if(focusEnd==="new"){focusEnd="";freshFocus=false;t.focus();const len=t.value.length;try{t.setSelectionRange(len,len)}catch{}}for(const x of["#esc","#stop","#show","#squeeze","#model"])$(x).hidden=true;$("#skillgo").hidden=!(isCC||freshKind==="dsh");$("#freshterm").hidden=false;
-  t.placeholder=isCC||freshKind==="dsh"?"写下要做的事，/ 用技能，@ 引用别的对话":"写下要做的事，@ 引用别的对话";t.setAttribute("aria-label","发给 "+who+" 的内容");
+  if(focusEnd==="new"){focusEnd="";freshFocus=false;t.focus();const len=t.value.length;try{t.setSelectionRange(len,len)}catch{}}for(const x of["#esc","#stop","#show","#squeeze","#model"])$(x).hidden=true;$("#skillgo").hidden=!(isCC||freshKind==="dsh");$("#freshterm").hidden=PHONE;
+  t.placeholder=isPhoneUI()?"写下要做的事…":isCC||freshKind==="dsh"?"写下要做的事，/ 用技能，@ 引用别的对话":"写下要做的事，@ 引用别的对话";t.setAttribute("aria-label","发给 "+who+" 的内容");
   if(!(document.activeElement===d&&d.matches(":open"))){const top=places.filter(x=>!x.missing).map(x=>x.path),dirs=[...new Set([at,...homePool().filter(r=>!r.missing&&r.cwd).map(r=>r.cwd),"~"])].filter(c=>!top.includes(c)),key=JSON.stringify([top,dirs]);
     if(d.dataset.key!==key){d.dataset.key=key;const opt=c=>{const o=el("option","",c==="~"?"~（个人目录）":c);o.value=c;return o},grp=(n,l)=>{const g=el("optgroup");g.label=n;g.append(...l.map(opt));return g};d.replaceChildren(...(top.length?[grp("置顶",top)]:[]),grp("用过的",dirs))}if(d.value!==at)d.value=at}
   const s=$("#model");s.classList.remove("new");s.disabled=false;s.title="用哪个模型";
@@ -4176,7 +4915,9 @@ function drawNew(){
       options(s,[["","默认模型"],...models.map(([a,id])=>[a,pretty(id||a)])],freshModel??(models.find(m=>mine&&m.includes(mine))?.[0]||""))}}
   $("#hint").textContent="";
   drawNewMeta(d.value||at,canMod,mine);
-  $("#send").textContent="发送";$("#send").disabled=$("#freshterm").disabled=freshBusy;if(!ready("new",t)||held("new").some(f=>!f.path))$("#send").disabled=true;
+  const sb=$("#send"),canGo=!freshBusy&&ready("new",t)&&held("new").every(f=>f.path);
+  sb.classList.remove("mstop");sb.disabled=!canGo;$("#freshterm").disabled=freshBusy;
+  if(isPhoneUI()){sb.setAttribute("aria-label","发送");sb.replaceChildren(icon("sendup"))}else{sb.removeAttribute("aria-label");sb.textContent="发送"}
   drawHomeExtra()}
 $("#where").prepend(icon("folder"));$("#dir").onchange=()=>{freshAt=$("#dir").value;$("#text").focus()};
 $("#dirgo").onclick=()=>openBrowse("dir",$("#dir").value,p=>{freshAt=p;composer();$("#text").focus()});
@@ -4212,15 +4953,128 @@ $("#napafter").onchange=async e=>{
   try{const res=await api("/api/nap",{after:next});napAfter=res.after;sel.value=String(napAfter);toast(res.message);last="";load(true)}
   catch(err){sel.value=String(prev);toast(err.message,true)}
   finally{napSaving=false}};
+let phoneOk=false,phoneOn=false,phData=null,phPoll=0,phTick=0,phKnown=null,phBusy=false,phUntil=0,phJoined=false;
+function syncPhone(info){
+  phoneOk=!PHONE&&!!(info&&typeof info==="object"&&typeof info.on==="boolean");
+  $("#phoneset").hidden=!phoneOk;
+  if(!phoneOk)return;
+  phoneOn=info.on;
+  $("#phonego").textContent=phoneOn?"管理…":"打开…";
+}
+function qrSvg(mat){
+  const N="http://www.w3.org/2000/svg",n=mat.length,pad=4,sz=n+pad*2,s=document.createElementNS(N,"svg"),bg=document.createElementNS(N,"rect"),p=document.createElementNS(N,"path");
+  s.setAttribute("viewBox",`0 0 ${sz} ${sz}`);s.setAttribute("role","img");s.setAttribute("aria-label","扫码连接二维码");
+  bg.setAttribute("width",sz);bg.setAttribute("height",sz);bg.setAttribute("fill","#fff");
+  let d="";for(let r=0;r<n;r++){const row=mat[r];for(let c=0;c<n;c++)if(row[c]==="1")d+=`M${c+pad} ${r+pad}h1v1h-1z`}
+  p.setAttribute("d",d);p.setAttribute("fill","#000");s.append(bg,p);return s;
+}
+function phFmtLeft(sec){const m=Math.floor(sec/60),s=sec%60;return m?`${m} 分 ${String(s).padStart(2,"0")} 秒后过期`:`${s} 秒后过期`}
+function drawPhoneLeft(){
+  const d=phData;if(!d||!d.on||!d.url)return;
+  const left=d.code?Math.max(0,Math.ceil((phUntil-Date.now())/1000)):0;
+  const lf=$("#phleft"),qrEl=$("#phqr");
+  if(d.code&&left>0){
+    lf.replaceChildren(el("span","",phFmtLeft(left)));
+  }else{
+    if(d.code){d.code="";d.qr=[]}
+    const mode=phJoined?"__joined__":"__exp__";
+    if(qrEl.dataset.key!==mode){
+      qrEl.dataset.key=mode;
+      const box=el("div","ph-exp");box.append(el("span","",phJoined?"已配对成功":"二维码已过期"));
+      const b=el("button","btn","换一个");b.type="button";b.onclick=()=>phoneCode();box.append(b);
+      qrEl.replaceChildren(box);
+    }
+    lf.replaceChildren();
+  }
+}
+function drawPhone(){
+  const d=phData;if(!d)return;
+  phoneOn=!!d.on;$("#phonego").textContent=phoneOn?"管理…":"打开…";
+  $("#phoneon").checked=!!d.on;$("#phoneon").disabled=phBusy;
+  $("#pherr").hidden=!d.error;$("#pherr").textContent=d.error||"";
+  const showQr=!!(d.on&&d.url);$("#phbox").hidden=!showQr;
+  if(showQr){
+    $("#phurl").textContent=d.url;
+    if(d.code&&Array.isArray(d.qr)&&d.qr.length&&d.left>0){
+      phJoined=false;
+      const key=d.code+"|"+d.url;
+      if($("#phqr").dataset.key!==key){$("#phqr").dataset.key=key;$("#phqr").replaceChildren(qrSvg(d.qr))}
+    }
+    drawPhoneLeft();
+  }
+  const devs=Array.isArray(d.devices)?d.devices:[],list=$("#phlist");
+  if(!devs.length){list.replaceChildren(el("p","ph-empty","还没有配对的手机"));return}
+  list.replaceChildren(...devs.map(dev=>{
+    const row=el("div","ph-dev"),info=el("span"),nm=el("b","",dev.name),sub=el("small","",(dev.online?"在线 · ":"")+"上次使用："+when(dev.seen*1000)),btn=el("button","btn","取消配对");
+    btn.type="button";btn.onclick=()=>ask("取消配对？",dev.name,"","取消后这台手机会立刻断开，想再看需要重新扫码。","取消配对",()=>phoneDrop(dev.id));
+    info.append(nm,sub);row.append(info,btn);return row;
+  }));
+}
+function applyPhone(d,checkNew){
+  const prevKnown=phKnown,devs=Array.isArray(d.devices)?d.devices:[];
+  if(checkNew&&prevKnown){
+    for(const dev of devs)if(!prevKnown.has(dev.id)){phJoined=true;toast(dev.name+" 已连接")}
+  }
+  phKnown=new Set(devs.map(x=>x.id));
+  phData=d;phUntil=d.code&&d.left>0?Date.now()+d.left*1000:0;
+  drawPhone();
+}
+function stopPhoneTimers(){clearInterval(phPoll);phPoll=0;clearInterval(phTick);phTick=0}
+async function pollPhone(){
+  if(!phoneOk||!$("#phone").open||phBusy)return;
+  try{applyPhone(await api("/api/phone"),true)}catch{}
+}
+async function phoneCode(){
+  if(!phoneOk||phBusy)return;phBusy=true;phJoined=false;drawPhone();
+  try{applyPhone(await api("/api/phone",{do:"code"}),false)}catch(e){toast(e.message,true)}
+  finally{phBusy=false;drawPhone()}
+}
+async function phoneDrop(id){
+  if(!phoneOk)return;phBusy=true;drawPhone();
+  try{applyPhone(await api("/api/phone",{do:"drop",id}),false);toast("已取消配对");last="";load(true)}
+  catch(e){toast(e.message,true)}finally{phBusy=false;drawPhone()}
+}
+async function openPhone(){
+  if(!phoneOk)return;
+  $("#settings").close();$("#pherr").hidden=true;$("#phbox").hidden=true;$("#phqr").dataset.key="";$("#phlist").replaceChildren(el("p","ph-empty","正在读取…"));
+  phKnown=null;phData=null;phJoined=false;$("#phone").showModal();
+  try{
+    let d=await api("/api/phone");
+    if(d.on&&!d.code&&d.url)d=await api("/api/phone",{do:"code"});
+    applyPhone(d,false);
+  }catch(e){toast(e.message,true)}
+  stopPhoneTimers();
+  phPoll=setInterval(pollPhone,2000);
+  phTick=setInterval(drawPhoneLeft,1000);
+}
+$("#phonego").onclick=openPhone;
+$("#phoneoff").onclick=()=>$("#phone").close();
+$("#phone").addEventListener("close",()=>{
+  stopPhoneTimers();
+  const hadCode=!!(phData&&phData.code);
+  if(hadCode&&phoneOk)api("/api/phone",{do:"nocode"}).catch(()=>{});
+});
+$("#phoneon").onchange=async e=>{
+  if(!phoneOk||phBusy)return;
+  const want=e.target.checked;phBusy=true;drawPhone();
+  try{
+    let d=await api("/api/phone",{do:want?"on":"off"});
+    if(want&&d.on&&!d.code&&d.url)d=await api("/api/phone",{do:"code"});
+    applyPhone(d,false);last="";load(true);
+  }catch(err){e.target.checked=!want;toast(err.message,true)}
+  finally{phBusy=false;drawPhone()}
+};
+$("#phcopy").onclick=()=>{if(phData&&phData.url)navigator.clipboard.writeText(phData.url).then(()=>toast("已复制地址"),()=>toast("没能复制",true))};
 async function load(force){
   if(stopped)return;const n=++seq;
   try{const d=await api("/api/list?q="+encodeURIComponent(page==="files"||page==="lib"||ft?"":$("#q").value)+"&dq="+encodeURIComponent(docFind)+"&auto="+($("#auto").checked?1:0)+"&id="+(view==="new"?"":view)+"&v="+(force===true?"":last));if(n!==seq)return;
-    if(d.same){if(trackDone(true))draw();return}
+    if(d.same){gotAt=Date.now();if(trackDone(true))draw();return}
     syncPlatform(d.os);
     if(Array.isArray(d.agents))syncAgents(d.agents);
     if(Array.isArray(d.pi_models))piModels=d.pi_models;
     if(Array.isArray(d.dsh_models)&&d.dsh_models.length)dshModels=d.dsh_models;
     syncNap(d.nap);
+    syncPhone(d.phone);
     tasksOn=!!d.tasks;gitOn=!!d.repos;if(forceOk!==!!d.force){forceOk=!!d.force;headKey=""}rows=d.rows;if(!page&&!ft&&!$("#q").value.trim())allRows=d.rows;trash=d.trash;
     liveOk=Array.isArray(d.live);liveList=liveOk?d.live:(allRows.length?allRows:rows).filter(r=>r.running||r.web);
     lostOk=Array.isArray(d.lost);lostIds=lostOk?d.lost:[];
@@ -4231,8 +5085,8 @@ async function load(force){
       for(const k of Object.keys(taskCache))if(k!==view||doc!=="tasks"){const a=taskCounts[k],b=d.tasks[k];if(JSON.stringify(a)!==JSON.stringify(b))delete taskCache[k]}
       taskCounts=d.tasks;
     }
-    $("#quit").textContent=webs||shells.length?"停止服务（网页里开着 "+(webs+shells.length)+" 个）":"停止服务";last=d.v;if(waitCwd.length){const w=waitCwd;waitCwd=[];queuePaths(w)}trackDone(false);draw();refreshBars();if(doc==="side"&&$("#notetop").dataset.key!==sideKey())sideHead()}
-  catch(e){if(n===seq)toast(e instanceof TypeError?"服务已停止，请重新双击“对话管理”打开":e.message,true)}}
+    $("#quit").textContent=webs||shells.length?"停止服务（网页里开着 "+(webs+shells.length)+" 个）":"停止服务";last=d.v;gotAt=Date.now();if(waitCwd.length){const w=waitCwd;waitCwd=[];queuePaths(w)}trackDone(false);draw();refreshBars();if(doc==="side"&&$("#notetop").dataset.key!==sideKey())sideHead()}
+  catch(e){if(n===seq&&!(e instanceof TypeError&&netDown))toast(e instanceof TypeError?"服务已停止，请重新双击“对话管理”打开":e.message,true)}}
 $("#multi").onclick=()=>{picking?leave():picking=true;draw()};
 $("#pickoff").onclick=()=>{if(working)halt=true;else{leave();draw()}};
 $("#pickarch").onclick=()=>batch([...picked.values()],src==="arch"?"unarch":"arch");
@@ -4255,7 +5109,7 @@ $("#ping").onchange=async e=>{
 $("#quit").onclick=()=>{$("#settings").close();webs||shells.length?ask("停止服务？","网页里还开着 "+[webs&&webs+" 个对话",shells.length&&shells.length+" 个终端"].filter(Boolean).join("、"),"","它们会一起结束，正在做的事会中断，已有记录会保留。","停止",quit):quit()};
 const quit=async()=>{await api("/api/quit",{});stopped=true;closeScreen();$("#say").hidden=true;$("#main").replaceChildren(el("p","empty","服务已停止，双击“对话管理”可再次打开"))};
 addEventListener("keydown",e=>{if(e.isComposing||e.keyCode===229||e.metaKey||e.ctrlKey||e.altKey)return;if(e.target.closest?.("input,textarea,select,dialog,#xt,[contenteditable]"))return;if(document.querySelector("dialog[open]")||$("#pop")||menu)return;if(e.key==="/"){e.preventDefault();$("#q").focus()}else if(!inside&&(e.key==="n"||e.key==="N")){e.preventDefault();fresh(newAt())}});
-document.addEventListener("visibilitychange",()=>{if(document.hidden){stopTasksPoll();stopGitPoll()}else{readChat(view);if(!peek)load(true);if(doc==="tasks"&&view&&view!=="new")fetchTasks(view,true);if(doc==="git"&&gitDir)fetchGit(gitDir,false)}});
+document.addEventListener("visibilitychange",()=>{if(document.hidden){stopTasksPoll();stopGitPoll()}else{wakeResume();if(doc==="tasks"&&view&&view!=="new")fetchTasks(view,true);if(doc==="git"&&gitDir)fetchGit(gitDir,false)}});
 /* ---------- Agent 管理弹窗与表单 ---------- */
 const AG_COLORS=["#4d6bfe","#615ced","#e8385d","#0f766e","#2f5bea","#16181d","#ff6900"];
 let agData=null,afMode="add",afEditId="",afBuiltin=false,afColor=AG_COLORS[0],afMarkTouched=false;
@@ -4433,11 +5287,12 @@ function drawLibNav(){
   const b=el("button","item");b.append(icon("library"),el("b","","资料空间"));if(n!=="")b.append(el("small","",n));
   b.setAttribute("aria-pressed",on);
   b.onclick=()=>{
+    closeDrawer(true);
     if(page==="lib"){
       const hadQ=$("#q").value.trim();
-      if(libCwd||libSet){libTab="";$("#q").value="";location.hash="lib"}
+      if(libCwd||libSet){libTab="";$("#q").value="";goHash("lib")}
       else if(libTab||hadQ){libTab="";$("#q").value="";fetchLib(false,true)}
-    }else location.hash="lib"};
+    }else goHash("lib")};
   box.replaceChildren(b)}
 async function fetchLibCount(){
   if(stopped||inside)return;
@@ -4536,9 +5391,9 @@ function libSetMenu(e,ids,currentSetIds=[]){
   popMenu(e,rows_)}
 function libProjMenu(e,p){
   const list=[
-    ["打开项目",()=>{location.hash=libHashOf(p.cwd||"__none__","")}],
+    ["打开项目",()=>{goHash(libHashOf(p.cwd||"__none__",""))}],
     p.cwd&&["在这里新对话",()=>fresh(p.cwd,libKindFor(p.cwd))],
-    p.cwd&&["在"+FM()+"中显示目录",()=>diskDo("reveal",p.cwd)],
+    !PHONE&&p.cwd&&["在"+FM()+"中显示目录",()=>diskDo("reveal",p.cwd)],
   ].filter(Boolean);
   popMenu(e,list)}
 function libSetAlbumMenu(e,s){
@@ -4552,11 +5407,11 @@ function libSetAlbumMenu(e,s){
 function libItemMenu(e,it,pool){
   const list=[
     !it.missing&&["打开",()=>libOpen(it,pool)],
-    !it.missing&&["用默认程序打开",()=>diskDo("view",it.path)],
-    !it.missing&&["在"+FM()+"中显示",()=>diskDo("reveal",it.path)],
-    ["复制路径",()=>navigator.clipboard.writeText(it.path).then(()=>toast("已复制路径"),()=>toast("没能复制",true))],
+    !PHONE&&!it.missing&&["用默认程序打开",()=>diskDo("view",it.path)],
+    !PHONE&&!it.missing&&["在"+FM()+"中显示",()=>diskDo("reveal",it.path)],
+    ["复制路径",()=>copyText(it.path,"已复制路径")],
     !it.missing&&canAttach()&&["加到输入框",()=>{attach(view,[{name:it.name,size:it.size,dir:false,path:it.path}]);$("#text").focus()}],
-    it.sid&&["看来源对话",()=>{location.hash=it.sid}],
+    it.sid&&["看来源对话",()=>{goHash(it.sid)}],
     null,
     ["加入合集 ▸",ev=>libSetMenu(ev,[it.id],it.sets)],
     ["改项目…",()=>openBrowse("dir",it.cwd||"~",p=>libAct({do:"project",ids:[it.id],cwd:p}))],
@@ -4589,7 +5444,7 @@ function drawLibBar(){
   const pool=libIsAlbumMode()?libRecent:libItems;
   const ids=[...libSel],one=n===1?pool.find(x=>x.id===ids[0]):null;
   const bSet=el("button","btn","加入合集");bSet.onclick=e=>libSetMenu(e,ids,one?one.sets:[]);
-  const bRev=one&&!one.missing?el("button","btn","在"+FM()+"中显示"):null;if(bRev)bRev.onclick=()=>diskDo("reveal",one.path);
+  const bRev=!PHONE&&one&&!one.missing?el("button","btn","在"+FM()+"中显示"):null;if(bRev)bRev.onclick=()=>diskDo("reveal",one.path);
   const bHide=el("button","btn del","移出");bHide.onclick=()=>libHide(ids);
   const bOff=el("button","btn","取消");bOff.onclick=()=>{libSel.clear();libAnchor=null;drawLib(true);drawLibBar()};
   bar.replaceChildren(el("b","","已选 "+n+" 个"),bSet,...(bRev?[bRev]:[]),bHide,bOff)}

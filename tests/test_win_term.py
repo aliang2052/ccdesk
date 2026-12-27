@@ -15,7 +15,7 @@ if sys.platform == "win32" and __name__ == "__main__":
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-import conpty, ipc, keeper, plat, term
+import conpty, ipc, keeper, plat, term, dshcli, queue, osapi
 
 
 class Isolated(unittest.TestCase):
@@ -72,7 +72,9 @@ class Resolve(Isolated):
             argv = plat.resolve([str(cmd), "--", "two words", ""], self.env)
             self.assertEqual(argv[1:], ["/d", "/v:off", "/c", "call", str(cmd), "--", "two words", ""])
             self.assertIn('"two words"', subprocess.list2cmdline(argv))
-            for arg in ('"&calc', "&", "|", "%foo%", "!", "^", "\r", "\n", "\0", ">", "<", "a b\\", "()", "x"*8192):
+            args = plat.resolve([str(cmd), "--model=a,b", "标点，。！？：“中文”"], self.env)
+            self.assertTrue(plat.command_line(args).endswith('"--model=a,b" "标点，。！？：“中文”"'))
+            for arg in ('"&calc', "&", "|", "%foo%", "!", "^", "\r", "\n", "\0", ">", "<", "a b\\", "x"*8192):
                 with self.subTest(arg=arg[:20]), self.assertRaises(OSError):
                     plat.resolve([str(cmd), arg], self.env)
 
@@ -84,6 +86,56 @@ class Resolve(Isolated):
 
 
 class Channel(Isolated):
+    def test_publish_retry(self):
+        with mock.patch.object(sys, "platform", "win32"), mock.patch.object(osapi.os, "replace", side_effect=[PermissionError(), None]) as replace:
+            ipc.publish(self.path, 11111, bytes(32))
+            self.assertEqual(replace.call_count, 2)
+
+    def test_unpublish_busy(self):
+        key = bytes(32)
+        ipc.publish(self.path, 12345, key)
+        ipc.unpublish(self.path, 12345, b"x" * 32)
+        self.assertTrue(self.path.exists())
+        unlink = self.path.unlink
+        with mock.patch.object(Path, "unlink", side_effect=[PermissionError(), None]) as remove:
+            ipc.unpublish(self.path, 12345, key)
+            self.assertEqual(remove.call_count, 2)
+        unlink()
+
+    def test_keeper_retry(self):
+        client = term._KeeperClient()
+        with mock.patch.object(term, "WIN", True), mock.patch.object(client, "_spawn_daemon") as spawn, \
+             mock.patch.object(client, "_connect", side_effect=[OSError(), TimeoutError(), mock.Mock()]) as connect:
+            self.assertTrue(client.ensure())
+            self.assertLess(connect.call_args.args[0], 1)
+            spawn.assert_called_once()
+            client.close()
+
+    def test_paste_failure(self):
+        t = object.__new__(term.Term)
+        t.alive, t.kid, t._wsock, t._in_paste = True, "id", mock.Mock(), True
+        with mock.patch.object(term, "WIN", True), mock.patch.object(term._keeper, "open_writer", return_value=mock.MagicMock()), \
+             mock.patch.object(term, "_recv_frame", side_effect=[(term.T_JSON, b'{"ok":true}'), TimeoutError()]), \
+             mock.patch.object(term, "_send_frame") as send:
+            with self.assertRaisesRegex(term.InputError, "超时"): t.put(b"a"*65536)
+            self.assertFalse(t._in_paste)
+            self.assertTrue(send.call_args.args[-1].endswith(b"\x1b[201~"))
+            self.assertIsNone(t._wsock)
+        t._wsock = mock.Mock()
+        with mock.patch.object(term, "_recv_frame", return_value=(term.T_JSON, '{"err":"输入过多"}'.encode())):
+            with self.assertRaisesRegex(term.InputError, "输入过多"): t._put_win(b"hello")
+
+    def test_door_repair(self):
+        with mock.patch.multiple(term, WIN=True, DOOR=self.path, ipc=ipc, create=True):
+            srv = term.serve_guests()
+            try:
+                old = ipc.address(self.path)
+                self.path.unlink()
+                self.until(self.path.exists, 4)
+                self.assertEqual(ipc.address(self.path), old)
+            finally:
+                srv.close()
+
     def test_guest(self):
         self.enterContext(mock.patch.object(ipc, "TIMEOUT", 0.25))
         srv, key = ipc.listen(self.path)
@@ -241,6 +293,22 @@ class Pipes(Isolated):
         t.join(2)
         self.assertEqual(got, b"\x1b[1;4R\x1b[0n")
 
+    def test_query_wakeup(self):
+        self.b.reply(b"x"*4096)
+        self.b.reply(b"\x03")
+        self.assertEqual(self.b.queries.feed(b"\x1b[=0c", lambda data: self.assertEqual(data, b"\x1bP!|00000000\x1b\\")), b"")
+        data = bytearray()
+        def receive():
+            while len(data) < 4097:
+                part = os.read(self.input, 8192)
+                if not part: break
+                data.extend(part)
+        t = threading.Thread(target=receive, daemon=True)
+        t.start()
+        t.join(2)
+        self.assertEqual(data.count(3), 1)
+        self.assertEqual(data.count(120), 4096)
+
     def test_close_full(self):
         self.b.sock.sendall(b"x" * 65536)
         self.b.close()
@@ -260,7 +328,6 @@ class FakeKernel(Isolated):
         self.assertEqual(ct.sizeof(conpty.ProcessInfo), 24 if wide else 16)
         self.assertEqual(ct.sizeof(plat.Limits), 144 if wide else 112)
         self.assertEqual(plat.Accounting.active.offset, 40)
-        self.assertEqual(ct.sizeof(plat.ThreadEntry), 28)
         self.assertEqual(ct.sizeof(plat.Entry), 568 if wide else 556)
 
     def test_vt(self):
@@ -285,7 +352,7 @@ class FakeKernel(Isolated):
         k.WriteConsoleW.side_effect = write
         with mock.patch.object(plat, "kernel", k), mock.patch.dict(sys.modules, msvcrt=mock.Mock(get_osfhandle=lambda n: 10+n)):
             with conpty.Console() as c:
-                self.assertEqual(modes, {10: 0x280, 11: 5})
+                self.assertEqual(modes, {10: 0x280, 11: 13})
                 c.listen(got.append)
                 self.until(lambda: len(got) == 2)
                 self.assertEqual(got, ["\x03中文📗".encode(), b""])
@@ -318,24 +385,78 @@ class FakeKernel(Isolated):
         k.TerminateProcess.assert_called_once_with(11, 1)
         self.assertEqual(k.ResumeThread.call_count, 1)
 
+    def test_disconnect_order(self):
+        p = object.__new__(conpty.Process)
+        p.k, p.job, p.pi, p.bridge = mock.Mock(), mock.Mock(), mock.Mock(), mock.Mock()
+        p.done, p.disconnected = threading.Event(), threading.Event()
+        p.lock, p.pc = threading.Lock(), 12
+        p.job.pids.side_effect = [[101], []]
+        p.k.WaitForSingleObject.return_value = 0
+        p.k.ClosePseudoConsole.side_effect = lambda pc: self.assertFalse(p.done.is_set())
+        p._wait()
+        self.assertTrue(p.done.is_set())
+        self.assertEqual(p.job.pids.call_count, 2)
+        p.close()
+        p.k.ClosePseudoConsole.assert_called_once_with(12)
+
     def test_resume_owner(self):
-        k = mock.Mock()
-        k.CreateToolhelp32Snapshot.return_value = 19
-        def first(snap, entry):
-            entry._obj.owner, entry._obj.tid = 5, 6
-            return True
-        k.Thread32First.side_effect = first
-        k.Thread32Next.return_value = False
-        k.OpenThread.return_value = 7
-        k.GetProcessIdOfThread.return_value = 8
+        k, job = mock.Mock(), mock.Mock()
         k.ResumeThread.return_value = 1
         with mock.patch.object(plat, "kernel", k):
-            with self.assertRaises(OSError): plat._resume(5)
-            k.ResumeThread.assert_not_called()
-            k.GetProcessIdOfThread.return_value = 5
-            plat._resume(5)
+            plat._resume(job, 5, 6, 7)
+            job.assign.assert_called_once_with(5, 6)
             k.ResumeThread.assert_called_once_with(7)
-            self.assertEqual(k.CloseHandle.call_count, 4)
+            k.CloseHandle.assert_called_once_with(7)
+            job.assign.side_effect = OSError("job")
+            with self.assertRaises(OSError): plat._resume(job, 8, 9, 10)
+            k.TerminateProcess.assert_called_once_with(9, 1)
+            k.CloseHandle.assert_called_with(10)
+
+    def test_job_registration(self):
+        k = mock.Mock()
+        def query(h, info, buf, size, out):
+            self.assertEqual(info, 3)
+            (plat.D * 2).from_buffer(buf)[:] = (18 if size < 8 + 18 * ct.sizeof(plat.SIZE) else 3, 3)
+            (plat.SIZE * 3).from_buffer(buf, 8)[:] = [10, 20, 30]
+            return True
+        k.QueryInformationJobObject.side_effect = query
+        t = object.__new__(term.Term)
+        t.kid, t.kind, t.sid, t.known, t.ready = None, "claude", "abc", True, False
+        t.proc = mock.Mock()
+        t.proc.job = object.__new__(plat.Job)
+        t.proc.job.handle = 1
+        with mock.patch.object(plat, "kernel", k):
+            self.assertEqual(t._job_pids(), [10, 20, 30])
+            self.assertEqual(k.QueryInformationJobObject.call_count, 2)
+            reg = {20: dict(pid=20, sessionId="abc"), 30: dict(pid=30, sessionId="other")}
+            self.assertEqual(t._registration(reg.get)["pid"], 20)
+            reg[20]["sessionId"] = "new"
+            self.assertEqual(t._registration(reg.get)["sessionId"], "new")
+            t._owner = None
+            self.assertEqual(t._registration(reg.get), {})
+        t.kid = "k"
+        with mock.patch.object(term._keeper, "call", return_value={"ok": True, "pids":[10,20]}):
+            self.assertEqual(t._job_pids(), [10,20])
+
+    def test_dsh_tail(self):
+        d = dshcli.DshClient()
+        self.addCleanup(d.sel.close)
+        d.proc, d.events, d._err_done = mock.Mock(), queue.Queue(), False
+        p = d.proc
+        p.wait.return_value = 7
+        for chunk in ("失败".encode(), b""):
+            d.events.put((p, p.stderr, chunk))
+        with mock.patch.multiple(dshcli, WIN=True, queue=queue, create=True), mock.patch.object(d, "_print_line") as log:
+            d._on_proc_exit()
+            p.kill.assert_not_called()
+            self.assertIn("退出码 7", str(log.call_args_list))
+            self.assertIn("失败", str(log.call_args_list))
+        d.running = True
+        handler = conpty.CloseHandler(d)
+        handler.finished.set()
+        self.assertFalse(handler.handle(0))
+        self.assertTrue(handler.handle(2))
+        self.assertFalse(d.running)
 
     def test_pid_reuse(self):
         k, killed = mock.Mock(), []
@@ -367,10 +488,12 @@ class Windows(Isolated):
         self.addCleanup(self.cleanup_keeper)
 
     def cleanup_keeper(self):
-        if self.path.exists():
-            term.stop_keeper()
-            self.until(lambda: not self.path.exists(), 6)
-        self.client.close()
+        try:
+            if self.path.exists():
+                self.assertTrue(term.stop_keeper(), "托管进程未退出")
+                self.assertFalse(self.path.exists(), "托管地址未删除")
+        finally:
+            self.client.close()
 
     def python(self, code):
         return [sys.executable, "-I", "-X", "utf8", "-u", "-c", code]
@@ -439,6 +562,27 @@ class Windows(Isolated):
         self.assertEqual(plat.kernel.WaitForSingleObject(handle, 0), 258)
         return handle
 
+    def test_batch_argv(self):
+        cmd = self.home / "路径 (test).cmd"
+        cmd.write_bytes(b'@echo off\r\n"%PYTEST_EXE%" -I -X utf8 -c "import sys;print(repr(sys.argv[1:]))" %*\r\n')
+        args = ["--key=x,y", "你好，世界！", "a b", ""]
+        env = dict(term.environment(), PYTEST_EXE=sys.executable)
+        p = plat.PipeProcess([str(cmd), *args], env, self.home)
+        try:
+            out, _ = p.communicate("", timeout=10)
+            self.assertEqual(out.strip(), repr(args))
+            self.assertIsNone(p.job.handle)
+        finally:
+            p.kill()
+            p.wait(timeout=5)
+
+    def test_wrapper_tail(self):
+        child = "import time;open('ready','wb').close();time.sleep(.05);print(123456789)"
+        p = self.start(self.python("import os,subprocess,sys,time;"
+                                   f"subprocess.Popen([sys.executable,'-I','-X','utf8','-c',{child!r}])\n"
+                                   "while not os.path.exists('ready'):time.sleep(.005)"))
+        self.assertIn(b"123456789", self.drain(p))
+
     def test_pipe_process(self):
         p = plat.PipeProcess(self.python("print(input()[::-1])"), term.environment(), self.home)
         try:
@@ -452,6 +596,7 @@ class Windows(Isolated):
         p = self.start(self.child_cmd())
         h = self.child_handle()
         self.assertTrue(p.job.busy())
+        self.assertIn(int((self.home / "child").read_bytes()), p.job.pids())
         p.signal(15)
         self.assertTrue(p.done.wait(7))
         self.assertEqual(plat.kernel.WaitForSingleObject(h, 5000), 0)
@@ -463,6 +608,7 @@ class Windows(Isolated):
                                   meta=json.dumps(dict(sid="abc", kind="shell", cwd=str(self.home)))))
         self.assertTrue(r["ok"], r)
         kid = r["id"]
+        self.assertIn(r["pid"], self.client.call(dict(op="pids", id=kid))["pids"])
         with self.client.open_stream(kid)[0] as s:
             s.settimeout(15)
             data = bytearray()
