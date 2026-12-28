@@ -1,5 +1,5 @@
 """Agent 登记表：统一管理内置（claude/codex/agy/pi/dsh）和自定义的套壳 Claude。"""
-import json, os, re, shutil, threading
+import json, os, re, shutil, subprocess, threading
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -13,6 +13,7 @@ COLOR_RE = re.compile(r"\A#[0-9a-fA-F]{6}\Z")
 PROXY_RE = re.compile(r"\A(?:http|https|socks5h?)://[A-Za-z0-9_.:-]+\Z")
 
 BUILTIN_IDS = ("claude", "codex", "agy", "pi", "dsh")
+CMD_SETTABLE = ("claude", "codex", "agy", "pi")  # 内置里可以换启动命令的
 SUGGEST = (
     (re.compile(r"deepseek", re.I), ("DeepSeek", "#4d6bfe", "D")),
     (re.compile(r"qwen", re.I), ("千问", "#615ced", "千")),
@@ -73,6 +74,11 @@ def _builtins(bmap):
         proxy = cfg.get("proxy") if isinstance(cfg.get("proxy"), str) else ""
         if proxy and not PROXY_RE.fullmatch(proxy):
             proxy = ""
+        if aid in CMD_SETTABLE and cfg.get("command"):
+            try:
+                cmd = _validate_command(cfg["command"])
+            except Problem:
+                pass  # 写错了就用标准命令，_load 会提示
         out[aid] = {
             "id": aid, "name": name, "family": fam, "builtin": True,
             "command": cmd, "dir": str(root), "color": color, "mark": mark, "proxy": proxy,
@@ -89,6 +95,15 @@ def _validate_proxy(proxy):
     if proxy and not PROXY_RE.fullmatch(proxy):
         raise Problem("代理格式不对，只支持 http/https/socks5://主机:端口，不能带账号密码")
     return proxy
+
+
+def _validate_command(cmd):
+    if not isinstance(cmd, str) or not CMD_RE.fullmatch(cmd.strip()) or cmd.strip() in (".", "..") or "/../" in cmd or cmd.endswith("/.."):
+        raise Problem("命令只能是一个程序名或路径，不能带空格和参数")
+    cmd = cmd.strip()
+    if cmd.startswith("-"):
+        raise Problem("命令不能以 - 开头")
+    return cmd
 
 
 def _validate_custom(item, used_ids, used_dirs, require_dir=True):
@@ -108,10 +123,7 @@ def _validate_custom(item, used_ids, used_dirs, require_dir=True):
     if not isinstance(name, str) or not (1 <= len(name.strip()) <= 20):
         raise Problem("名字需要 1–20 个字")
     name = name.strip()
-    cmd = item.get("command")
-    if not isinstance(cmd, str) or not CMD_RE.fullmatch(cmd.strip()) or cmd.strip() in (".", "..") or "/../" in cmd or cmd.endswith("/.."):
-        raise Problem("命令只能是一个程序名或路径，不能带空格和参数")
-    cmd = cmd.strip()
+    cmd = _validate_command(item.get("command"))
     raw_dir = item.get("dir")
     if not isinstance(raw_dir, str) or not (raw_dir.strip().startswith("/") or raw_dir.strip() == "~" or raw_dir.strip().startswith("~/")):
         raise Problem("对话目录必须是绝对路径或以 ~ 开头")
@@ -167,6 +179,11 @@ def _load():
             p = bcfg.get("proxy")
             if p not in (None, "") and (not isinstance(p, str) or not PROXY_RE.fullmatch(p.strip())):
                 probs.append(f"内置 {bid} 的代理格式不对，已忽略")
+            if bid in CMD_SETTABLE and bcfg.get("command"):
+                try:
+                    _validate_command(bcfg["command"])
+                except Problem:
+                    probs.append(f"内置 {bid} 的命令格式不对，已改用标准命令")
     bi = _builtins(bmap)
     used_ids = set(BUILTIN_IDS)
     used_dirs = {os.path.realpath(bi["claude"]["dir"])}
@@ -244,14 +261,39 @@ def argv(aid, args):
     if not a or not out:
         return out
     cmd = _expand(a["command"]) if a["command"].startswith("~") else a["command"]
-    # agy 可能是 ["agyp", ...] 或 ["env", ..., "agy", ...]，dsh 用 python3 -I dshcli.py 启动，不替换 out[0]
-    if not (aid == "agy" and out[0] in ("agyp", "env")) and aid != "dsh":
+    # dsh 用 python3 -I dshcli.py 启动，不替换 out[0]
+    if aid != "dsh":
         out[0] = cmd
     proxy = a.get("proxy") or ""
     if proxy:
         env = ["/usr/bin/env", *(f"{k}={proxy}" for k in PROXY_KEYS), f"NO_PROXY={NO_PROXY}", f"no_proxy={NO_PROXY}"]
         out = env + out
     return out
+
+
+_login = {"path": "", "state": ""}
+
+
+def _login_path():
+    """用户自己终端里的 PATH：工具可能装在 npm、bun、volta 等各种目录。后台查一次，没查完返回 None。"""
+    with _lock:
+        if _login["state"]:
+            return _login["path"] if _login["state"] == "done" else None
+        _login["state"] = "busy"
+
+    def look():
+        path = ""
+        try:
+            out = subprocess.run(["/bin/zsh", "-lic", 'printf "\\n<ccdesk-path>%s</ccdesk-path>\\n" "$PATH"'], stdin=subprocess.DEVNULL,
+                                 capture_output=True, text=True, errors="replace", timeout=20, start_new_session=True).stdout
+            m = re.search(r"<ccdesk-path>(.*?)</ccdesk-path>", out)
+            path = m[1] if m else ""
+        except (OSError, subprocess.SubprocessError):
+            pass
+        with _lock:
+            _login.update(path=path, state="done")
+    threading.Thread(target=look, daemon=True).start()
+    return None
 
 
 def _search_path():
@@ -264,7 +306,7 @@ def _search_path():
                 dirs.append(str(p))
         except OSError:
             pass
-    for p in os.environ.get("PATH", "").split(":"):
+    for p in ((_login_path() or "") + ":" + os.environ.get("PATH", "")).split(":"):
         if p and p not in dirs:
             dirs.append(p)
     return ":".join(dirs)
@@ -281,9 +323,10 @@ def public():
     """给网页的 agent 列表。"""
     import dsh as _dsh
     sp = _search_path()
+    known = _login_path() is not None  # 还没查完用户的 PATH 时，不能断定没装
     out = []
     for a in _load()[0]:
-        cmd_ok = _find_cmd(a["command"], sp) or (a["id"] == "agy" and _find_cmd("agyp", sp))
+        cmd_ok = _find_cmd(a["command"], sp)
         dir_ok = os.path.isdir(a["dir"])
         reasons = []
         if not cmd_ok:
@@ -297,7 +340,7 @@ def public():
         out.append({
             "id": a["id"], "name": a["name"], "family": a["family"], "builtin": a["builtin"],
             "color": a["color"], "mark": a["mark"], "command": a["command"],
-            "dir": _short(a["dir"]), "proxy": a["proxy"], "ok": cmd_ok and dir_ok and zstd_ok, "why": "；".join(reasons),
+            "dir": _short(a["dir"]), "proxy": a["proxy"], "cmdset": a["id"] in CMD_SETTABLE, "has": cmd_ok or not known, "ok": cmd_ok and dir_ok and zstd_ok, "why": "；".join(reasons),
         })
     return out
 
@@ -470,7 +513,7 @@ def save(item):
 
 
 def edit(item):
-    """编辑已登记的 agent；内置的只能改代理，保留其它未知字段。"""
+    """编辑已登记的 agent；内置的只能改代理和命令，保留其它未知字段。"""
     if not isinstance(item, dict) or not isinstance(item.get("id"), str):
         raise Problem("请求无效")
     aid = item["id"]
@@ -484,6 +527,12 @@ def edit(item):
                 cur["proxy"] = proxy
             else:
                 cur.pop("proxy", None)
+            if aid in CMD_SETTABLE and "command" in item:
+                cmd = _validate_command(item["command"]) if item["command"] else ""
+                if cmd and cmd != aid:
+                    cur["command"] = cmd
+                else:
+                    cur.pop("command", None)  # 留空或填标准名都算标准命令
             if cur:
                 bmap[aid] = cur
             else:

@@ -92,7 +92,7 @@ def valid(name):
     return name
 
 
-APPS = {str(HERE), HOME + "/work/claude-sessions"}  # 本程序的目录
+APPS = {str(HERE)}  # 本程序的目录
 
 
 def movable(p, used=()):

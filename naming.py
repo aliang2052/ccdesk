@@ -1,6 +1,7 @@
 """让 AI 读一遍对话，起一个标题。用本机已登录的 claude 跑一次最快的模型，不带任何工具，也不留下新对话。"""
 import json, re, threading
 
+import agents
 import usage
 
 ROOM, EACH = 7000, 320
@@ -74,8 +75,8 @@ def fit(t):
 
 def run(ask, rules=RULES):
     try:
-        out = usage.shell(["claude", "-p", "--model", "haiku", "--output-format", "json", "--tools", "", "--disable-slash-commands",
-                           "--setting-sources", "", "--system-prompt", rules, *usage.QUIET], 60, feed=ask)
+        out = usage.shell(agents.argv("claude", ["claude", "-p", "--model", "haiku", "--output-format", "json", "--tools", "", "--disable-slash-commands",
+                           "--setting-sources", "", "--system-prompt", rules, *usage.QUIET]), 60, feed=ask)
     except OSError:
         raise Problem("没能启动 claude，起不了标题")
     d = {}

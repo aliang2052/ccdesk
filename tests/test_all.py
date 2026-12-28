@@ -1810,6 +1810,55 @@ class TestAgentsAndWrappers(unittest.TestCase):
         self.assertEqual(raw_after["builtin"]["pi"]["proxy"], "socks5h://127.0.0.1:1080")
         self.assertEqual(os.stat(agents.FILE).st_mode & 0o777, 0o600)
 
+        # agy 默认用标准命令；命令和代理可以改，留空恢复标准
+        import agy
+        self.assertEqual(agents.argv("agy", agy.args(None, True)), ["agy", "--dangerously-skip-permissions"])
+        self.assertEqual(agents.argv("agy", agy.args("s1", False, "你好")), ["agy", "--resume", "s1", "--prompt-interactive=你好"])
+        agents.edit({"id": "agy", "command": "agyp", "proxy": "http://127.0.0.1:17891"})
+        got = agents.argv("agy", agy.args("s1", True))
+        self.assertEqual(got[0], "/usr/bin/env")
+        self.assertIn("HTTPS_PROXY=http://127.0.0.1:17891", got)
+        self.assertEqual(got[-4:], ["agyp", "--dangerously-skip-permissions", "--resume", "s1"])
+        agents.edit({"id": "agy", "command": "~/bin/my-agy", "proxy": ""})
+        self.assertEqual(agents.argv("agy", ["agy"]), [str(agents.HOME / "bin/my-agy")])
+        for bad in ("agy --yolo", "a;b", "-x", "$(id)", 5):
+            with self.assertRaises(agents.Problem, msg=bad):
+                agents.edit({"id": "agy", "command": bad})
+        agents.edit({"id": "agy", "proxy": ""})  # 旧网页只传代理，不动命令
+        self.assertEqual(agents.get("agy")["command"], "~/bin/my-agy")
+        agents.edit({"id": "agy", "command": ""})
+        self.assertEqual(agents.get("agy")["command"], "agy")
+        self.assertNotIn("agy", json.loads(agents.FILE.read_text(encoding="utf-8"))["builtin"])
+        # 别的内置工具也能换；dsh 不走命令名，不能换
+        agents.edit({"id": "codex", "command": "/opt/x/codex"})
+        self.assertEqual(agents.argv("codex", ["codex", "app-server"]), ["/opt/x/codex", "app-server"])
+        agents.edit({"id": "codex", "command": "codex"})
+        self.assertEqual(agents.get("codex")["command"], "codex")
+        agents.edit({"id": "dsh", "command": "evil"})
+        self.assertEqual(agents.get("dsh")["command"], "dsh")
+        self.assertEqual({a["id"] for a in agents.public() if a["cmdset"]}, {"claude", "codex", "agy", "pi"})
+        # 装在用户自己 PATH 里的也算装了；没查完之前不说没装
+        far = self.root / "far-bin"
+        far.mkdir()
+        (far / "tool-only-here").write_text("#!/bin/sh\n")
+        (far / "tool-only-here").chmod(0o755)
+        agents.edit({"id": "codex", "command": "tool-only-here"})
+        has = lambda: next(a["has"] for a in agents.public() if a["id"] == "codex")
+        with mock.patch.dict(agents._login, path="", state="busy"):
+            self.assertTrue(has())
+        with mock.patch.dict(agents._login, path="", state="done"):
+            self.assertFalse(has())
+        with mock.patch.dict(agents._login, path=str(far), state="done"):
+            self.assertTrue(has())
+        agents.edit({"id": "codex", "command": ""})
+        broken = json.loads(agents.FILE.read_text(encoding="utf-8"))
+        broken["builtin"]["agy"] = {"command": "agy -x"}
+        agents.FILE.write_text(json.dumps(broken), encoding="utf-8")
+        agents.invalidate()
+        self.assertEqual(agents.get("agy")["command"], "agy")
+        self.assertTrue(any("agy" in p for p in agents.problems()))
+        agents.edit({"id": "agy", "command": "", "proxy": ""})
+
         # edit 自定义保留未知字段；save 校验非法参数
         agents.edit({"id": "qclaude", "name": "通义千问", "proxy": "http://127.0.0.1:7890"})
         raw_after2 = json.loads(agents.FILE.read_text(encoding="utf-8"))

@@ -284,7 +284,24 @@ body.docfull #docq{width:min(820px,calc(100% - 28px));margin-inline:auto}body.do
 #diskh{display:flex;align-items:center;gap:2px;flex:none;padding:8px 8px 4px 14px;font-weight:700}#diskh b{flex:1}#diskh .ic{width:28px;height:28px}#diskl{flex:1;min-height:0;overflow-y:auto;display:flex;flex-direction:column;gap:1px;padding:4px 8px 10px;scrollbar-width:thin}#diskl .quick3 button{background:none}#diskl .quick3 [aria-expanded=true]{background:var(--ink)}
 #usage{--c:var(--live);margin-left:auto;font-size:12.5px;font-variant-numeric:tabular-nums}#usage .ring{width:20px;height:20px}#usage.busy .ring{animation:beat 1.4s ease-in-out infinite}
 #list>#foot{margin:0;padding:8px 12px}
-#settings :is(label,.set){display:flex;align-items:center;justify-content:space-between;padding:14px 0;border-bottom:1px solid var(--line);font-size:14.5px;font-weight:500;color:var(--ink);gap:20px}#settings .set[hidden]{display:none}#settings :is(label,.set)>span{min-width:0}#settings .set .btn{flex:none}#settings .two{display:flex;gap:8px;flex:none}#napafter{flex:none;height:34px;border:0;border-radius:9px;background:var(--nav);color:var(--ink);font:500 13.5px -apple-system,"PingFang SC",sans-serif;padding:0 10px;box-shadow:inset 0 0 0 1px var(--line);cursor:pointer}#napafter:hover{background:var(--sel)}@media(max-width:440px){#settings :is(label,.set){gap:12px}#napafter{max-width:136px;padding:0 8px;font-size:13px}}#newdirn{overflow-wrap:anywhere}#settings small{display:block;font-size:12.5px;font-weight:400;color:var(--mid);line-height:1.5;margin-top:2px}#settings label input{flex:none}#settings #quit{margin-right:auto}#settings #quit[hidden]{display:none}
+#settings{width:min(820px,92vw);height:min(600px,84dvh);padding:0;overflow:hidden}#settings[open]{display:flex;flex-direction:column}
+#setbody{flex:1;min-height:0;display:flex;overflow:hidden}
+#setnav{width:212px;flex:none;background:var(--nav);border-right:1px solid var(--line);padding:16px 12px;overflow-y:auto;display:flex;flex-direction:column;gap:2px}
+#setfind{position:relative;margin-bottom:8px}#setfind svg{position:absolute;left:11px;top:9px;width:15px;height:15px;color:var(--mid);pointer-events:none}
+#setq{width:100%;height:34px;border:0;border-radius:999px;background:var(--card);color:inherit;font:inherit;font-size:13.5px;padding:0 12px 0 32px;box-shadow:inset 0 0 0 1px var(--line)}#setq::placeholder{color:var(--mid)}#setq:focus{outline:2px solid var(--ink);outline-offset:-2px}
+#setnav .setgrp{font-size:12px;font-weight:500;color:var(--mid);padding:12px 10px 4px}
+#setnav .settab{display:flex;align-items:center;gap:9px;width:100%;height:36px;padding:0 10px;border-radius:9px;font-size:13.5px;font-weight:500;color:var(--ink);text-align:left;flex:none}
+#setnav .settab svg{width:16px;height:16px;color:var(--mid);flex:none}
+#setnav .settab:hover{background:var(--hover)}
+#setnav .settab[aria-current=page]{background:var(--sel);font-weight:600}#setnav .settab[aria-current=page] svg{color:var(--ink)}
+#setmain{flex:1;min-width:0;overflow-y:auto;padding:28px 36px 32px;background:var(--card);outline:0}
+#setmain .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.setpane[hidden]{display:none}
+.setpane+.setpane{margin-top:28px}
+.sethead{margin:0 0 22px}.sethead h4{margin:0;font-size:22px;line-height:1.3;font-weight:700;color:var(--ink)}.sethead p{margin:4px 0 0;font-size:13.5px;color:var(--mid)}
+.setsub{font-size:13px;font-weight:600;color:var(--ink);margin:24px 0 2px;padding-bottom:8px;border-bottom:1px solid var(--line)}.sethead+.setsub{margin-top:0}.setsub[hidden],.setsub.s-miss{display:none}
+#settings :is(label,.set){display:flex;align-items:center;justify-content:space-between;padding:15px 0;border-bottom:1px solid var(--line);font-size:14px;font-weight:500;color:var(--ink);gap:20px}#settings :is(label,.set):last-child{border-bottom:0}#settings :is(label,.set):has(+.setsub:not([hidden]):not(.s-miss)){border-bottom:0}#settings .set[hidden],#settings .s-miss{display:none}#settings :is(label,.set)>span{min-width:0}#settings .set .btn{flex:none}#settings .two{display:flex;gap:8px;flex:none}#napafter{flex:none;height:34px;border:0;border-radius:9px;background:var(--nav);color:var(--ink);font:500 13.5px -apple-system,"PingFang SC",sans-serif;padding:0 10px;box-shadow:inset 0 0 0 1px var(--line);cursor:pointer}#napafter:hover{background:var(--sel)}@media(max-width:440px){#settings :is(label,.set){gap:12px}#napafter{max-width:136px;padding:0 8px;font-size:13px}}#newdirn{overflow-wrap:anywhere}#settings small{display:block;font-size:12.5px;font-weight:400;color:var(--mid);line-height:1.5;margin-top:3px}#settings label input{flex:none}
+#setfoot{flex:none;margin:0;padding:12px 22px;border-top:1px solid var(--line);background:var(--card)}#settings #quit{margin-right:auto}#settings #quit[hidden]{display:none}#setempty{margin:48px 0;text-align:center;color:var(--mid);font-size:14px}
 #phone{width:min(460px,92vw);max-height:88dvh;overflow-y:auto}#phone .ph-sw{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:12px 0;border-bottom:1px solid var(--line);font-size:14.5px;font-weight:500}#phone .ph-sw small{display:block;font-size:12.5px;font-weight:400;color:var(--mid);margin-top:2px}#phone .ph-sw input{flex:none}#pherr{margin:12px 0 0;padding:10px 12px;border-radius:10px;background:color-mix(in srgb,var(--err) 12%,transparent);color:var(--err);font-size:13px;line-height:1.5}#pherr[hidden]{display:none}#phbox{margin-top:14px;text-align:center}#phbox[hidden]{display:none}#phqr{width:220px;height:220px;margin:0 auto;border-radius:14px;background:#fff;box-shadow:0 0 0 1px rgba(0,0,0,.08);display:flex;align-items:center;justify-content:center;overflow:hidden}#phqr svg{width:220px;height:220px;display:block;stroke:none}#phqr .ph-exp{display:flex;flex-direction:column;align-items:center;gap:10px;padding:16px;color:#555;font-size:13.5px}#phleft{margin:8px 0 0;font-size:12.5px;color:var(--mid);display:flex;align-items:center;justify-content:center;gap:8px}#phurlrow{margin:12px 0 0;display:flex;align-items:center;gap:8px;padding:7px 10px;border-radius:10px;background:var(--nav);box-shadow:inset 0 0 0 1px var(--line)}#phurl{flex:1;min-width:0;font:13px ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:left}#phnote{margin:10px 0 0;font-size:12.5px;color:var(--mid);line-height:1.6;text-align:left}#phdevs{margin-top:16px;border-top:1px solid var(--line);padding-top:12px}#phdevs h4{margin:0 0 8px;font-size:13px;font-weight:600;color:var(--mid)}#phlist{display:flex;flex-direction:column;gap:6px}#phlist .ph-dev{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 10px;border-radius:10px;background:var(--nav)}#phlist .ph-dev>span{min-width:0;display:flex;flex-direction:column}#phlist .ph-dev b{font-size:14px;font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#phlist .ph-dev small{font-size:12px;color:var(--mid)}#phlist .ph-dev .btn{flex:none}#phlist .ph-empty{margin:4px 0;font-size:13px;color:var(--mid)}
 #phone [hidden]{display:none!important}
 #phremote{margin-top:12px;border-top:1px solid var(--line)}
@@ -487,6 +504,7 @@ body.isnew:not(.newhome) .hhead h2{font-size:22px}
 .afrow>label{display:block;font-size:12.5px;color:var(--mid);cursor:default}
 .afrow input{width:100%;height:36px;border:0;border-radius:9px;background:var(--nav);color:var(--ink);font:inherit;padding:0 11px;min-width:0}
 .afrow input:disabled{opacity:.55;cursor:not-allowed}
+.afrow small{font-size:12px;line-height:1.5;color:var(--mid);overflow-wrap:anywhere}
 .afdirbox{display:flex;gap:8px;align-items:center}.afdirbox input{flex:1}.afdirbox .btn{height:36px;flex:none}
 .afcolbox{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
 #afcolors{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
@@ -1047,7 +1065,18 @@ main h2.todoh .todo-all{margin-left:auto;font-weight:500;font-size:12.5px}
   #browse[open]{height:min(82dvh,calc(var(--vvh,100dvh) - env(safe-area-inset-top) - 12px))!important;overflow:hidden}
   #browse .quick button,#browse .crumbs button{min-height:44px;min-width:44px;display:inline-flex;align-items:center;justify-content:center}
   #bgo{max-width:100%;overflow:hidden;text-overflow:ellipsis}
-  #spend[open],#agents[open]{overflow:hidden}
+  #spend[open],#agents[open],#settings[open]{overflow:hidden}
+  #settings[open]{height:min(84dvh,calc(var(--vvh,100dvh) - env(safe-area-inset-top) - 12px))!important;padding:0!important}
+  #settings[open]>#setbody{flex:1 1 auto;min-height:0;flex-direction:column}
+  #setnav{width:100%;border-right:0;border-bottom:1px solid var(--line);background:var(--card);padding:14px calc(16px + env(safe-area-inset-right)) 10px calc(16px + env(safe-area-inset-left));flex-direction:row;flex-wrap:wrap;gap:6px;overflow:visible}
+  #setfind{flex:1 0 100%;margin-bottom:4px}#setq{height:44px;font-size:16px}#setfind svg{top:14px}
+  #setnav .setgrp{display:none}
+  #setnav .settab{width:auto;height:44px;padding:0 14px;border-radius:999px;background:var(--nav);font-size:13.5px}
+  #setnav .settab svg{width:14px;height:14px}
+  #setnav .settab[aria-current=page]{background:var(--ink);color:var(--bg)}#setnav .settab[aria-current=page] svg{color:var(--bg)}
+  #setmain{padding:16px calc(16px + env(safe-area-inset-right)) 24px calc(16px + env(safe-area-inset-left))}
+  .sethead{margin-bottom:16px}.sethead h4{font-size:19px}
+  #setfoot{margin:0!important;padding:12px calc(16px + env(safe-area-inset-right)) calc(14px + env(safe-area-inset-bottom)) calc(16px + env(safe-area-inset-left))!important}
   #settings :is(label,.set){min-height:52px;height:auto;padding:13px 0;gap:14px}
   #settings .segs .seg{min-height:44px;padding:0 12px}
   #napafter{height:44px;max-width:185px!important;font-size:16px}
@@ -1101,27 +1130,60 @@ main h2.todoh .todo-all{margin-left:auto;font-weight:500;font-size:12.5px}
 <aside id="note" aria-label="文档"><div id="grip" title="拖动调整宽度，双击还原"></div><div id="notetop"></div><div id="notebody"></div><div id="notefoot" hidden></div></aside>
 <div id="peek" role="tooltip" hidden></div>
 <dialog id="zoom" aria-label="查看图片"></dialog>
-<dialog id="settings" aria-labelledby="settingsh"><h3 id="settingsh">设置</h3>
+<dialog id="settings" aria-labelledby="settingsh">
+<div id="setbody">
+<nav id="setnav" aria-label="设置分类">
+<div id="setfind"><input id="setq" type="search" placeholder="搜索" aria-label="搜索设置" autocomplete="off"></div>
+<div class="setgrp">应用</div>
+<button type="button" class="settab" data-tab="general" aria-current="page"><span>常规</span></button>
+<button type="button" class="settab" data-tab="run"><span>权限与运行</span></button>
+<button type="button" class="settab" data-tab="agents"><span>Agent 与规则</span></button>
+<div class="setgrp">数据与工具</div>
+<button type="button" class="settab" data-tab="data"><span>用量与清理</span></button>
+</nav>
+<div id="setmain" tabindex="-1">
+<h3 id="settingsh" class="sr">设置</h3>
+<section class="setpane" data-pane="general">
+<header class="sethead"><h4>常规</h4><p>设置外观、列表显示和常用偏好</p></header>
+<div class="setsub">外观与显示</div>
 <div class="set"><span>外观<small>白天、夜间，或者跟着电脑走</small></span><div id="theme" class="segs" role="group" aria-label="外观"></div></div>
 <label><span>显示脚本对话<small>由脚本或程序自动发起的对话，平时不列出来</small></span><input type="checkbox" role="switch" id="auto"></label>
 <label><span>完整显示对话<small>标题、项目、简介和最新进展全部显示出来，不用省略号截断</small></span><input type="checkbox" role="switch" id="full"></label>
+<div class="setsub">对话与提醒</div>
 <div class="set"><span>新对话的默认目录<small id="newdirn"></small></span><div class="two"><button id="newdiroff" class="btn" hidden>清除</button><button id="newdirgo" class="btn">选择…</button></div></div>
+<label><span>完成时提醒<small>对话做完或等你处理时弹出系统通知，切到别的窗口也能收到</small></span><input type="checkbox" role="switch" id="ping"></label>
+</section>
+<section class="setpane" data-pane="run" hidden>
+<header class="sethead"><h4>权限与运行</h4><p>管理执行权限、后台休眠和远程访问</p></header>
+<div class="setsub">权限</div>
+<label><span>跳过权限确认<small>执行命令、改文件前不再逐次问你，网页和终端都适用；在网页里开 Claude 对话时，也不再问是否信任所选目录。对已经开着的对话不起作用</small></span><input type="checkbox" role="switch" id="skip"></label>
+<div class="setsub" id="setrunsub">运行与连接</div>
 <div class="set" id="napset" hidden><span>闲置对话自动休眠<small>说完话闲着超过这个时间，就结束它的后台程序，省内存。记录都在，再发一句会自动接上，第一句要多等几秒。正在回答、等你确认、有后台命令或定时任务的不会休眠</small></span><select id="napafter" aria-label="闲置对话自动休眠"></select></div>
 <div class="set" id="phoneset" hidden><span>手机访问<small>手机和电脑连同一个 Wi‑Fi，扫码后就能在手机上看对话、发消息</small></span><button id="phonego" class="btn">打开…</button></div>
+</section>
+<section class="setpane" data-pane="agents" hidden>
+<header class="sethead"><h4>Agent 与规则</h4><p>管理已接入的工具和全局公共规则</p></header>
+<div class="setsub">工具配置</div>
 <div class="set"><span>Agent<small>对话来自哪些工具，可以隐藏，也可以自己添加</small></span><button id="agentsgo" class="btn">管理…</button></div>
-<label><span>跳过权限确认<small>执行命令、改文件前不再逐次问你，网页和终端都适用；在网页里开 Claude 对话时，也不再问是否信任所选目录。对已经开着的对话不起作用</small></span><input type="checkbox" role="switch" id="skip"></label>
-<label><span>完成时提醒<small>对话做完或等你处理时弹出系统通知，切到别的窗口也能收到</small></span><input type="checkbox" role="switch" id="ping"></label>
-<div class="set"><span>token 消耗<small>各工具一共用了多少，按时间看，也按工具看</small></span><button id="spendgo" class="btn">查看</button></div>
 <div class="set"><span>公共规则<small>每次都要遵守的要求，比如“回答简洁”。所有工具共用，也可以单独给某一个</small></span><button id="rulesgo" class="btn">设置</button></div>
+</section>
+<section class="setpane" data-pane="data" hidden>
+<header class="sethead"><h4>用量与清理</h4><p>查看各工具消耗统计和已删除对话</p></header>
+<div class="setsub">数据</div>
+<div class="set"><span>token 消耗<small>各工具一共用了多少，按时间看，也按工具看</small></span><button id="spendgo" class="btn">查看</button></div>
 <div class="set"><span>废纸篓<small id="binn"></small></span><button id="bin" class="btn">打开</button></div>
-<div class="btns"><button id="quit" class="btn" title="停止后台服务">停止服务</button><button id="settingsoff" class="btn go">完成</button></div></dialog>
+</section>
+<p id="setempty" hidden>没有找到匹配的设置</p>
+</div>
+</div>
+<div class="btns" id="setfoot"><button id="quit" class="btn" title="停止后台服务">停止服务</button><button id="settingsoff" class="btn go">关闭</button></div></dialog>
 <dialog id="agents" aria-labelledby="agentsh"><h3 id="agentsh">Agent</h3><div id="agprobs" hidden></div><div id="agscroll"><div id="aglist"></div><div id="agfound" hidden></div></div>
 <div class="btns"><button id="agadd" class="btn">手动添加…</button><button id="agoff" class="btn go">完成</button></div></dialog>
 <dialog id="agentform" aria-labelledby="agentformh"><h3 id="agentformh">添加 Agent</h3>
 <form id="afform" novalidate><div class="afwrap"><div id="afprev"></div><div class="affields">
 <div class="afrow"><label for="afname">名字</label><input id="afname" maxlength="20" autocomplete="off" spellcheck="false" placeholder="如：千问"></div>
-<div class="afrow"><label for="afcmd">命令</label><input id="afcmd" autocomplete="off" spellcheck="false" placeholder="如：qclaude"></div>
-<div class="afrow"><label for="afdir">对话目录</label><div class="afdirbox"><input id="afdir" autocomplete="off" spellcheck="false" placeholder="如：~/.claude-qwen"><button type="button" id="afbrowse" class="btn">浏览…</button></div></div>
+<div class="afrow"><label for="afcmd">命令</label><input id="afcmd" autocomplete="off" spellcheck="false" placeholder="如：my-claude"><small id="afcmdnote" hidden></small></div>
+<div class="afrow"><label for="afdir">对话目录</label><div class="afdirbox"><input id="afdir" autocomplete="off" spellcheck="false" placeholder="如：~/.my-claude"><button type="button" id="afbrowse" class="btn">浏览…</button></div></div>
 <div class="afrow" id="afcolorrow"><label>颜色</label><div class="afcolbox"><div id="afcolors" role="radiogroup" aria-label="图标颜色"></div><input id="afmark" maxlength="2" autocomplete="off" spellcheck="false" aria-label="图标字" title="图标上显示的 1–2 个字" placeholder="字"></div></div>
 <div class="afrow"><label for="afproxy">代理</label><input id="afproxy" autocomplete="off" spellcheck="false" placeholder="不填就用终端自己的"></div>
 </div></div><p id="aferr" role="alert"></p>
@@ -1176,7 +1238,49 @@ const el=(tag,cls,text)=>{const e=document.createElement(tag);if(cls)e.className
 const PATHS={inbox:"M4 13l2.2-7h11.6l2.2 7v5.5a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 18.5zM4 13h4.5l1.5 2.5h4l1.5-2.5H20",moon:"M20 14.5A8.500 8.500 0 0 1 9.500 4a8.500 8.500 0 1 0 10.500 10.500z",sun:"M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM12 2.500v2M12 19.500v2M2.500 12h2M19.500 12h2M5.300 5.300l1.400 1.400M17.300 17.300l1.400 1.400M5.300 18.700l1.400-1.400M17.300 6.700l1.400-1.400",magnet:"M5 4h4v8a3 3 0 0 0 6 0V4h4v8a7 7 0 0 1-14 0zM5 8h4M15 8h4",term:"M3.500 5h17v14h-17zM7 9.500l3 2.500-3 2.500M12.500 15h4.500",copy:"M9 9h10a1.5 1.5 0 0 1 1.5 1.5v9A1.5 1.5 0 0 1 19 21H9a1.5 1.5 0 0 1-1.5-1.5v-9A1.5 1.5 0 0 1 9 9zM5 15H4.5A1.5 1.5 0 0 1 3 13.5v-9A1.5 1.5 0 0 1 4.5 3h9A1.5 1.5 0 0 1 15 4.5V5",fork:"M7 4a2 2 0 1 0 0 4 2 2 0 0 0 0-4zM7 16a2 2 0 1 0 0 4 2 2 0 0 0 0-4zM17 6a2 2 0 1 0 0 4 2 2 0 0 0 0-4zM7 8v8M17 10c0 3-2 4-5 4H7",branch:"M6 4v11.5M18 8.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5zM6 20.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5zM18 8.5c0 4.5-3.5 7-9.5 7",diff:"M12 5v6M9 8h6M9 16.5h6M5 3.5h14a1.5 1.5 0 0 1 1.5 1.5v14a1.5 1.5 0 0 1-1.5 1.5H5A1.5 1.5 0 0 1 3.5 19V5A1.5 1.5 0 0 1 5 3.5z",refresh:"M20 11a8 8 0 1 0-2 5.3M20 4v7h-7",dockb:"M4 5h16v14H4zM4 14h16",dockf:"M8 4.500H4.500v11H8M8 8.500h11.500v11H8z",arch:"M4 5h16v4.500H4zM5.500 9.500V19h13V9.500M10 13h4",compose:"M12 5H6a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2v-6M18.5 3.5a2.1 2.1 0 0 1 3 3L12 16l-4 1 1-4z",check:"M5 12.5l4.5 4.5L19 7.5",shield:"M12 4l7 3v5c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V7z",minus:"M5 12h14",newfile:"M13.5 3.5H7A1.5 1.5 0 0 0 5.5 5v14A1.5 1.5 0 0 0 7 20.500h10a1.5 1.5 0 0 0 1.500-1.500V8.500zM13.500 3.500v5h5M12 11.500v6M9 14.500h6",eye:"M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12zM12 9.2a2.8 2.8 0 1 0 0 5.6 2.8 2.8 0 0 0 0-5.6z",code:"M8.5 7L3.5 12l5 5M15.5 7l5 5-5 5",out:"M13.5 4.5h6v6M19.5 4.5l-8.5 8.5M10 5.5H6a1.5 1.5 0 0 0-1.5 1.5v11A1.5 1.5 0 0 0 6 19.5h11a1.5 1.5 0 0 0 1.5-1.5v-4",aside:"M4 5h16v11h-8l-4 4v-4H4zM8.5 10.5h.01M12 10.5h.01M15.5 10.5h.01",folders:"M3 9.5a2 2 0 0 1 2-2h3.2l1.8 2H15a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zM7 5h3.5l1.8 2H19a2 2 0 0 1 2 2v6.5",task:"M4 6.5l1.6 1.6L8.5 5M4 16.5l1.6 1.6 2.9-3.1M12 7h8M12 17h8",desk:"M4 5h16v11H4zM12 16v4M8.5 20h7",save:"M12 4v10.5M7.5 10.5l4.5 4.5 4.5-4.5M5 19.5h14",left:"M4 5h16v14H4zM9.5 5v14",panel:"M4 5h16v14H4zM14.5 5v14",close:"M6.5 6.5l11 11M17.5 6.5l-11 11",pic:"M4 5h16v14H4zM4 16l4.5-4.5L13 16l2.5-2.5L20 18M15.5 9.5h.01",setup:"M4 7h9M17 7h3M4 17h3M11 17h9M15 4.8v4.4M9 14.8v4.4",right:"M9.5 6.5L15 12l-5.5 5.5",prev:"M14.5 6.5L9 12l5.5 5.5",dots:"M5.5 12h.01M12 12h.01M18.5 12h.01",disk:"M5 5h14v10H5zM3 19h18",file:"M7 3.5h6.5L18 8v12.5H7zM13.5 3.5V8H18",mkdir:"M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zM12 10.5v5M9.5 13h5",reveal:"M14 4h6v6M20 4l-8.5 8.5M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5",doc:"M6 3h8l5 5v13H6zM14 3v5h5M9 13h7M9 17h5",skill:"M12 3l1.9 5.6L19.5 10.5l-5.6 1.9L12 18l-1.9-5.6L4.5 10.5l5.6-1.9zM19 16v5M16.5 18.5h5",all:"M4 6h16M4 12h16M4 18h10",star:"M12 3.6l2.6 5.3 5.8.8-4.2 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8-4.2-4.1 5.8-.8z",pin:"M9 4h6l-1 6 3 3H7l3-3zM12 13v7",trash:"M4 7h16M9 7V4h6v3M6.5 7l1 13h9l1-13M10 11v5M14 11v5",add:"M12 5v14M5 12h14",more:"M6 9l6 6 6-6",less:"M6 15l6-6 6 6",back:"M15 5l-7 7 7 7",down:"M12 5v14M6 13l6 6 6-6",clip:"M20 11.5l-8.2 8.2a5 5 0 0 1-7.1-7.1l8.6-8.6a3.4 3.4 0 0 1 4.8 4.8l-8.5 8.5a1.7 1.7 0 0 1-2.4-2.4l7.8-7.8",find:"M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM16 16l4 4",squeeze:"M12 3v6.5M9 7l3 3 3-3M12 21v-6.5M9 17l3-3 3 3M4 12h16",folder:"M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z",export:"M12 4v11M8 11l4 4 4-4M5 19h14",carry:"M14 5l5 5-5 5M19 10H9a4 4 0 0 0-4 4v5",edit:"M16.5 4.5l3 3L8 19l-4 1 1-4z",ref:"M12 8.300a3.700 3.700 0 1 0 0 7.400 3.700 3.700 0 0 0 0-7.400zM15.700 8.300V13a2.500 2.500 0 0 0 5 0v-1a8.700 8.700 0 1 0-3.500 7",expand:"M15 4h5v5M20 4l-6 6M9 20H4v-5M4 20l6-6",shrink:"M14 5v5h5M20 4l-6 6M10 19v-5H5M4 20l6-6",menu:"M4 7h16M4 12h16M4 17h16",sendup:"M12 19V5M6 11l6-6 6 6",stop:"M7 7h10v10H7z"};
 const icon=k=>{const N="http://www.w3.org/2000/svg",v=document.createElementNS(N,"svg"),p=document.createElementNS(N,"path");v.setAttribute("viewBox","0 0 24 24");v.setAttribute("aria-hidden","true");p.setAttribute("d",PATHS[k]);v.append(p);return v};
 const ib=(k,label,run,c="")=>{const b=el("button","ic "+c);b.append(icon(k));b.title=label;b.setAttribute("aria-label",label);b.onclick=run;return b};
-$("#setup").prepend(icon("setup"));$("#setup").onclick=()=>{closeDrawer(true);if(napOk&&!napSaving)$("#napafter").value=String(napAfter);$("#settings").showModal()};$("#bin").onclick=()=>{$("#settings").close();proj="";goHash("trash")};$("#settingsoff").onclick=()=>$("#settings").close();$("#down").append(icon("down"));$("#find").prepend(icon("find"));
+let setTab="general";
+const SET_ICONS={general:"setup",run:"shield",agents:"skill",data:"disk"};
+$("#setfind").prepend(icon("find"));
+for(const b of document.querySelectorAll("#setnav .settab")){
+  b.prepend(icon(SET_ICONS[b.dataset.tab]||"setup"));
+  b.onclick=()=>{setTab=b.dataset.tab;$("#setq").value="";drawSettings();$("#setmain").scrollTop=0};
+}
+function drawSettings(){
+  const q=$("#setq").value.trim().toLowerCase();
+  $("#setrunsub").hidden=$("#napset").hidden&&$("#phoneset").hidden;
+  for(const b of document.querySelectorAll("#setnav .settab")){
+    if(!q&&b.dataset.tab===setTab)b.setAttribute("aria-current","page");
+    else b.removeAttribute("aria-current");
+  }
+  let any=false;
+  for(const p of document.querySelectorAll("#setmain .setpane")){
+    const rows=[...p.querySelectorAll(":scope > label, :scope > .set")];
+    if(!q){
+      rows.forEach(r=>r.classList.remove("s-miss"));
+      p.querySelectorAll(":scope > .setsub").forEach(s=>s.classList.remove("s-miss"));
+      p.hidden=p.dataset.pane!==setTab;
+      if(!p.hidden)any=true;
+      continue;
+    }
+    let paneHit=false;
+    for(const r of rows){
+      const hit=!r.hidden&&r.textContent.toLowerCase().includes(q);
+      r.classList.toggle("s-miss",!hit);
+      if(hit){paneHit=true;any=true}
+    }
+    for(const s of p.querySelectorAll(":scope > .setsub")){
+      let subHit=false;
+      for(let n=s.nextElementSibling;n&&!n.classList.contains("setsub");n=n.nextElementSibling){
+        if(!n.hidden&&!n.classList.contains("s-miss")){subHit=true;break}
+      }
+      s.classList.toggle("s-miss",!subHit);
+    }
+    p.hidden=!paneHit;
+  }
+  $("#setempty").hidden=any;
+}
+$("#setq").oninput=drawSettings;
+$("#setup").prepend(icon("setup"));$("#setup").onclick=()=>{closeDrawer(true);if(napOk&&!napSaving)$("#napafter").value=String(napAfter);$("#setq").value="";drawSettings();$("#setmain").scrollTop=0;$("#settings").showModal();$("#setmain").focus({preventScroll:true})};$("#bin").onclick=()=>{$("#settings").close();proj="";goHash("trash")};$("#settingsoff").onclick=()=>$("#settings").close();$("#down").append(icon("down"));$("#find").prepend(icon("find"));
 /* 外观：左下角一点就换，设置里还能选跟着电脑走 */
 const night=()=>document.documentElement.dataset.theme==="dark";
 function onTheme(){const d=night(),b=$("#moon"),now=localStorage.theme||"auto";b.replaceChildren(icon(d?"sun":"moon"));b.title=d?"换成白天":"换成夜间";b.setAttribute("aria-label",b.title);b.onclick=()=>setTheme(d?"light":"dark");
@@ -5020,12 +5124,14 @@ $("#rulesok").onclick=async()=>{const b=$("#rulesok");b.disabled=true;try{const 
 let latest={},allRows=[];
 const BUILTIN_ORDER=["claude","codex","agy","pi","dsh"];
 const homePool=()=>allRows.length?allRows:rows;
+/* 没装的工具不放进“新对话”；旧后台没有 has 就当装了。一个都没装时照旧全列，点了会说明原因 */
+const canNew=a=>!!a&&kindOn(a.id)&&a.has!==false;
 function lastKind(){
-  try{const k=localStorage.lastKind;if(k&&AGENT[k]&&kindOn(k))return k}catch{}
-  return AGENT.claude&&kindOn("claude")?"claude":AGENTS.find(a=>kindOn(a.id))?.id||"claude"}
+  try{const k=localStorage.lastKind;if(canNew(AGENT[k]))return k}catch{}
+  return canNew(AGENT.claude)?"claude":AGENTS.find(canNew)?.id||AGENTS.find(a=>kindOn(a.id))?.id||"claude"}
 function rememberKind(k){if(k&&AGENT[k])try{localStorage.lastKind=k}catch{}}
 function homeAgents(){
-  const vis=AGENTS.filter(a=>kindOn(a.id)||a.id===freshKind);
+  const some=AGENTS.some(canNew),vis=AGENTS.filter(a=>(some?canNew(a):kindOn(a.id))||a.id===freshKind);
   const bi=BUILTIN_ORDER.map(id=>vis.find(a=>a.id===id)).filter(Boolean);
   const cu=vis.filter(a=>!BUILTIN_ORDER.includes(a.id));
   return[...bi,...cu]}
@@ -5675,6 +5781,8 @@ addEventListener("keydown",e=>{if(e.isComposing||e.keyCode===229||e.metaKey||e.c
 document.addEventListener("visibilitychange",()=>{if(document.hidden){stopTasksPoll();stopGitPoll()}else{wakeResume();if(doc==="tasks"&&view&&view!=="new")fetchTasks(view,true);if(doc==="git"&&gitDir)fetchGit(gitDir,false)}});
 /* ---------- Agent 管理弹窗与表单 ---------- */
 const AG_COLORS=["#4d6bfe","#615ced","#e8385d","#0f766e","#2f5bea","#16181d","#ff6900"];
+let afCmdSet=false;/* 内置的里头，后台说能换命令的才放开 */
+function drawCmdNote(){const n=$("#afcmdnote");n.hidden=!afCmdSet;if(afCmdSet)n.textContent="启动时运行："+($("#afcmd").value.trim()||afEditId)+($("#skip").checked?" "+({codex:"--dangerously-bypass-approvals-and-sandbox",pi:"--approve"}[afEditId]||"--dangerously-skip-permissions"):"")+"。参数由“跳过权限确认”开关决定，命令留空就用标准的 "+afEditId}
 let agData=null,afMode="add",afEditId="",afBuiltin=false,afColor=AG_COLORS[0],afMarkTouched=false;
 async function openAgents(){
   $("#settings").close();$("#agprobs").hidden=true;$("#aglist").replaceChildren(el("p","empty","正在读取…"));$("#agfound").hidden=true;
@@ -5736,16 +5844,17 @@ function openAgentForm(mode,a=null){
   $("#agentformh").textContent=mode==="add"?"添加 Agent":afBuiltin?"编辑 "+a.name:"编辑 Agent";
   $("#afname").value=a?.name||"";$("#afcmd").value=a?.command||"";$("#afdir").value=a?.dir||"";$("#afmark").value=a?.mark||"";$("#afproxy").value=a?.proxy||"";
   for(const q of["#afname","#afcmd","#afdir","#afbrowse"])$(q).disabled=afBuiltin;
+  afCmdSet=afBuiltin&&!!a?.cmdset;if(afCmdSet)$("#afcmd").disabled=false;$("#afcmd").placeholder=afCmdSet?a.id+"（标准）":"如：my-claude";drawCmdNote();
   $("#afcolorrow").hidden=afBuiltin;$("#aferr").textContent="";$("#afgo").textContent=mode==="add"?"添加":"保存";$("#afgo").disabled=false;
   drawAgentColors();drawAgentPreview();$("#agentform").showModal();(afBuiltin?$("#afproxy"):$("#afname")).focus()}
 $("#agentsgo").onclick=openAgents;$("#agoff").onclick=()=>$("#agents").close();$("#agadd").onclick=()=>openAgentForm("add");
-$("#afno").onclick=()=>$("#agentform").close();
+$("#afno").onclick=()=>$("#agentform").close();$("#afcmd").oninput=drawCmdNote;
 $("#afname").oninput=()=>{if(!afMarkTouched)$("#afmark").value=$("#afname").value.trim().slice(0,1);drawAgentPreview()};
 $("#afmark").oninput=()=>{afMarkTouched=!!$("#afmark").value.trim();drawAgentPreview()};
 $("#afbrowse").onclick=()=>openBrowse("dir",$("#afdir").value.trim()||"~",p=>{$("#afdir").value=p;$("#afdir").focus()});
 $("#afform").onsubmit=async e=>{
   e.preventDefault();$("#aferr").textContent="";const btn=$("#afgo");btn.disabled=true;
-  const body=afBuiltin?{do:"edit",id:afEditId,proxy:$("#afproxy").value.trim()}:{
+  const body=afBuiltin?{do:"edit",id:afEditId,proxy:$("#afproxy").value.trim(),...(afCmdSet?{command:$("#afcmd").value.trim()}:{})}:{
     do:afMode,...(afMode==="edit"?{id:afEditId}:{}),name:$("#afname").value.trim(),command:$("#afcmd").value.trim(),
     dir:$("#afdir").value.trim(),color:afColor,mark:($("#afmark").value.trim()||$("#afname").value.trim().slice(0,1)).slice(0,2),proxy:$("#afproxy").value.trim()};
   try{

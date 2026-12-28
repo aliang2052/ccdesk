@@ -3,6 +3,7 @@ import json, os, re, subprocess, threading, time
 from datetime import datetime, timezone
 from pathlib import Path
 
+import agents
 import agy
 import term
 
@@ -100,7 +101,7 @@ def claude_cached():
 def claude():
     groups, at = claude_cached()
     if time.time() - at > EVERY - 30:
-        shell(["claude", "-p", "/usage", "--output-format", "json", "--setting-sources", "", *QUIET])
+        shell(agents.argv("claude", ["claude", "-p", "/usage", "--output-format", "json", "--setting-sources", "", *QUIET]))
         groups, at = claude_cached()
     if time.time() - at > EVERY + 60:
         raise ValueError
@@ -124,7 +125,7 @@ def codex():
             got.update(d.get("result") or {})
             return True
         return False
-    shell(["codex", "app-server"], 40, json.dumps(ask[0]) + "\n", until)
+    shell(agents.argv("codex", ["codex", "app-server"]), 40, json.dumps(ask[0]) + "\n", until)
     all_limits = got.get("rateLimitsByLimitId") or {"codex": got["rateLimits"]}
     groups = []
     for key, g in all_limits.items():
@@ -136,7 +137,7 @@ def codex():
 
 
 def antigravity():
-    out = shell([str(agy.AGYP) if agy.AGYP.exists() else "agy", "usage", "--json"], 45)
+    out = shell(agents.argv("agy", ["agy", "usage", "--json"]), 45)
     d = json.loads(out[out.index('{"conversation_id"'):])["command"]["data"]
     order = {"5h": ("5 小时", 0), "weekly": ("本周", 1)}
     groups = []
@@ -193,7 +194,7 @@ def windows(models):
 
     def run():
         for m in todo:
-            out = shell(["claude", "-p", "/context", "--model", m, *AS_USER], 40)
+            out = shell(agents.argv("claude", ["claude", "-p", "/context", "--model", m, *AS_USER]), 40)
             hit = re.search(r"Tokens:\*\*\s*[\d.,]+[kKmM]?\s*/\s*([\d.,]+)([kKmM]?)", out)
             n = int(float(hit[1].replace(",", "")) * {"k": 1e3, "m": 1e6, "": 1}[hit[2].lower()]) if hit else 0
             # 没查到就先记下，一天后再试，保留旧值
@@ -208,7 +209,7 @@ def models():
     """opus 这类简称现在各指哪个版本，每天更新一次；还没查到的为空。"""
     def run():
         for m in MODELS:
-            hit = re.search(r"Model:\*\*\s*(claude-[\w.-]+)", shell(["claude", "-p", "/context", "--model", m, *AS_USER], 40))
+            hit = re.search(r"Model:\*\*\s*(claude-[\w.-]+)", shell(agents.argv("claude", ["claude", "-p", "/context", "--model", m, *AS_USER]), 40))
             data["models"][m] = hit[1] if hit else data["models"].get(m, "")
         data["models_at"] = time.time() if all(data["models"].values()) else time.time() - 82800
         save()
@@ -220,7 +221,7 @@ def models():
 def commands():
     """Claude Code 自己报的命令和技能名，每天更新一次。"""
     def run():
-        out = shell(["claude", "-p", "/context", "--output-format", "stream-json", "--verbose", *QUIET], 60)
+        out = shell(agents.argv("claude", ["claude", "-p", "/context", "--output-format", "stream-json", "--verbose", *QUIET]), 60)
         for line in out.splitlines():
             if '"subtype":"init"' in line:
                 data["commands"] = json.loads(line[line.index("{"):]).get("slash_commands") or data["commands"]

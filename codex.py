@@ -3,6 +3,8 @@ import base64, contextlib, json, os, re, secrets, shlex, shutil, sqlite3, subpro
 from datetime import datetime, timezone
 from pathlib import Path
 
+import agents
+
 HOME = Path.home()
 ROOT = HOME / ".codex"
 ENV = dict(os.environ, PATH=f"{HOME}/.local/bin:/usr/local/bin:/opt/homebrew/bin:/usr/bin:/bin:" + os.environ.get("PATH", ""))
@@ -868,7 +870,7 @@ def model():
 def official(action, sid):
     """archive / unarchive / delete；返回错误文字，成功返回空串。delete 的确认已在网页弹窗里完成。"""
     try:
-        r = subprocess.run(["codex", action, *(["--force"] if action == "delete" else []), sid], capture_output=True, text=True, timeout=60, env=ENV, stdin=subprocess.DEVNULL, cwd=HOME)
+        r = subprocess.run(agents.argv("codex", ["codex", action, *(["--force"] if action == "delete" else []), sid]), capture_output=True, text=True, timeout=60, env=ENV, stdin=subprocess.DEVNULL, cwd=HOME)
     except (OSError, subprocess.TimeoutExpired) as e:
         return str(e)
     return "" if r.returncode == 0 else (r.stderr or r.stdout).strip()[-200:] or "未知原因"

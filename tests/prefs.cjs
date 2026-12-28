@@ -462,6 +462,7 @@ async function auditMobileVisible(page, label) {
     console.log("4) 双向隐藏 Agent 同步...");
     await deskPage.click("#setup");
     await deskPage.waitForSelector("#settings[open]");
+    await deskPage.click('#setnav [data-tab="agents"]');
     await deskPage.click("#agentsgo");
     await deskPage.waitForSelector('#aglist input[aria-label="显示 Codex"]');
     await deskPage.click('#aglist input[aria-label="显示 Codex"]');
@@ -478,6 +479,7 @@ async function auditMobileVisible(page, label) {
     await phonePage.waitForTimeout(200);
     await phonePage.click("#setup");
     await phonePage.waitForSelector("#settings[open]");
+    await phonePage.click('#setnav [data-tab="agents"]');
     await phonePage.click("#agentsgo");
     await phonePage.waitForSelector('#aglist input[aria-label="显示 Codex"]');
     await phonePage.click('#aglist input[aria-label="显示 Codex"]');
@@ -504,6 +506,7 @@ async function auditMobileVisible(page, label) {
     });
     await deskPage.click("#setup");
     await deskPage.waitForSelector("#settings[open]");
+    await deskPage.click('#setnav [data-tab="general"]');
     await deskPage.click("#full");
     assert.strictEqual(await deskPage.evaluate(() => document.body.classList.contains("full") && document.querySelector("#full").checked), true, "本地切换应立刻生效");
     // 请求还在路上时强刷 /api/list（返回的是旧的 full:"0"）
@@ -544,7 +547,9 @@ async function auditMobileVisible(page, label) {
       await oldPage.waitForSelector("#main li");
       await oldPage.click("#setup");
       await oldPage.waitForSelector("#settings[open]");
+      await oldPage.click('#setnav [data-tab="general"]');
       await oldPage.click("#full");
+      await oldPage.click('#setnav [data-tab="run"]');
       await oldPage.click("#skip");
       await oldPage.click("#settingsoff");
       await oldPage.waitForTimeout(500);

@@ -1,5 +1,5 @@
 """agy（反重力 CLI）对话适配：只读它的索引和 JSON 记录，不碰它的数据库内容。"""
-import json, re, shlex, sqlite3, subprocess
+import json, re, sqlite3, subprocess
 from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import unquote, urlparse
@@ -7,7 +7,6 @@ from urllib.parse import unquote, urlparse
 HOME = Path.home()
 ROOT = HOME / ".gemini/antigravity-cli"
 LOG = ".system_generated/logs/transcript_full.jsonl"
-AGYP = HOME / ".local/bin/agyp"
 TOOLS = {"run_command": "运行命令", "read_file": "读取", "edit_file": "修改", "write_file": "写入", "search_web": "搜索网页",
          "manage_task": "管理后台任务", "update_steps": "更新计划", "invoke_subagent": "子任务", "schedule": "定时等待", "ask_question": "提问"}
 _index = {}
@@ -395,18 +394,10 @@ def model():
         return ""
 
 
-def command(sid, skip, first=""):
-    """一律走 agyp（带本机代理）。agyp 自带跳过权限；不想跳过时用同一代理直接起 agy。"""
-    return shlex.join(args(sid, skip)) + (" --prompt-interactive=" + first if first else "")  # first 是已经写好引号的第一句话
-
-
 def args(sid, skip, text=""):
-    tail = [*(["--resume", sid] if sid else []), *(["--prompt-interactive=" + text] if text else [])]
-    if skip:
-        return ["agyp", *tail]
-    m = re.search(r"^proxy_url=(\S+)", AGYP.read_text(), re.M) if AGYP.exists() else None
-    env = [f"{k}={m[1]}" for k in ("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "http_proxy", "https_proxy", "all_proxy")] if m else []
-    return ["env", *env, "NO_PROXY=localhost,127.0.0.1,::1", "agy", *tail]
+    """标准启动参数；换命令、加代理由 agents.argv 按设置处理。"""
+    return ["agy", *(["--dangerously-skip-permissions"] if skip else []),
+            *(["--resume", sid] if sid else []), *(["--prompt-interactive=" + text] if text else [])]
 
 
 def opened_by(pid):
