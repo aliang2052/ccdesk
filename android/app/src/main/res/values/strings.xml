@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">CCDesk</string>
+    <string name="shortcut_connection_info_short">连接信息</string>
+    <string name="shortcut_connection_info_long">查看 CCDesk 连接状态</string>
+
+    <string name="welcome_title">连接你的电脑</string>
+    <string name="welcome_desc">在电脑上打开 CCDesk 的「设置 → 手机访问」，扫描二维码完成一次配对。在家走 Wi‑Fi，出门自动加密转发，随时打开就是完整的手机界面。</string>
+    <string name="welcome_scan_btn">扫码连接电脑</string>
+    <string name="welcome_paste_btn">粘贴链接</string>
+
+    <string name="pairing_title">请在电脑上确认连接</string>
+    <string name="pairing_sas_label">核对数字</string>
+    <string name="pairing_sas_hint">和电脑上的数字一样，才在电脑上点允许</string>
+    <string name="pairing_cancel_btn">取消配对</string>
+
+    <string name="scan_permission_title">需要相机权限</string>
+
+    <string name="lock_title">CCDesk 已锁定</string>
+    <string name="lock_desc">验证身份后继续访问你的电脑</string>
+    <string name="lock_unlock_btn">解锁</string>
+
+    <string name="error_retry_btn">重试</string>
+    <string name="error_rescan_btn">重新扫码</string>
+    <string name="error_info_btn">连接信息</string>
+
+    <string name="scan_title">扫码连接电脑</string>
+    <string name="scan_hint">对准电脑上的 CCDesk 二维码</string>
+    <string name="scan_gallery_btn">相册选图</string>
+    <string name="scan_paste_btn">粘贴链接</string>
+    <string name="scan_torch_desc">手电筒</string>
+    <string name="back_desc">返回</string>
+    <string name="close_desc">关闭</string>
+
+    <string name="info_computer_label">已连接电脑</string>
+    <string name="info_route_label">当前线路</string>
+    <string name="info_latency_label">连接延迟</string>
+    <string name="info_version_label">版本号</string>
+    <string name="info_applock_label">应用锁</string>
+    <string name="info_applock_desc">打开或离开超过 5 分钟后需验证指纹、面容或锁屏密码</string>
+    <string name="info_refresh_btn">重新检测连接</string>
+    <string name="info_disconnect_btn">断开这台电脑</string>
+</resources>

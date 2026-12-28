@@ -1,0 +1,466 @@
+"""在网页里看文件：文本代码、图片、PDF、音视频、Office、压缩包。只有 create() 和 save() 会动文件。
+
+内容分两步取：describe() 说明这是什么、带上文字；图片这类由网页凭一次性的取件号到 /file/ 取。
+"""
+import gzip, hashlib, mimetypes, os, plistlib, re, secrets, shutil, stat, subprocess, tarfile, tempfile, threading, zipfile
+from collections import OrderedDict
+from datetime import datetime, timezone
+from pathlib import Path
+from urllib.parse import quote
+
+import disk
+
+ROOM = 1_000_000  # 文字一次最多给这么多字节
+MOST = 3000       # 压缩包最多列这么多项
+IMAGE = {".png": "image/png", ".apng": "image/apng", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".jfif": "image/jpeg", ".gif": "image/gif", ".webp": "image/webp",
+         ".bmp": "image/bmp", ".ico": "image/x-icon", ".avif": "image/avif", ".svg": "image/svg+xml"}
+CONVERT = {".heic", ".heif", ".tif", ".tiff", ".psd", ".icns", ".jp2", ".tga", ".dng", ".cr2", ".cr3", ".nef", ".arw", ".raf", ".rw2", ".orf"}  # 浏览器不认，先转成 PNG
+VIDEO = {".mp4": "video/mp4", ".m4v": "video/mp4", ".mov": "video/mp4", ".webm": "video/webm", ".mkv": "video/webm", ".ogv": "video/ogg", ".3gp": "video/3gpp"}
+AUDIO = {".mp3": "audio/mpeg", ".wav": "audio/wav", ".m4a": "audio/mp4", ".aac": "audio/aac", ".ogg": "audio/ogg", ".oga": "audio/ogg", ".opus": "audio/ogg", ".flac": "audio/flac"}
+OFFICE = {".doc", ".docx", ".xls", ".xlsx", ".ppt", ".pptx", ".rtf", ".pages", ".numbers", ".key", ".odt"}
+ZIPS = {".zip", ".jar", ".apk", ".aab", ".aar", ".ipa", ".xapk", ".apks", ".whl", ".war", ".epub", ".skill"}
+TARS = {".tar", ".tgz", ".tbz", ".txz", ".7z", ".rar"}
+WORK = Path(tempfile.gettempdir()) / f"ccdesk-look-{os.getuid()}"  # 转换出来的预览，可以随时删
+# HTML、SVG 里可能有脚本，而这个网页能操作对话：一律关进沙箱，不许运行脚本，也不许联网
+CAGE = "sandbox; default-src 'none'; img-src 'self' data:; media-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; frame-ancestors 'self'"
+# 看网页效果：脚本能跑、能从 https 加载东西，但关在没有身份的沙箱里，读不到管理台，也读不到别的本机服务。{} 换成这一份的取件地址，本机只许取它
+WEB = "sandbox allow-scripts allow-popups allow-popups-to-escape-sandbox allow-forms allow-modals allow-downloads; default-src {} https: data: blob: 'unsafe-inline' 'unsafe-eval'; form-action https:; frame-ancestors 'self'"
+# 沙箱里一碰 localStorage 就报错，很多网页会因此停在半路，给一份只在内存里的
+STORE = b"""<script>for(const k of["localStorage","sessionStorage"])try{window[k]}catch(e){const m=new Map,s={getItem:k=>m.has(k+"")?m.get(k+""):null,setItem:(k,v)=>{m.set(k+"",v+"")},removeItem:k=>{m.delete(k+"")},clear:()=>m.clear(),key:i=>[...m.keys()][i]??null,get length(){return m.size}};Object.defineProperty(window,k,{value:s,configurable:true})}</script>"""
+tickets, lock, making, saving = OrderedDict(), threading.Lock(), threading.Lock(), threading.Lock()
+
+
+def ticket(real, mime):
+    """给一个文件发取件号。号是随机的，别的网页猜不到；同一个文件重复用同一个号。"""
+    with lock:
+        for k, v in tickets.items():
+            if v == (real, mime):
+                tickets.move_to_end(k)
+                break
+        else:
+            k = secrets.token_urlsafe(18)
+            tickets[k] = (real, mime)
+            while len(tickets) > 2000:
+                tickets.popitem(last=False)
+    return "/file/" + k + "/"
+
+
+def web_page(real):
+    """网页的预览地址。它常会用到旁边和上几层文件夹里的图片、脚本，所以按原来的层级提供；最多往上三层，不到个人目录。"""
+    top, home = os.path.dirname(real), os.path.realpath(Path.home())
+    for _ in range(3):
+        up = os.path.dirname(top)
+        if os.path.basename(top).startswith(".") or up in ("/", "/private", "/Volumes", "/Users", home):
+            break
+        top = up
+    return ticket(top, "web") + quote(os.path.relpath(real, top))
+
+
+def web_file(top, inner):
+    """网页要的某个文件：只能在 top 里面，点开头的隐藏文件不给。"""
+    real = os.path.realpath(os.path.join(top, inner))
+    if os.path.isdir(real):
+        real = os.path.join(real, "index.html")
+    if any(x.startswith(".") for x in inner.split("/")) or not real.startswith(os.path.realpath(top) + "/") or not os.path.isfile(real):
+        raise disk.Problem("网页要的这个文件找不到")
+    ext = os.path.splitext(real)[1].lower()
+    return real, IMAGE.get(ext) or {".js": "text/javascript", ".mjs": "text/javascript"}.get(ext) or mimetypes.guess_type(real)[0] or "application/octet-stream"
+
+
+def send_page(handler, real, rules):
+    """网页本身：补上内存版 localStorage 再发。"""
+    with open(real, "rb") as f:
+        data = f.read()
+    if data[:2] not in (b"\xff\xfe", b"\xfe\xff"):
+        at = re.match(rb"(?is)(?:\xef\xbb\xbf)?\s*(?:<!--.*?-->\s*)*(?:<!doctype[^>]*>)?\s*(?:<html[^>]*>)?\s*(?:<head[^>]*>)?", data).end()
+        data = data[:at] + STORE + data[at:]
+    handler.send_response(200)
+    handler.send_header("Content-Type", "text/html" + ("" if b"charset" in data[:len(STORE) + 4096].replace(STORE, b"").lower() or data[:2] in (b"\xff\xfe", b"\xfe\xff") else "; charset=utf-8"))
+    handler.send_header("Content-Length", str(len(data)))
+    handler.send_header("Cache-Control", "private, no-cache")
+    handler.send_header("X-Content-Type-Options", "nosniff")
+    handler.send_header("Referrer-Policy", "no-referrer")
+    handler.send_header("Content-Security-Policy", rules)
+    handler.end_headers()
+    try:
+        handler.wfile.write(data)
+    except (BrokenPipeError, ConnectionResetError):
+        handler.close_connection = True
+
+
+def fetch(path):
+    """/file/<取件号>/<里面的文件> -> (真实路径, 类型)。取件号指向文件夹时，只能取它里面的文件。"""
+    k, _, inner = path[len("/file/"):].partition("/")
+    with lock:
+        hit = tickets.get(k)
+    if not hit:
+        raise disk.Problem("这个链接已经失效，请重新打开文件")
+    real, mime = hit
+    if mime == "web":
+        return web_file(real, inner)
+    if os.path.isdir(real):
+        real = os.path.join(real, os.path.basename(inner) or "Preview.html")
+        mime = mimetypes.guess_type(real)[0] or "application/octet-stream"
+    return real, mime
+
+
+def stamp(real):
+    st = os.stat(real)
+    return hashlib.md5(real.encode()).hexdigest()[:16] + f"-{st.st_mtime_ns:x}-{st.st_size:x}"
+
+
+def made(real, make):
+    """转换一次，留着下次用；最多留 40 份。"""
+    WORK.mkdir(mode=0o700, exist_ok=True)
+    if WORK.is_symlink() or WORK.stat().st_uid != os.getuid():
+        raise disk.Problem("临时文件夹不可用")
+    out = WORK / stamp(real)
+    with making:
+        if not out.is_dir():
+            tmp = Path(tempfile.mkdtemp(dir=WORK, prefix="new-"))
+            try:
+                make(tmp)
+                tmp.rename(out)
+            finally:
+                shutil.rmtree(tmp, ignore_errors=True)
+        os.utime(out)
+        for old in sorted((p for p in WORK.iterdir() if p.is_dir()), key=lambda p: p.stat().st_mtime, reverse=True)[40:]:
+            shutil.rmtree(old, ignore_errors=True)
+    return out
+
+
+def tool(*args, wait=40):
+    try:
+        return subprocess.run(args, capture_output=True, stdin=subprocess.DEVNULL, timeout=wait)
+    except (OSError, subprocess.TimeoutExpired):
+        raise disk.Problem("转换预览没有成功")
+
+
+def as_png(real):
+    def make(d):
+        size = re.findall(rb"pixel\w+: (\d+)", tool("/usr/bin/sips", "-g", "pixelWidth", "-g", "pixelHeight", real, wait=15).stdout)
+        less = ("--resampleHeightWidthMax", "4000") if any(int(x) > 4000 for x in size) else ()  # 只缩小，不放大
+        tool("/usr/bin/sips", "-s", "format", "png", *less, real, "--out", str(d / "image.png"))
+        if not (d / "image.png").exists():
+            raise disk.Problem("这张图片转换不了")
+    return str(made(real, make) / "image.png")
+
+
+def office(real):
+    """用系统自带的“快速查看”转成网页。返回 (文件夹或文件, 种类)。"""
+    def make(d):
+        tool("/usr/bin/qlmanage", "-o", str(d), "-p", real)
+        got = next(d.glob("*.qlpreview"), None)
+        if got:
+            for f in got.iterdir():
+                if f.suffix != ".plist":
+                    f.rename(d / f.name)
+            shutil.rmtree(got)
+        page = d / "Preview.html"
+        pdfs = sorted(str(p) for p in d.glob("Attachment*.pdf"))
+        if page.exists() and pdfs:  # 里面的矢量图是 PDF，只有 Safari 认
+            tool("/usr/bin/sips", "-s", "format", "png", "--resampleHeightWidthMax", "1600", *pdfs, "--out", str(d))
+            text = page.read_text(errors="replace")
+            page.write_text(re.sub(r'(Attachment\d+)\.pdf', lambda m: m[1] + (".png" if (d / (m[1] + ".png")).exists() else ".pdf"), text))
+        if not any(d.glob("Preview.*")):  # Pages 这几种自己带着一张预览
+            try:
+                with zipfile.ZipFile(real) as z:
+                    name = next((n for n in ("QuickLook/Preview.pdf", "preview.jpg") if n in z.namelist()), None)
+                    if name:
+                        (d / ("Preview" + Path(name).suffix)).write_bytes(z.read(name))
+            except (OSError, zipfile.BadZipFile):
+                pass
+        if not any(d.glob("Preview.*")):
+            raise disk.Problem("这个文件转换不了预览")
+    out = made(real, make)
+    hit = next(p for p in (out / "Preview.html", *sorted(out.glob("Preview.*"))) if p.exists())
+    return hit
+
+
+def human(data, whole):
+    """字节转文字；看着不是文字就返回 None。"""
+    if data[:2] in (b"\xff\xfe", b"\xfe\xff"):
+        return data[:len(data) // 2 * 2].decode("utf-16", "replace")
+    if b"\0" in data:
+        return None
+    data = data.removeprefix(b"\xef\xbb\xbf")
+    for code in ("utf-8", "gb18030"):
+        for cut in range(1 if whole else 5):  # 从中间截断时，最后一个字可能不完整
+            try:
+                t = data[:len(data) - cut].decode(code)
+            except UnicodeDecodeError:
+                continue
+            odd = sum(1 for c in t[:20000] if ord(c) < 32 and c not in "\t\n\r\f\x1b\b")
+            return t if odd <= len(t[:20000]) * .02 else None
+    t = data.decode("utf-8", "replace")
+    return t if t.count("\ufffd") < max(4, len(t) * .01) else None
+
+
+def hexed(data):
+    return "\n".join(f"{i:08x}  {' '.join(f'{b:02x}' for b in data[i:i + 16]):<47}  {''.join(chr(b) if 32 <= b < 127 else '.' for b in data[i:i + 16])}" for i in range(0, len(data), 16))
+
+
+def inside(real, ext):
+    """压缩包里有什么：[[名字, 大小], …], 总数"""
+    if ext in ZIPS or zipfile.is_zipfile(real):
+        with zipfile.ZipFile(real) as z:
+            all_ = [[i.filename, None if i.is_dir() else i.file_size] for i in z.infolist()]
+    elif ext in (".7z", ".rar"):
+        r = tool("/usr/bin/tar", "-tf", real, wait=20)
+        if r.returncode:
+            raise disk.Problem("这个压缩包读不了")
+        all_ = [[n, None] for n in r.stdout.decode("utf-8", "replace").splitlines()]
+    else:
+        all_ = []
+        with tarfile.open(real) as t:
+            for i in t:
+                all_.append([i.name, i.size if i.isfile() else None])
+                if len(all_) > 50_000:
+                    break
+    return all_[:MOST], len(all_)
+
+
+def java(real):
+    """.class 反汇编成能看的样子；没装 JDK 就算了（直接调 javap 会弹安装窗口）。"""
+    home = tool("/usr/libexec/java_home", wait=10)
+    if home.returncode:
+        return None
+    r = tool(home.stdout.decode().strip() + "/bin/javap", "-p", "-c", real, wait=30)
+    return r.stdout[:ROOM].decode("utf-8", "replace") if not r.returncode else None
+
+
+def text(real, size, tail):
+    """(文字, 第一行是第几行, 是否没给全)；不是文字返回 None"""
+    with open(real, "rb") as f:
+        if size <= ROOM:
+            t = human(f.read(ROOM), True)
+            return None if t is None else (t, 1, False)
+        if not tail:
+            t = human(f.read(ROOM), False)
+            return None if t is None else (t.rsplit("\n", 1)[0], 1, True)
+        at, n = size - ROOM, 1
+        if size <= 400_000_000:
+            left = at
+            while left > 0:
+                b = f.read(min(1 << 20, left))
+                if not b:
+                    break
+                n, left = n + b.count(b"\n"), left - len(b)
+        else:
+            n = 0  # 太大，不数行号
+        f.seek(at)
+        head, _, data = f.read(ROOM).partition(b"\n")
+        t = human(data, True)
+        return None if t is None else (t, n + 1 if n else 0, True)
+
+
+def coding(real, size):
+    """能不能在网页里改：编码要能原样存回去才行。返回 (编码, 换行)，不行就是 None。"""
+    if size > ROOM:
+        return None
+    with open(real, "rb") as f:
+        data = f.read()
+    for code in (("utf-8-sig",) if data.startswith(b"\xef\xbb\xbf") else ("utf-8", "gb18030")):
+        try:
+            t = data.decode(code)
+            if t.encode(code) != data:
+                continue
+        except UnicodeError:
+            continue
+        crlf = t.count("\r\n")
+        if t.count("\r") != crlf or crlf and t.count("\n") != crlf:  # 换行方式混着用，存回去会变样
+            return None
+        return code, "\r\n" if crlf else "\n"
+    return None
+
+
+def create(folder, name):
+    """新建空文件。名字里可以带 / ，中间的文件夹会一起建好。"""
+    base = disk.exists(folder)
+    if not os.path.isdir(base):
+        raise disk.Problem("文件夹已经不在了")
+    parts = [disk.valid(x) for x in name.strip().strip("/").split("/")] if isinstance(name, str) else [disk.valid("")]
+    p = os.path.join(base, *parts)
+    try:
+        os.makedirs(os.path.dirname(p), exist_ok=True)
+        with open(p, "x"):
+            pass
+    except FileExistsError:
+        raise disk.Problem("已经有同名的了")
+    except OSError as e:
+        raise disk.Problem(f"没有成功：{e.strerror or e}")
+    return p
+
+
+def save(path, words, known, force=False):
+    """把网页里改好的文字存回原文件。known 是网页打开时的版本，中途被别人改过就不盖掉。"""
+    if not isinstance(words, str) or len(words) > 5 * ROOM:
+        raise disk.Problem("内容太长，没有保存")
+    real = os.path.realpath(disk.exists(path))
+    try:
+        with saving:
+            st = os.stat(real)
+            if not stat.S_ISREG(st.st_mode):
+                raise disk.Problem("这不是普通文件，不能保存")
+            if known != f"{st.st_mtime_ns:x}-{st.st_size:x}" and not force:
+                return {"clash": True}
+            how = coding(real, st.st_size)
+            if not how:
+                raise disk.Problem("这个文件的编码或换行比较特殊，存回去会变样，没有保存")
+            words = words.replace("\r\n", "\n").replace("\n", how[1])
+            try:
+                data = words.encode(how[0])
+            except UnicodeError:
+                raise disk.Problem("里面有这个文件的编码存不下的字，没有保存")
+            with open(real, "r+b") as f:  # 写在原文件上，权限和快捷链接都不变
+                old = f.read()
+                try:
+                    f.seek(0)
+                    f.write(data)
+                    f.truncate()
+                    f.flush()
+                    os.fsync(f.fileno())
+                except OSError:  # 比如磁盘满了：把原来的内容放回去
+                    f.seek(0)
+                    f.write(old)
+                    f.truncate()
+                    raise
+            st = os.stat(real)
+            return {"v": f"{st.st_mtime_ns:x}-{st.st_size:x}", "size": st.st_size}
+    except OSError as e:
+        raise disk.Problem("没有保存：" + ("没有权限改这个文件" if isinstance(e, PermissionError) else e.strerror or str(e)))
+
+
+def describe(path, tail=False, known=""):
+    """网页要显示这个文件所需的一切。known 是上次看到的版本，没变就只回一句没变。"""
+    p = disk.exists(path)
+    try:
+        real = os.path.realpath(p)
+        st = os.stat(real)
+        if stat.S_ISDIR(st.st_mode):
+            raise disk.Problem("这是一个文件夹")
+        if not stat.S_ISREG(st.st_mode):
+            raise disk.Problem("这不是普通文件，看不了")
+        ver = f"{st.st_mtime_ns:x}-{st.st_size:x}"
+        if known == ver:
+            return {"same": True}
+        ext = Path(p).suffix.lower()
+        out = {"path": p, "short": disk.short(p), "name": os.path.basename(p), "ext": ext[1:], "size": st.st_size, "v": ver, "type": "none",
+               "ts": datetime.fromtimestamp(st.st_mtime, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")}
+        with open(real, "rb") as f:
+            magic = f.read(16)
+        return dict(out, **_what(real, ext, st.st_size, magic, tail))
+    except disk.Problem:
+        raise
+    except PermissionError:
+        raise disk.Problem("macOS 没允许读取这个文件。可以到“系统设置 → 隐私与安全性 → 文件与文件夹”里允许“对话管理”")
+    except OSError as e:
+        raise disk.Problem("已经不在了：" + disk.short(p) if isinstance(e, FileNotFoundError) else f"读取失败：{e.strerror or e}")
+
+
+def _what(real, ext, size, magic, tail):
+    try:
+        if ext in IMAGE and size:
+            got = {"type": "image", "url": ticket(real, IMAGE[ext])}
+            if ext == ".svg":
+                t = text(real, size, False)
+                got.update(text=t[0], first=1, cut=t[2], edit=bool(coding(real, size))) if t else None
+            return got
+        if ext in CONVERT and size:
+            return {"type": "image", "url": ticket(as_png(real), "image/png")}
+        if magic[:5] == b"%PDF-":
+            return {"type": "pdf", "url": ticket(real, "application/pdf")}
+        if ext in VIDEO and size:
+            return {"type": "video", "url": ticket(real, VIDEO[ext])}
+        if ext in AUDIO and size:
+            return {"type": "audio", "url": ticket(real, AUDIO[ext])}
+        if ext in OFFICE and magic[:4] in (b"PK\x03\x04", b"\xd0\xcf\x11\xe0", b"{\\rt"):  # .key 也可能是密钥文件，看开头才算数
+            hit = office(real)
+            if hit.suffix == ".html":
+                wide = re.search(r'name="viewport" content="width=(\d+)', hit.read_text(errors="replace")[:20000])
+                return {"type": "page", "url": ticket(str(hit.parent), "") + "Preview.html", "width": int(wide[1]) if wide and not ext.startswith(".xls") else 0}
+            return {"type": "pdf", "url": ticket(str(hit), "application/pdf")} if hit.suffix == ".pdf" else {"type": "image", "url": ticket(str(hit), "image/jpeg")}
+        if ext in ZIPS or ext in TARS or real.lower().endswith((".tar.gz", ".tar.bz2", ".tar.xz")):
+            items, total = inside(real, ext)
+            return {"type": "list", "items": items, "total": total}
+        if magic[:8] == b"bplist00" and size < 20_000_000:
+            with open(real, "rb") as f:
+                t = plistlib.dumps(plistlib.load(f)).decode()
+            return {"type": "text", "text": t[:ROOM], "first": 1, "cut": len(t) > ROOM, "ext": "xml", "note": "二进制 plist，已转成文字"}
+        if magic[:2] == b"\x1f\x8b":
+            with gzip.open(real) as f:
+                data = f.read(ROOM + 1)
+            t = human(data[:ROOM], len(data) <= ROOM)
+            if t is not None:
+                return {"type": "text", "text": t, "first": 1, "cut": len(data) > ROOM, "ext": Path(real[:-3]).suffix[1:].lower(), "note": "已解压"}
+        if ext == ".class" and magic[:4] == b"\xca\xfe\xba\xbe":
+            t = java(real)
+            if t:
+                return {"type": "text", "text": t, "first": 1, "cut": False, "ext": "java", "note": "编译后的 class，已反汇编"}
+    except disk.Problem as e:
+        note = str(e)
+    except (ValueError, KeyError, EOFError, RuntimeError, StopIteration, zipfile.BadZipFile, tarfile.TarError, gzip.BadGzipFile, plistlib.InvalidFileException, NotImplementedError):
+        note = "文件内容不完整，或格式和扩展名对不上"
+    else:
+        note = ""
+    t = text(real, size, tail)
+    if t:
+        return {"type": "text", "text": t[0], "first": t[1], "cut": t[2], "tail": tail and t[2], "edit": bool(coding(real, size)), **({"page": web_page(real)} if ext in (".html", ".htm", ".xhtml") else {}), **({"note": note} if note else {})}
+    with open(real, "rb") as f:
+        return {"type": "hex", "text": hexed(f.read(4096)), "cut": size > 4096, "note": note}
+
+
+def is_web_ticket(k):
+    """取件号是否对应网页预览（sandbox 里带不上 cookie，允许只凭取件号访问）。"""
+    with lock:
+        return tickets.get(k, ("", ""))[1] == "web"
+
+
+def send(handler, path):
+    """把文件发给网页，支持只取一段：视频拖动进度要用。"""
+    import phone
+    real, mime = fetch(path)
+    if phone.protected(real):
+        raise disk.Problem("不能查看连接资料")
+    k = path[len("/file/"):].partition("/")[0]
+    web = is_web_ticket(k)
+    rules = WEB.format(f"{getattr(handler, 'scheme', 'http')}://{handler.headers.get('Host')}/file/{k}/") if web else CAGE
+    if web and mime == "text/html":
+        return send_page(handler, real, rules)
+    try:
+        f = open(real, "rb")
+    except OSError:
+        raise disk.Problem("文件已经不在了")
+    with f:
+        size = os.fstat(f.fileno()).st_size
+        a, b, code = 0, size - 1, 200
+        m = re.fullmatch(r"bytes=(\d*)-(\d*)", handler.headers.get("Range") or "")
+        if m and (m[1] or m[2]) and size:
+            a, b = (int(m[1]), min(int(m[2] or b), b)) if m[1] else (max(0, size - int(m[2])), b)
+            code = 206 if a <= b else 416
+        handler.send_response(code)
+        handler.send_header("Content-Type", mime + ("; charset=utf-8" if mime == "text/html" else ""))
+        handler.send_header("Accept-Ranges", "bytes")
+        handler.send_header("Cache-Control", "private, no-cache")
+        handler.send_header("X-Content-Type-Options", "nosniff")
+        handler.send_header("Content-Security-Policy", "frame-ancestors 'self'" if mime == "application/pdf" else rules)
+        handler.send_header("Cross-Origin-Resource-Policy", "same-origin" if not web and mime != "text/css" and not mime.startswith("image/") else "cross-origin")
+        if code == 416:
+            handler.send_header("Content-Range", f"bytes */{size}")
+            handler.send_header("Content-Length", "0")
+            return handler.end_headers()
+        if code == 206:
+            handler.send_header("Content-Range", f"bytes {a}-{b}/{size}")
+        left = b - a + 1
+        handler.send_header("Content-Length", str(left))
+        handler.end_headers()
+        f.seek(a)
+        try:
+            while left > 0:
+                data = f.read(min(1 << 18, left))
+                if not data:
+                    break
+                handler.wfile.write(data)
+                left -= len(data)
+        except (BrokenPipeError, ConnectionResetError):  # 关掉了，或拖到别处去了
+            handler.close_connection = True

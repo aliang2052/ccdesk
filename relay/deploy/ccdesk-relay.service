@@ -1,0 +1,30 @@
+[Unit]
+Description=CCDesk TCP relay
+After=network.target
+
+[Service]
+User=ccdesk-relay
+ExecStart=/opt/ccdesk-relay/relay -c /opt/ccdesk-relay/config.json
+Restart=on-failure
+RestartSec=10s
+TimeoutStopSec=10s
+# 219 使用 MemoryLimit，忽略较新版本的 MemoryMax。
+MemoryLimit=128M
+MemoryMax=128M
+CPUQuota=30%
+Nice=10
+NoNewPrivileges=yes
+ProtectSystem=full
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_INET AF_INET6
+SystemCallFilter=~mount umount2 reboot kexec_load ptrace init_module delete_module swapon swapoff
+LimitCORE=0
+LimitNOFILE=1024
+UMask=0077
+Environment=GOMEMLIMIT=80MiB GOMAXPROCS=2
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,142 @@
+"""独立的 App 入口。只有这里接受回环 Host，转发端没有 HTTP 身份。"""
+import hashlib
+import os
+import re
+import secrets
+import ssl
+import subprocess
+import tempfile
+import threading
+from pathlib import Path
+
+import remote
+
+
+def _run(*args, data=b"", cwd=None, verify=False):
+    r = subprocess.run(["/usr/bin/openssl", *map(str, args)], input=data,
+                       capture_output=True, timeout=8, cwd=cwd)
+    # LibreSSL 验签失败时也可能返回 0。
+    if r.returncode or (verify and r.stderr.strip() != b"verify OK"):
+        raise ValueError("证书操作失败")
+    return r.stdout
+
+
+def csr_pin(csr):
+    if not isinstance(csr, str) or len(csr) > 2048 or not re.fullmatch(
+            r"-----BEGIN CERTIFICATE REQUEST-----\r?\n[A-Za-z0-9+/=\r\n]+-----END CERTIFICATE REQUEST-----\s*", csr, re.ASCII):
+        raise ValueError
+    pub = _run("req", "-verify", "-pubkey", "-noout", data=csr.encode(), verify=True)
+    der = _run("pkey", "-pubin", "-outform", "DER", data=pub)
+    # id-ecPublicKey + prime256v1，未压缩的 65 字节点。
+    if len(der) != 91 or not der.startswith(bytes.fromhex("3059301306072a8648ce3d020106082a8648ce3d03010703420004")):
+        raise ValueError
+    return remote.encode(hashlib.sha256(der).digest())
+
+
+def sas(code, *pins):
+    digest = hashlib.sha256("|".join(("ccdesk-sas", code, *pins)).encode()).digest()
+    return f"{int.from_bytes(digest[:4], 'big') % 1000000:06d}"
+
+
+def _identity(folder, name, extensions, days):
+    cert, key = folder / (name + ".crt"), folder / (name + ".key")
+    if cert.exists() and not key.exists():
+        raise ValueError("密钥缺失")
+    if not key.exists():
+        remote.atomic(key, _run("ecparam", "-name", "prime256v1", "-genkey", "-noout"))
+    os.chmod(key, 0o600)
+    if not cert.exists():
+        with tempfile.TemporaryDirectory(dir=folder) as work:
+            cfg = Path(work) / "req.cnf"
+            cfg.write_text("[req]\nprompt=no\ndistinguished_name=dn\nx509_extensions=v3\n"
+                           f"[dn]\nCN=CCDesk {name}\n[v3]\n{extensions}\n")
+            remote.atomic(cert, _run("req", "-new", "-x509", "-sha256", "-days", days,
+                                     "-key", key, "-config", cfg))
+    os.chmod(cert, 0o600)
+    return cert, key
+
+
+def identity(folder):
+    ca, _ = _identity(folder, "ca", "basicConstraints=critical,CA:TRUE,pathlen:0\n"
+                      "keyUsage=critical,keyCertSign,cRLSign\nsubjectKeyIdentifier=hash", 7300)
+    cert, key = _identity(folder, "app", "basicConstraints=critical,CA:FALSE\n"
+                          "keyUsage=critical,digitalSignature\nextendedKeyUsage=serverAuth\n"
+                          "subjectAltName=IP:127.0.0.1", 3650)
+    ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    ctx.minimum_version = ssl.TLSVersion.TLSv1_3
+    ctx.verify_mode = ssl.CERT_REQUIRED
+    ctx.num_tickets = 0
+    ctx.options |= ssl.OP_NO_TICKET
+    ctx.load_cert_chain(cert, key)
+    ctx.load_verify_locations(cafile=ca)
+    return ctx, cert
+
+
+def issue(folder, csr):
+    # ca -subj 覆盖请求者给的名字，不复制任何扩展；临时签发库每次独立。
+    with tempfile.TemporaryDirectory(dir=folder) as work:
+        tmp = Path(work)
+        (tmp / "serial").write_text("01" + secrets.token_hex(18) + "\n")
+        (tmp / "index").touch()
+        (tmp / "ca.cnf").write_text("""[ca]
+default_ca=local
+[local]
+database=index
+serial=serial
+new_certs_dir=.
+certificate=../ca.crt
+private_key=../ca.key
+default_md=sha256
+default_days=1825
+policy=subject
+x509_extensions=client
+copy_extensions=none
+[subject]
+commonName=supplied
+[client]
+basicConstraints=critical,CA:FALSE
+keyUsage=critical,digitalSignature
+extendedKeyUsage=clientAuth
+subjectKeyIdentifier=hash
+authorityKeyIdentifier=keyid
+""")
+        (tmp / "device.csr").write_text(csr)
+        return _run("ca", "-in", "device.csr", "-batch", "-notext", "-config", "ca.cnf", "-subj", "/CN=CCDesk Device",
+                    cwd=work).decode()
+
+
+def start(handler, port):
+    import phone
+    ctx, cert = identity(phone._ensure_dir())
+    st = cert.stat()
+    pin = phone._fingerprint(cert, st.st_ino, st.st_mtime_ns)
+
+    class AppHandler(phone.make_handler(handler)):
+        is_app = True
+        protocol_version = "HTTP/1.1"
+
+        def _host_ok(self):
+            m = re.fullmatch(r"127\.0\.0\.1:([1-9][0-9]{0,4})", self.headers.get("Host", ""))
+            return bool(m and int(m[1]) <= 65535 and len(self.headers.get_all("Host")) == 1)
+
+        def _origin_ok(self, required=False):
+            origins = self.headers.get_all("Origin", [])
+            return (not required and not origins) or origins == ["https://" + self.headers.get("Host", "")]
+
+        def cert_hash(self):
+            return hashlib.sha256(self.connection.getpeercert(binary_form=True)).hexdigest()
+
+    class AppServer(phone.PhoneServer):
+        is_app = True
+
+        def sync_cert(self, force=False):
+            return False
+
+    srv = AppServer((phone.BIND, port), AppHandler, ctx, None)
+    srv.pin = pin
+    try:
+        threading.Thread(target=srv.serve_forever, args=(.1,), name="phone-app", daemon=True).start()
+    except RuntimeError:
+        srv.server_close()
+        raise
+    return srv

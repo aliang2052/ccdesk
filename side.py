@@ -1,0 +1,77 @@
+"""侧聊：从一个 Claude 对话分出来的旁支。知道前面聊过什么，但自成一个对话，不影响原来的。
+
+分支由 Claude 自己的 --fork-session 完成，这里只记住谁是从谁分出来的：
+{侧聊编号: {"parent": 主对话编号, "at": 第一次发话的时间（之前的内容都是从主对话带来的）, "title": 第一句话}}
+"""
+import json
+import threading
+import uuid
+from datetime import datetime, timezone
+from pathlib import Path
+
+FILE = Path(__file__).resolve().parent / "sides.json"
+lock = threading.Lock()
+
+# 只在动手改文件的那一刻拦下，不去掉工具：工具表一变，主对话那份缓存就全部作废，侧聊会贵很多
+NO_EDIT = "echo '这是侧聊，只回答问题，不能改文件。需要改的话，把建议告诉用户，让用户回主对话里做。' >&2; exit 2"
+ABOUT = ("echo '从这里开始是侧聊：用户想在旁边单独问点事。上面的内容是主对话，只作背景，不是现在的任务。"
+         "只回答用户接下来的问题，不要接着做主对话里没做完的事，也不要用任何方式修改文件或执行会改变现状的命令。'")
+
+
+def args():
+    hook = lambda match, cmd: [{"matcher": match, "hooks": [{"type": "command", "command": cmd}]}]
+    return ["--settings", json.dumps({"hooks": {"PreToolUse": hook("Edit|Write|NotebookEdit", NO_EDIT),
+                                               "SessionStart": hook("fork", ABOUT)}}, ensure_ascii=False)]
+
+
+def load():
+    try:
+        d = json.loads(FILE.read_text())
+    except (OSError, ValueError):
+        return {}
+    return {k: v for k, v in d.items() if isinstance(v, dict) and v.get("parent")} if isinstance(d, dict) else {}
+
+
+def _change(run):
+    with lock:
+        if FILE.exists():
+            try:
+                json.loads(FILE.read_text())
+            except ValueError:
+                FILE.replace(FILE.with_suffix(".broken"))  # 坏了就留一份，不直接覆盖
+        d = load()
+        out = run(d)
+        tmp = FILE.with_suffix(".tmp")
+        tmp.write_text(json.dumps(d, ensure_ascii=False))
+        tmp.replace(FILE)
+    return out
+
+
+def of(sid):
+    return load().get(sid)
+
+
+def new(parent):
+    """开一个还没说话的侧聊；这个对话已有空着的就用那个。"""
+    def run(d):
+        sid = next((k for k, v in d.items() if v["parent"] == parent and not v.get("at")), None) or str(uuid.uuid4())
+        d[sid] = {"parent": parent, "at": None, "title": ""}
+        return sid
+    return _change(run)
+
+
+def begin(sid, text):
+    at = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%f")[:-3] + "Z"
+    title = " ".join(text.split())[:40]
+    _change(lambda d: sid in d and d[sid].update(at=at, title=title))
+
+
+def moved(old, sid):
+    """侧聊换了编号（比如用了 /clear），新的那份仍然算侧聊。"""
+    if old in load() and sid not in load():
+        _change(lambda d: old in d and d.setdefault(sid, dict(d[old])))
+
+
+def drop(sid):
+    if sid in load():
+        _change(lambda d: d.pop(sid, None))
