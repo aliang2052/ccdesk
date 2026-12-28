@@ -1,8 +1,16 @@
 """本机文件：列目录、打开、新建文件夹、重命名、移到废纸篓，以及置顶的常用目录。"""
-import json, os, re, stat, subprocess, threading
+import json, os, re, stat, subprocess, sys, tempfile, threading
 from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import unquote, urlparse
+
+import osapi
+
+WIN = sys.platform == "win32"
+WIN_RUN_EXT = {
+    ".vbs", ".vbe", ".wsf", ".wsh", ".msi", ".msp", ".scr", ".pif", ".hta",
+    ".lnk", ".reg", ".com", ".msc", ".cpl", ".inf", ".jse", ".ps2", ".psm1", ".psd1",
+}
 
 HERE = Path(__file__).resolve().parent
 HOME = str(Path.home())
@@ -16,6 +24,14 @@ class Problem(Exception):
 
 
 def full(p):
+    if WIN:
+        if not isinstance(p, str) or "\0" in p:
+            raise Problem("路径无效")
+        if p == "~" or p.startswith(("~/", "~\\")):
+            p = HOME + "\\" + p[2:] if len(p) > 2 else HOME
+        if not osapi.win_isabs(p):
+            raise Problem("路径无效")
+        return osapi.win_norm(p)
     if not isinstance(p, str) or "\0" in p:
         raise Problem("路径无效")
     p = HOME + p[1:] if p == "~" or p.startswith("~/") else p
@@ -25,6 +41,8 @@ def full(p):
 
 
 def short(p):
+    if WIN:
+        return osapi.win_short(p, HOME)
     return "~" + p[len(HOME):] if p == HOME or p.startswith(HOME + "/") else p
 
 
@@ -33,6 +51,10 @@ def natural(name):
 
 
 def why(e):
+    if WIN:
+        if isinstance(e, PermissionError):
+            return "没有权限读取这里"
+        return "文件夹已经不在了" if isinstance(e, (FileNotFoundError, NotADirectoryError)) else f"读取失败：{e.strerror or e}"
     if isinstance(e, PermissionError):
         return "macOS 没允许读取这里。可以到“系统设置 → 隐私与安全性 → 文件与文件夹”里允许“对话管理”"
     return "文件夹已经不在了" if isinstance(e, (FileNotFoundError, NotADirectoryError)) else f"读取失败：{e.strerror or e}"
@@ -40,11 +62,25 @@ def why(e):
 
 def one(asked, hidden):
     out = {"asked": asked, "abs": "", "items": [], "more": 0, "error": ""}
+    if WIN and asked == "/":
+        # Windows 顶层显示各个盘符
+        out["abs"] = "/"
+        for drv in osapi.drives():
+            out["items"].append({"name": drv.rstrip("\\"), "dir": True, "size": None, "ts": ""})
+        return out
     try:
         out["abs"] = p = full(asked)
         with os.scandir(p) as it:
             for e in it:
-                if e.name.startswith(".") and not hidden or e.name in (".DS_Store", ".localized"):
+                if WIN:
+                    try:
+                        st_l = e.stat(follow_symlinks=False)
+                        is_hid = e.name.startswith(".") or bool(getattr(st_l, "st_file_attributes", 0) & 0x2)
+                    except OSError:
+                        is_hid = e.name.startswith(".")
+                    if is_hid and not hidden or e.name.lower() in ("desktop.ini", "thumbs.db"):
+                        continue
+                elif e.name.startswith(".") and not hidden or e.name in (".DS_Store", ".localized"):
                     continue
                 try:
                     is_dir = e.is_dir() and not e.name.endswith(".app")
@@ -86,6 +122,13 @@ def run(*args):
 
 
 def valid(name):
+    if WIN:
+        if not isinstance(name, str):
+            raise Problem("名字无效")
+        err = osapi.win_valid_name(name)
+        if err:
+            raise Problem(err)
+        return name
     name = name.strip() if isinstance(name, str) else ""
     if not name or name in (".", "..") or re.search(r"[/:\x00-\x1f]", name) or len(name.encode()) > 255:
         raise Problem("名字不能为空，也不能带 / 或 :")
@@ -99,6 +142,47 @@ def movable(p, used=()):
     """能不能在网页里改名或移到废纸篓。拿不准的一律不许，让人到访达里做。返回真实路径。
 
     used 是所有对话用过的目录：这些目录和它们的上级一动，对话就接不上，项目也可能整个被移走。"""
+    if WIN:
+        if not osapi.win_plain(p, fixed=True):
+            raise Problem("这个位置不能在网页里改名或删除，请到资源管理器里处理")
+        p_norm = osapi.win_long(p)
+        target_real = osapi.win_norm(os.path.realpath(p_norm))
+        if not osapi.win_eq(target_real, p_norm):
+            raise Problem("不能改名或删除链接")
+        home_real = osapi.win_norm(os.path.realpath(HOME)) or osapi.win_norm(HOME)
+        tmp_real = osapi.win_norm(os.path.realpath(tempfile.gettempdir())) or osapi.win_norm(tempfile.gettempdir())
+        sys_drv = (os.environ.get("SystemDrive") or "C:").upper() + "\\"
+        def _win_top(x):
+            for r in (home_real, tmp_real):
+                if r and osapi.win_inside(x, r):
+                    return r
+            drv = osapi.win_drive(x)
+            if drv and drv.upper() != sys_drv:
+                return drv
+            return None
+        top = _win_top(p_norm)
+        if not top or osapi.win_eq(p_norm, top) or not osapi.win_below(p_norm, top):
+            raise Problem("这个位置不能在网页里改名或删除，请到资源管理器里处理")
+        rel = p_norm[len(top):].strip("\\")
+        parts = [x for x in rel.split("\\") if x]
+        if parts and parts[0].lower() in ("$recycle.bin", "system volume information", "windows", "program files", "program files (x86)", "programdata"):
+            raise Problem("系统目录不能改名或删除")
+        if home_real and osapi.win_eq(top, home_real):
+            if len(parts) < 2 or parts[0].startswith(".") or parts[0].casefold() == "appdata":
+                raise Problem("个人目录的第一层和系统文件夹不能在网页里改名或删除，请到资源管理器里处理")
+        for a in APPS:
+            for x in (a, os.path.realpath(a)):
+                if osapi.win_inside(p_norm, x) or osapi.win_inside(x, p_norm) or osapi.win_inside(target_real, x) or osapi.win_inside(x, target_real):
+                    raise Problem("里面有对话管理台自己的文件，不能在网页里改名或删除")
+        for a in used:
+            try:
+                fa = full(a)
+            except Problem:
+                continue
+            for x in (fa, os.path.realpath(fa)):
+                if osapi.win_inside(x, p_norm) or osapi.win_inside(x, target_real):
+                    raise Problem("这是项目文件夹，里面开过对话，不能在网页里改名或删除，请到资源管理器里处理")
+        return p_norm
     p = os.path.join(os.path.realpath(os.path.dirname(p)), os.path.basename(p))
     inside = lambda x, y: x == y or x.startswith(y.rstrip("/") + "/")
     top = next((r for r in (HOME, "/private/tmp") if inside(p, r)), None) or (re.match(r"/Volumes/[^/]+", p) or [None])[0]
@@ -126,15 +210,35 @@ def do(what, path, name=None, used=()):
             raise Problem("已经不在了：" + short(p) if isinstance(e, FileNotFoundError) else why(e))
         _, is_run = _classify(real, st)
         if is_run:
+            if WIN:
+                try:
+                    osapi.reveal(p)
+                except OSError as e:
+                    raise Problem(f"没有成功：{e}")
+                return "这是可以运行的文件，已在资源管理器中显示"
             run("/usr/bin/open", "-R", p)
             return "这是可以运行的文件，已在访达中显示"
+        if WIN:
+            try:
+                osapi.open_path(real)
+            except OSError as e:
+                raise Problem(f"没有成功：{e}")
+            return "已打开"
         run("/usr/bin/open", real)
         return "已打开"
     if what == "reveal":
+        if WIN:
+            try:
+                osapi.reveal(p)
+            except OSError as e:
+                raise Problem(f"没有成功：{e}")
+            return "已在资源管理器中显示"
         run("/usr/bin/open", "-R", p)
         return "已在访达中显示"
     try:
         if what == "mkdir":
+            if WIN and not osapi.win_plain(p, fixed=True):
+                raise Problem("不能在此处新建文件夹")
             os.mkdir(os.path.join(p, valid(name)))
             return "已新建"
         if what == "rename":
@@ -149,6 +253,12 @@ def do(what, path, name=None, used=()):
     except OSError as e:
         raise Problem(f"没有成功：{e.strerror or e}")
     if what == "trash":
+        if WIN:
+            try:
+                osapi.trash(p)
+            except OSError as e:
+                raise Problem(str(e) or "移到回收站失败")
+            return "已移到电脑的回收站"
         run("/usr/bin/trash", p)
         return "已移到电脑的系统废纸篓"
     raise Problem("请求无效")
@@ -156,6 +266,8 @@ def do(what, path, name=None, used=()):
 
 def pins():
     try:
+        if WIN:
+            return [p for p in json.loads(PLACES.read_text(encoding="utf-8")) if isinstance(p, str)]
         return [p for p in json.loads(PLACES.read_text()) if isinstance(p, str)]
     except FileNotFoundError:
         return []
@@ -165,6 +277,10 @@ def pins():
 
 def keep(list_):
     tmp = PLACES.with_suffix(".tmp")
+    if WIN:
+        tmp.write_text(json.dumps(list_, ensure_ascii=False), encoding="utf-8")
+        osapi.replace_retry(tmp, PLACES)
+        return
     tmp.write_text(json.dumps(list_, ensure_ascii=False))
     tmp.replace(PLACES)
 
@@ -186,7 +302,21 @@ def moved(a, b):
             old = pins()
         except Problem:
             return
-        new = [b + x[len(a):] if x == a or x.startswith(a + "/") else x for x in old]
+        if WIN:
+            fa, fb = full(a), full(b)
+            new = []
+            for x in old:
+                try:
+                    fx = full(x)
+                except Problem:
+                    new.append(x)
+                    continue
+                if osapi.win_inside(fx, fa):
+                    new.append(short(fb + fx[len(fa):]))
+                else:
+                    new.append(x)
+        else:
+            new = [b + x[len(a):] if x == a or x.startswith(a + "/") else x for x in old]
         if new != old:
             keep(new)
 
@@ -219,8 +349,11 @@ def _classify(real, st):
     """按真实文件判断是否为目录，以及是否属于可运行类型。"""
     ext = Path(real).suffix.lower()
     if stat.S_ISDIR(st.st_mode):
-        is_run = ext in RUN_EXT
+        is_run = ext in RUN_EXT or (WIN and ext in WIN_RUN_EXT)
         return not is_run, is_run
+    if WIN:
+        is_run = ext in RUN_EXT or ext in WIN_RUN_EXT
+        return False, is_run
     is_run = ext in RUN_EXT or (ext not in PLAIN_EXT and bool(st.st_mode & 0o111))
     return False, is_run
 
@@ -236,13 +369,23 @@ def _check_one(base, raw):
         if u.fragment and not re.fullmatch(r"L\d+(?:C\d+)?(?:-L?\d+(?:C\d+)?)?", u.fragment):
             return None
         p = unquote(u.path)
-        if not p or any(ord(c) < 32 for c in p) or not os.path.isabs(p):
-            return None
-        cands.append(os.path.normpath(p))
-        if LINE_RE.search(p):
-            trimmed = LINE_RE.sub("", p)
-            if trimmed:
-                cands.append(os.path.normpath(trimmed))
+        if WIN:
+            p = osapi.win_file_uri_to_path(p)
+            if not p or any(ord(c) < 32 for c in p) or not osapi.win_isabs(p):
+                return None
+            cands.append(osapi.win_norm(p))
+            if LINE_RE.search(p):
+                trimmed = LINE_RE.sub("", p)
+                if trimmed and osapi.win_isabs(trimmed):
+                    cands.append(osapi.win_norm(trimmed))
+        else:
+            if not p or any(ord(c) < 32 for c in p) or not os.path.isabs(p):
+                return None
+            cands.append(os.path.normpath(p))
+            if LINE_RE.search(p):
+                trimmed = LINE_RE.sub("", p)
+                if trimmed:
+                    cands.append(os.path.normpath(trimmed))
     elif re.match(r"^[a-zA-Z][a-zA-Z0-9+.-]*://", raw):
         return None
     else:
@@ -252,6 +395,18 @@ def _check_one(base, raw):
             if trimmed:
                 items.append(trimmed)
         for s in items:
+            if WIN:
+                if osapi.win_is_extended(s) or osapi.win_is_drive_rel(s) or osapi.win_has_ads(s):
+                    continue
+                if s == "~" or s.startswith(("~/", "~\\")):
+                    cands.append(osapi.win_norm(HOME + "\\" + s[2:] if len(s) > 2 else HOME))
+                elif osapi.win_isabs(s):
+                    cands.append(osapi.win_norm(s))
+                elif base and not s.startswith(("\\", "/")):
+                    cands.append(osapi.win_norm(os.path.join(base, s)))
+                    if s.startswith(("a/", "b/", "a\\", "b\\")) and len(s) > 2:
+                        cands.append(osapi.win_norm(os.path.join(base, s[2:])))
+                continue
             if s == "~" or s.startswith("~/"):
                 cands.append(os.path.normpath(HOME + s[1:]))
             elif os.path.isabs(s):
@@ -261,6 +416,8 @@ def _check_one(base, raw):
                 if s.startswith(("a/", "b/")) and len(s) > 2:
                     cands.append(os.path.normpath(os.path.join(base, s[2:])))
     for c in cands:
+        if WIN and not osapi.win_plain(c):
+            continue
         try:
             os.stat(c)
             real = os.path.realpath(c)
@@ -278,7 +435,15 @@ def check_paths(cwd, paths):
         raise Problem("请求无效")
     base = ""
     if isinstance(cwd, str) and cwd and "\0" not in cwd:
-        c = HOME + cwd[1:] if cwd == "~" or cwd.startswith("~/") else cwd
-        if os.path.isabs(c) and os.path.isdir(c):
-            base = os.path.normpath(c)
+        if WIN:
+            try:
+                c = full(cwd)
+                if os.path.isdir(c):
+                    base = c
+            except Problem:
+                pass
+        else:
+            c = HOME + cwd[1:] if cwd == "~" or cwd.startswith("~/") else cwd
+            if os.path.isabs(c) and os.path.isdir(c):
+                base = os.path.normpath(c)
     return [_check_one(base, p) for p in paths]

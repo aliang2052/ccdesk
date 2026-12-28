@@ -1,13 +1,18 @@
 """Codex 对话适配：只读查询它的索引库和内容库；归档、恢复、删除一律走官方命令。"""
-import base64, contextlib, json, os, re, secrets, shlex, shutil, sqlite3, subprocess, threading, time, tomllib
+import base64, contextlib, json, os, re, secrets, shlex, shutil, sqlite3, subprocess, sys, threading, time, tomllib
 from datetime import datetime, timezone
 from pathlib import Path
 
 import agents
+import osapi
 
+WIN = sys.platform == "win32"
 HOME = Path.home()
 ROOT = HOME / ".codex"
-ENV = dict(os.environ, PATH=f"{HOME}/.local/bin:/usr/local/bin:/opt/homebrew/bin:/usr/bin:/bin:" + os.environ.get("PATH", ""))
+if WIN:
+    ENV = dict(os.environ, PATH=f"{HOME}\\.local\\bin;" + os.environ.get("PATH", ""))
+else:
+    ENV = dict(os.environ, PATH=f"{HOME}/.local/bin:/usr/local/bin:/opt/homebrew/bin:/usr/bin:/bin:" + os.environ.get("PATH", ""))
 IMAGE = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif", ".webp": "image/webp"}
 LIVE = "archived=0 and source not like '{%' and coalesce(thread_source,'') not in ('subagent','guardian_review','tui_side_chat')"
 _rows = {}
@@ -90,13 +95,18 @@ def db(name):
         raise sqlite3.OperationalError("没有找到 Codex 的数据")
     f = files[-1]
     try:
-        c = sqlite3.connect(f"file:{f}?mode=ro", uri=True, timeout=2)
+        if WIN:
+            c = sqlite3.connect(f.resolve().as_uri() + "?mode=ro", uri=True, timeout=2)
+        else:
+            c = sqlite3.connect(f"file:{f}?mode=ro", uri=True, timeout=2)
         c.execute("select 1 from sqlite_master limit 1").fetchone()
         return c
     except sqlite3.OperationalError:
         wal = Path(str(f) + "-wal")
         if wal.exists() and wal.stat().st_size:
             raise
+        if WIN:
+            return sqlite3.connect(f.resolve().as_uri() + "?immutable=1", uri=True, timeout=2)
         return sqlite3.connect(f"file:{f}?immutable=1", uri=True, timeout=2)
 
 
@@ -193,7 +203,10 @@ def old_context(sid):
             path = query("state", "select rollout_path from threads where id=?", (sid,))[0][0] + ".zst"
             if not os.path.exists(path):
                 return
-            p = subprocess.Popen(["zstd", "-dcq", path], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, env=ENV)
+            if WIN:
+                p = subprocess.Popen(["zstd", "-dcq", path], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, env=ENV, **osapi.nowindow_kw())
+            else:
+                p = subprocess.Popen(["zstd", "-dcq", path], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, env=ENV)
             clock = threading.Timer(60, p.kill)
             clock.start()
             last = None
@@ -626,12 +639,19 @@ def unzstd(path, start):
             f.seek(start)
             yield f
         return
-    nodes = sorted(Path(HOME).glob(".nvm/versions/node/v*/bin/node"), key=lambda p: [int(x) for x in re.findall(r"\d+", p.parts[-3])])
-    node = str(nodes[-1]) if nodes else shutil.which("node", path=ENV["PATH"])
-    if not node:
-        raise OSError("没有可用的解压工具")
-    code = "require('fs').createReadStream(process.argv[1]).pipe(require('zlib').createZstdDecompress()).pipe(process.stdout)"
-    p = subprocess.Popen([node, "-e", code, path], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+    if WIN:
+        node = shutil.which("node", path=ENV["PATH"])
+        if not node:
+            raise OSError("没有可用的解压工具")
+        code = "require('fs').createReadStream(process.argv[1]).pipe(require('zlib').createZstdDecompress()).pipe(process.stdout)"
+        p = subprocess.Popen([node, "-e", code, path], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, **osapi.nowindow_kw())
+    else:
+        nodes = sorted(Path(HOME).glob(".nvm/versions/node/v*/bin/node"), key=lambda p: [int(x) for x in re.findall(r"\d+", p.parts[-3])])
+        node = str(nodes[-1]) if nodes else shutil.which("node", path=ENV["PATH"])
+        if not node:
+            raise OSError("没有可用的解压工具")
+        code = "require('fs').createReadStream(process.argv[1]).pipe(require('zlib').createZstdDecompress()).pipe(process.stdout)"
+        p = subprocess.Popen([node, "-e", code, path], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
     try:
         while start > 0:
             got = p.stdout.read(min(start, 1 << 20))
@@ -704,10 +724,38 @@ def _check_proc(r, allow_empty=True):
     raise RuntimeError("暂时确认不了它是不是还在运行，稍后再试")
 
 
-def running(strict=False):
+def running(strict=False, *, sid=None, cached=False):
     """正在打开的对话都有写入锁。锁在桌面 App、后台服务或终端进程手里，后台服务代管的要再对应到终端窗口。"""
     if not ROOT.exists():
         return {}
+    if WIN:
+        ldir = ROOT / "thread-writer-locks"
+        if not ldir.is_dir():
+            return {}
+        try:
+            held = osapi.lock_holders(ldir, strict, sid, cached)
+            holder = {Path(lp).stem: int(hpids[0]) for lp, hpids in held.items() if hpids}
+            if not holder:
+                return {}
+            pmap = {x["pid"]: x for x in osapi.procs()}
+            try:
+                states = dict(query("thread_history", "select thread_id, status from thread_turns where (thread_id, rollout_ordinal) in"
+                                    " (select thread_id, max(rollout_ordinal) from thread_turns where thread_id in (%s) group by 1)" % ",".join("?" * len(holder)), tuple(holder)))
+            except sqlite3.Error:
+                states = {}  # 历史库版本不符也不能丢掉已经查到的占用。
+            result = {}
+            for sid, pid in holder.items():
+                info = pmap.get(pid) or {}
+                cmd = info.get("cmdline") or info.get("exe") or info.get("name") or ""
+                app = "ChatGPT" in cmd or "Codex.exe" in (info.get("name") or "")
+                is_exec = bool(re.search(r"(?:^|\s)exec(?:\s|$)", cmd))
+                st = "busy" if is_exec or states.get(sid) == "inProgress" else "idle"
+                result[sid] = {"tty": "??", "near": [], "app": app, "status": st, "name": "", "pid": pid}
+            return result
+        except (OSError, sqlite3.Error, RuntimeError):
+            if strict:
+                raise
+            return {}
     try:
         r = subprocess.run(["/usr/sbin/lsof", "-w", "-c", "codex", "-a", "-d", "0-9999", "-Fpn"], capture_output=True, text=True, timeout=10)
         if strict:
@@ -818,7 +866,7 @@ def born(cwd, since, taken, first="", started=None):
             ).fetchall()
         finally:
             c.close()
-        cands = [(sid, msg or "") for sid, where, msg in rows if sid not in taken and os.path.realpath(where) == want]
+        cands = [(sid, msg or "") for sid, where, msg in rows if sid not in taken and (osapi.win_eq(os.path.realpath(where), want) if WIN else os.path.realpath(where) == want)]
         if not cands:
             return ""
         if _flat(first):
@@ -862,6 +910,8 @@ def status(sid):
 def model():
     """Codex 自己记着的模型：在哪里切换过，新对话就接着用哪个。"""
     try:
+        if WIN:
+            return str(tomllib.loads((ROOT / "config.toml").read_text(encoding="utf-8")).get("model") or "")
         return str(tomllib.loads((ROOT / "config.toml").read_text()).get("model") or "")
     except (OSError, ValueError):
         return ""
@@ -870,7 +920,14 @@ def model():
 def official(action, sid):
     """archive / unarchive / delete；返回错误文字，成功返回空串。delete 的确认已在网页弹窗里完成。"""
     try:
-        r = subprocess.run(agents.argv("codex", ["codex", action, *(["--force"] if action == "delete" else []), sid]), capture_output=True, text=True, timeout=60, env=ENV, stdin=subprocess.DEVNULL, cwd=HOME)
+        if WIN:
+            env = agents.proxy_env("codex", ENV)
+            args = agents.argv("codex", ["codex", action, *(["--force"] if action == "delete" else []), sid])
+            cmd = osapi._resolve_argv(args, env=env)
+            import plat
+            r = subprocess.run(plat.command_line(cmd), capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60, env=env, stdin=subprocess.DEVNULL, cwd=HOME, **osapi.nowindow_kw())
+        else:
+            r = subprocess.run(agents.argv("codex", ["codex", action, *(["--force"] if action == "delete" else []), sid]), capture_output=True, text=True, timeout=60, env=ENV, stdin=subprocess.DEVNULL, cwd=HOME)
     except (OSError, subprocess.TimeoutExpired) as e:
         return str(e)
     return "" if r.returncode == 0 else (r.stderr or r.stdout).strip()[-200:] or "未知原因"

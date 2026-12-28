@@ -22,7 +22,10 @@ AS_USER = ["--setting-sources", "user", "--settings", '{"disableAllHooks":true}'
 
 def load():
     try:
-        data.update(json.loads(SAVED.read_text()))
+        if term.WIN:
+            data.update(json.loads(SAVED.read_text(encoding="utf-8")))
+        else:
+            data.update(json.loads(SAVED.read_text()))
     except (OSError, ValueError):
         pass
 
@@ -30,22 +33,50 @@ def load():
 def save():
     with lock:
         tmp = SAVED.with_suffix(".tmp")
-        tmp.write_text(json.dumps(data, ensure_ascii=False))
-        tmp.replace(SAVED)
+        if term.WIN:
+            tmp.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+            import osapi
+            osapi.replace_retry(tmp, SAVED)
+        else:
+            tmp.write_text(json.dumps(data, ensure_ascii=False))
+            tmp.replace(SAVED)
 
 
-def shell(args, timeout=60, feed=None, until=None):
+def shell(args, timeout=60, feed=None, until=None, aid=None):
     """在登录 shell 里跑，代理等设置和平时一样。until 返回真就提前结束。"""
-    r, w = os.pipe()  # 输入另走一条管道：shell 启动脚本会读掉标准输入里的内容
-    stdin = os.fdopen(w, "w")
-    try:
-        p = subprocess.Popen(["/bin/zsh", "-lic", f'exec "$@" <&{r}', "zsh", *args], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-                             text=True, errors="replace", env=term.environment(), cwd=HOME, start_new_session=True, pass_fds=[r])
-    except OSError:
-        stdin.close()
-        raise
-    finally:
-        os.close(r)
+    if term.WIN:
+        if aid is None:
+            aid = args[0]
+            args = term.agents.argv(aid, args)
+        env = term.agent_env(aid)
+        inline = "--settings" in args and args[args.index("--settings")+1].startswith("{")
+        if (inline or "--system-prompt" in args) and isinstance(term.plat.resolve(args[:1], env), term.plat.Batch):
+            # 自定义批处理不能无损转发 JSON 引号和多行提示。临时文件只放固定参数。
+            import tempfile
+            with tempfile.TemporaryDirectory() as tmp:
+                args = list(args)
+                for flag in ("--settings", "--system-prompt"):
+                    if flag in args and (flag != "--settings" or inline):
+                        i = args.index(flag)
+                        path = Path(tmp) / (flag[2:] + ".json")
+                        path.write_text(args[i+1], encoding="utf-8", newline="")
+                        args[i+1] = str(path)
+                        if flag == "--system-prompt":
+                            args[i] += "-file"
+                return shell(args, timeout, feed, until, aid=aid)
+        p = term.plat.PipeProcess(args, env, HOME)
+        stdin = p.stdin
+    else:
+        r, w = os.pipe()  # 输入另走一条管道：shell 启动脚本会读掉标准输入里的内容
+        stdin = os.fdopen(w, "w")
+        try:
+            p = subprocess.Popen(["/bin/zsh", "-lic", f'exec "$@" <&{r}', "zsh", *args], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                                 text=True, errors="replace", env=term.environment(), cwd=HOME, start_new_session=True, pass_fds=[r])
+        except OSError:
+            stdin.close()
+            raise
+        finally:
+            os.close(r)
     clock = threading.Timer(timeout, p.kill)
     clock.start()
     out = []
@@ -84,7 +115,10 @@ def span(minutes):
 
 
 def claude_cached():
-    d = json.loads((HOME / ".claude.json").read_text()).get("cachedUsageUtilization") or {}
+    if term.WIN:
+        d = json.loads((HOME / ".claude.json").read_text(encoding="utf-8")).get("cachedUsageUtilization") or {}
+    else:
+        d = json.loads((HOME / ".claude.json").read_text()).get("cachedUsageUtilization") or {}
     limits = []
     for x in (d.get("utilization") or {}).get("limits") or []:
         if x.get("percent") is None:
@@ -101,7 +135,7 @@ def claude_cached():
 def claude():
     groups, at = claude_cached()
     if time.time() - at > EVERY - 30:
-        shell(agents.argv("claude", ["claude", "-p", "/usage", "--output-format", "json", "--setting-sources", "", *QUIET]))
+        shell(agents.argv("claude", ["claude", "-p", "/usage", "--output-format", "json", "--setting-sources", "", *QUIET]), aid="claude")
         groups, at = claude_cached()
     if time.time() - at > EVERY + 60:
         raise ValueError
@@ -125,7 +159,7 @@ def codex():
             got.update(d.get("result") or {})
             return True
         return False
-    shell(agents.argv("codex", ["codex", "app-server"]), 40, json.dumps(ask[0]) + "\n", until)
+    shell(agents.argv("codex", ["codex", "app-server"]), 40, json.dumps(ask[0]) + "\n", until, aid="codex")
     all_limits = got.get("rateLimitsByLimitId") or {"codex": got["rateLimits"]}
     groups = []
     for key, g in all_limits.items():
@@ -137,7 +171,7 @@ def codex():
 
 
 def antigravity():
-    out = shell(agents.argv("agy", ["agy", "usage", "--json"]), 45)
+    out = shell(agents.argv("agy", ["agy", "usage", "--json"]), 45, aid="agy")
     d = json.loads(out[out.index('{"conversation_id"'):])["command"]["data"]
     order = {"5h": ("5 小时", 0), "weekly": ("本周", 1)}
     groups = []
@@ -194,7 +228,7 @@ def windows(models):
 
     def run():
         for m in todo:
-            out = shell(agents.argv("claude", ["claude", "-p", "/context", "--model", m, *AS_USER]), 40)
+            out = shell(agents.argv("claude", ["claude", "-p", "/context", "--model", m, *AS_USER]), 40, aid="claude")
             hit = re.search(r"Tokens:\*\*\s*[\d.,]+[kKmM]?\s*/\s*([\d.,]+)([kKmM]?)", out)
             n = int(float(hit[1].replace(",", "")) * {"k": 1e3, "m": 1e6, "": 1}[hit[2].lower()]) if hit else 0
             # 没查到就先记下，一天后再试，保留旧值
@@ -209,7 +243,7 @@ def models():
     """opus 这类简称现在各指哪个版本，每天更新一次；还没查到的为空。"""
     def run():
         for m in MODELS:
-            hit = re.search(r"Model:\*\*\s*(claude-[\w.-]+)", shell(agents.argv("claude", ["claude", "-p", "/context", "--model", m, *AS_USER]), 40))
+            hit = re.search(r"Model:\*\*\s*(claude-[\w.-]+)", shell(agents.argv("claude", ["claude", "-p", "/context", "--model", m, *AS_USER]), 40, aid="claude"))
             data["models"][m] = hit[1] if hit else data["models"].get(m, "")
         data["models_at"] = time.time() if all(data["models"].values()) else time.time() - 82800
         save()
@@ -221,7 +255,7 @@ def models():
 def commands():
     """Claude Code 自己报的命令和技能名，每天更新一次。"""
     def run():
-        out = shell(agents.argv("claude", ["claude", "-p", "/context", "--output-format", "stream-json", "--verbose", *QUIET]), 60)
+        out = shell(agents.argv("claude", ["claude", "-p", "/context", "--output-format", "stream-json", "--verbose", *QUIET]), 60, aid="claude")
         for line in out.splitlines():
             if '"subtype":"init"' in line:
                 data["commands"] = json.loads(line[line.index("{"):]).get("slash_commands") or data["commands"]

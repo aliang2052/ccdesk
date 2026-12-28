@@ -1,0 +1,36 @@
+name: macOS Tests
+
+on:
+  push:
+    branches: [main, windows, merge-test]
+  pull_request:
+    branches: [main, windows]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  mac:
+    runs-on: macos-latest
+    timeout-minutes: 20
+
+    steps:
+      - uses: actions/checkout@v7
+        timeout-minutes: 3
+
+      - uses: actions/setup-python@v7
+        timeout-minutes: 4
+        with:
+          python-version: '3.13'
+
+      - name: Ensure zstd is installed
+        timeout-minutes: 5
+        run: |
+          if ! command -v zstd >/dev/null 2>&1; then
+            brew install zstd
+          fi
+
+      - name: Run Python unit tests
+        timeout-minutes: 10
+        run: python -m unittest discover -s tests -v

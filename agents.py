@@ -1,6 +1,10 @@
 """Agent 登记表：统一管理内置（claude/codex/agy/pi/dsh）和自定义的套壳 Claude。"""
-import json, os, re, shutil, subprocess, threading
+import json, os, re, shutil, subprocess, sys, threading
 from pathlib import Path
+
+import osapi
+
+WIN = sys.platform == "win32"
 
 HERE = Path(__file__).resolve().parent
 HOME = Path.home()
@@ -41,6 +45,12 @@ def _home():
 
 def _expand(p):
     s = str(p or "").strip()
+    if WIN:
+        if s == "~":
+            return str(_home())
+        if s.startswith(("~/", "~\\")):
+            return str(_home() / s[2:])
+        return s
     if s == "~":
         return str(_home())
     if s.startswith("~/"):
@@ -49,6 +59,8 @@ def _expand(p):
 
 
 def _short(p):
+    if WIN:
+        return osapi.win_short(str(p), str(_home()))
     s, h = str(p), str(_home())
     if s == h:
         return "~"
@@ -98,6 +110,17 @@ def _validate_proxy(proxy):
 
 
 def _validate_command(cmd):
+    if WIN:
+        if not isinstance(cmd, str) or cmd != cmd.strip() or not cmd:
+            raise Problem("命令无效")
+        if cmd.startswith("-"):
+            raise Problem("命令不能以 - 开头")
+        if "/" in cmd or "\\" in cmd:
+            if not osapi.win_plain(osapi.win_expand(cmd, str(_home()))) or ".." in re.split(r"[/\\]", cmd):
+                raise Problem("命令路径无效")
+        elif osapi.win_valid_name(cmd) or re.search(r"\s", cmd) or cmd.startswith("~"):
+            raise Problem("命令只能是一个程序名或路径")
+        return cmd
     if not isinstance(cmd, str) or not CMD_RE.fullmatch(cmd.strip()) or cmd.strip() in (".", "..") or "/../" in cmd or cmd.endswith("/.."):
         raise Problem("命令只能是一个程序名或路径，不能带空格和参数")
     cmd = cmd.strip()
@@ -125,12 +148,20 @@ def _validate_custom(item, used_ids, used_dirs, require_dir=True):
     name = name.strip()
     cmd = _validate_command(item.get("command"))
     raw_dir = item.get("dir")
-    if not isinstance(raw_dir, str) or not (raw_dir.strip().startswith("/") or raw_dir.strip() == "~" or raw_dir.strip().startswith("~/")):
-        raise Problem("对话目录必须是绝对路径或以 ~ 开头")
-    exp_dir = _expand(raw_dir.strip())
+    if WIN:
+        if (not isinstance(raw_dir, str) or raw_dir != raw_dir.strip() or ".." in re.split(r"[/\\]", raw_dir)
+                or not osapi.win_plain(osapi.win_expand(raw_dir, str(_home())))):
+            raise Problem("对话目录无效")
+        exp_dir = osapi.win_expand(raw_dir, str(_home()))
+    else:
+        if not isinstance(raw_dir, str) or not (raw_dir.strip().startswith("/") or raw_dir.strip() == "~" or raw_dir.strip().startswith("~/")):
+            raise Problem("对话目录必须是绝对路径或以 ~ 开头")
+        exp_dir = _expand(raw_dir.strip())
     if require_dir and not os.path.isdir(exp_dir):
         raise Problem(f"对话目录不存在：{raw_dir.strip()}")
     real_dir = os.path.realpath(exp_dir)
+    if WIN:
+        real_dir = (osapi.win_norm(real_dir) or real_dir).casefold()
     if real_dir in used_dirs:
         raise Problem(f"对话目录已被占用：{raw_dir.strip()}")
     color = item.get("color")
@@ -186,7 +217,7 @@ def _load():
                     probs.append(f"内置 {bid} 的命令格式不对，已改用标准命令")
     bi = _builtins(bmap)
     used_ids = set(BUILTIN_IDS)
-    used_dirs = {os.path.realpath(bi["claude"]["dir"])}
+    used_dirs = {(osapi.win_norm(os.path.realpath(bi["claude"]["dir"])) or os.path.realpath(bi["claude"]["dir"])).casefold()} if WIN else {os.path.realpath(bi["claude"]["dir"])}
     customs = []
     raw_list = raw.get("agents")
     if raw_list is not None and not isinstance(raw_list, list):
@@ -243,6 +274,15 @@ def of_path(path):
     """一个 Claude 记录文件属于哪个 agent，按根目录判断。"""
     if not path:
         return None
+    if WIN:
+        exp = osapi.win_expand(str(path), str(_home()))
+        if not osapi.win_plain(exp):
+            return None
+        rp = os.path.realpath(exp)
+        for aid, root in claude_roots():
+            if osapi.win_below(rp, os.path.realpath(root)):
+                return aid
+        return None
     p = Path(os.path.realpath(_expand(path)))
     for aid, root in claude_roots():
         r = Path(os.path.realpath(root))
@@ -252,6 +292,19 @@ def of_path(path):
         except ValueError:
             continue
     return None
+
+
+def proxy_env(aid, base=None):
+    """返回该 agent 的代理环境变量字典；无代理时返回 base 的副本或空字典。"""
+    out = dict(base) if base is not None else {}
+    a = get(aid)
+    proxy = (a.get("proxy") or "") if a else ""
+    if proxy:
+        for k in PROXY_KEYS:
+            out[k] = proxy
+        out["NO_PROXY"] = NO_PROXY
+        out["no_proxy"] = NO_PROXY
+    return out
 
 
 def argv(aid, args):
@@ -264,6 +317,8 @@ def argv(aid, args):
     # dsh 用 python3 -I dshcli.py 启动，不替换 out[0]
     if aid != "dsh":
         out[0] = cmd
+    if WIN:
+        return out  # Windows 无 /usr/bin/env，代理改由调用方通过 proxy_env() 传给 env 字典
     proxy = a.get("proxy") or ""
     if proxy:
         env = ["/usr/bin/env", *(f"{k}={proxy}" for k in PROXY_KEYS), f"NO_PROXY={NO_PROXY}", f"no_proxy={NO_PROXY}"]
@@ -276,6 +331,12 @@ _login = {"path": "", "state": ""}
 
 def _login_path():
     """用户自己终端里的 PATH：工具可能装在 npm、bun、volta 等各种目录。后台查一次，没查完返回 None。"""
+    if WIN:
+        try:
+            import plat
+            return plat.environment().get("PATH", "")
+        except OSError:
+            return os.environ.get("PATH", "")
     with _lock:
         if _login["state"]:
             return _login["path"] if _login["state"] == "done" else None
@@ -298,6 +359,17 @@ def _login_path():
 
 def _search_path():
     h = _home()
+    if WIN:
+        dirs = [str(h / ".local" / "bin"), str(h / ".pi" / "agent" / "bin"), str(h / "bin")]
+        for env_k, sub in (("APPDATA", "npm"), ("LOCALAPPDATA", "Programs")):
+            v = os.environ.get(env_k)
+            if v:
+                dirs.append(os.path.join(v, sub))
+        for raw in ((_login_path() or "").split(";"), os.environ.get("PATH", "").split(os.pathsep)):
+            for p in raw:
+                if p and p not in dirs:
+                    dirs.append(p)
+        return os.pathsep.join(dirs)
     dirs = [str(h / ".local/bin"), "/opt/homebrew/bin", "/usr/local/bin", str(h / ".pi/agent/bin"), str(h / "bin"), "/usr/bin", "/bin"]
     nvm = h / ".nvm/versions/node"
     if nvm.is_dir():
@@ -313,6 +385,11 @@ def _search_path():
 
 
 def _find_cmd(cmd, sp):
+    if WIN:
+        if "/" in cmd or "\\" in cmd or cmd.startswith("~"):
+            p = _expand(cmd)
+            return os.path.isfile(p)
+        return bool(shutil.which(cmd, path=sp))
     if "/" in cmd or cmd.startswith("~"):
         p = _expand(cmd)
         return os.path.isfile(p) and os.access(p, os.X_OK)
@@ -336,7 +413,7 @@ def public():
         zstd_ok = True
         if a["id"] == "dsh" and not _dsh.zstd_available():
             zstd_ok = False
-            reasons.append("缺少 zstd，运行 brew install zstd")
+            reasons.append("缺少 zstd（未找到 libzstd.dll）" if WIN else "缺少 zstd，运行 brew install zstd")
         out.append({
             "id": a["id"], "name": a["name"], "family": a["family"], "builtin": a["builtin"],
             "color": a["color"], "mark": a["mark"], "command": a["command"],
@@ -369,6 +446,15 @@ def _make_id(base, used):
 def _expand_script_dir(val):
     """只展开 $HOME、${HOME} 和 ~；含其它未展开变量或命令替换则放弃。"""
     h = str(_home())
+    if WIN:
+        val = val.replace("%USERPROFILE%", h).replace("${HOME}", h).replace("$HOME", h)
+        if val == "~":
+            val = h
+        elif val.startswith(("~/", "~\\")):
+            val = h + "\\" + val[2:]
+        if "$" in val or "`" in val or "%" in val:
+            return ""
+        return osapi.win_norm(val) if osapi.win_isabs(val) else ""
     val = val.replace("${HOME}", h).replace("$HOME", h)
     if val == "~":
         val = h
@@ -382,6 +468,54 @@ def _expand_script_dir(val):
 def detect():
     """扫描常见 bin 目录里的套壳 Claude 启动脚本；只返回命令、目录与建议外观，绝不返回脚本内容或密钥。"""
     h = _home()
+    if WIN:
+        win_roots = [h / ".local/bin", h / "bin"]
+        if os.environ.get("APPDATA"):
+            win_roots.append(Path(os.environ["APPDATA"]) / "npm")
+        roots = BIN_DIRS if BIN_DIRS is not None else tuple(win_roots)
+        cur = _load()[0]
+        used_ids = {a["id"] for a in cur}
+        used_dirs = {(osapi.win_norm(os.path.realpath(a["dir"])) or os.path.realpath(a["dir"])).casefold() for a in cur}
+        found, seen_cmd = [], set()
+        for folder in roots:
+            folder = Path(folder)
+            if not osapi.win_plain(folder) or not folder.is_dir():
+                continue
+            try:
+                entries = sorted(folder.iterdir(), key=lambda x: x.name)
+            except OSError:
+                continue
+            for p in entries:
+                low = p.name.lower()
+                if "backup" in low or ".bak" in low or low in seen_cmd or p.suffix.lower() not in (".cmd", ".bat", ".ps1", ""):
+                    continue
+                try:
+                    if not p.is_file() or p.stat().st_size >= 20480:
+                        continue
+                    text = p.read_text(encoding="utf-8", errors="ignore")
+                except OSError:
+                    continue
+                if "CLAUDE_CONFIG_DIR" not in text or not re.search(r"\bclaude\b", text, re.I):
+                    continue
+                m_dir = re.search(r'CLAUDE_CONFIG_DIR\s*=\s*(?:"([^"\r\n]+)"|\'([^\'\r\n]+)\'|([^\s;\r\n#&]+))', text)
+                if not m_dir:
+                    continue
+                raw_dir = m_dir.group(1) or m_dir.group(2) or m_dir.group(3)
+                exp_dir = _expand_script_dir(raw_dir)
+                if not osapi.win_plain(exp_dir) or not os.path.isdir(exp_dir):
+                    continue
+                real_dir = (osapi.win_norm(os.path.realpath(exp_dir)) or os.path.realpath(exp_dir)).casefold()
+                if real_dir in used_dirs:
+                    continue
+                m_mod = re.search(r'ANTHROPIC_MODEL\s*=\s*(?:"([^"\r\n]+)"|\'([^\'\r\n]+)\'|([^\s;\r\n#&]+))', text)
+                model_val = (m_mod.group(1) or m_mod.group(2) or m_mod.group(3)) if m_mod else ""
+                name, color, mark = _suggest(p.stem, exp_dir, model_val)
+                aid = _make_id(p.stem, used_ids)
+                used_ids.add(aid)
+                used_dirs.add(real_dir)
+                seen_cmd.add(low)
+                found.append({"id": aid, "command": p.name, "dir": _short(exp_dir), "name": name, "color": color, "mark": mark})
+        return found
     roots = BIN_DIRS if BIN_DIRS is not None else (h / ".local/bin", Path("/opt/homebrew/bin"), Path("/usr/local/bin"))
     cur = _load()[0]
     used_ids = {a["id"] for a in cur}
@@ -449,14 +583,24 @@ def _read_raw_for_write():
 
 def _write_raw(raw):
     p = Path(FILE)
+    if WIN and not osapi.win_plain(p, fixed=True):
+        raise Problem("配置文件路径无效")
     p.parent.mkdir(parents=True, exist_ok=True)
     tmp = p.with_suffix(".tmp")
-    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    if WIN:
+        import tempfile
+        fd, name = tempfile.mkstemp(dir=p.parent)
+        tmp = Path(name)
+    else:
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as f:
             json.dump(raw, f, ensure_ascii=False, indent=2)
             f.write("\n")
-        os.replace(tmp, p)
+        if WIN:
+            osapi.replace_retry(tmp, p)
+        else:
+            os.replace(tmp, p)
     except BaseException:
         try:
             tmp.unlink()
@@ -468,7 +612,10 @@ def _write_raw(raw):
 
 def _existing_used(raw, skip_id=None):
     used_ids = set(BUILTIN_IDS)
-    used_dirs = {os.path.realpath(_home() / ".claude")}
+    if WIN:
+        used_dirs = {os.path.realpath(_home() / ".claude").casefold()}
+    else:
+        used_dirs = {os.path.realpath(_home() / ".claude")}
     for item in raw.get("agents") or []:
         if not isinstance(item, dict):
             continue
@@ -479,7 +626,10 @@ def _existing_used(raw, skip_id=None):
             used_ids.add(aid)
         d = item.get("dir")
         if isinstance(d, str) and d.strip():
-            used_dirs.add(os.path.realpath(_expand(d.strip())))
+            if WIN:
+                used_dirs.add(os.path.realpath(_expand(d.strip())).casefold())
+            else:
+                used_dirs.add(os.path.realpath(_expand(d.strip())))
     return used_ids, used_dirs
 
 

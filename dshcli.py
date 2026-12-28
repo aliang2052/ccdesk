@@ -1,9 +1,15 @@
 #!/usr/bin/env python3
 """DeepSeek Harness (dsh) 终端客户端：通过 ACP (stdio JSON-RPC) 对话，单线程 selectors 主循环，仅用标准库。"""
-import codecs, collections, errno, json, os, re, selectors, shlex, shutil, signal, subprocess, sys, termios, time, tty, unicodedata
+import codecs, collections, errno, json, os, re, selectors, shlex, shutil, signal, subprocess, sys, time, unicodedata
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
+WIN = sys.platform == "win32"
+if WIN:
+    if __name__ == "__main__": sys.path.insert(0, str(HERE))
+    import conpty, plat, queue, threading
+else:
+    import termios, tty
 HOME = Path.home()
 
 UUID_RE = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", re.I)
@@ -162,6 +168,7 @@ def find_dsh_cmd():
             except ValueError:
                 pass
         return shlex.split(override)
+    if WIN: return ["dsh", "--profile", "acp"]
     dirs = [str(HOME / ".local/bin"), "/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin"]
     for p in os.environ.get("PATH", "").split(":"):
         if p and p not in dirs:
@@ -378,6 +385,7 @@ class DshClient:
 
     def _raw_write(self, s):
         data = s.encode("utf-8", "replace")
+        if WIN: return self.console.write(data)
         while data:
             try:
                 n = os.write(1, data)
@@ -511,24 +519,40 @@ class DshClient:
         if self.skip:
             env["DSH_PERMISSION_MODE"] = "danger-full-access"
         try:
-            self.proc = subprocess.Popen(
-                cmd,
-                stdin=subprocess.PIPE,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
-                cwd=self.cwd,
-                env=env,
-                start_new_session=True,
-                close_fds=True,
-            )
+            if WIN:
+                self.proc = plat.PipeProcess(cmd, env, self.cwd, binary=True)
+            else:
+                self.proc = subprocess.Popen(
+                    cmd,
+                    stdin=subprocess.PIPE,
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.PIPE,
+                    cwd=self.cwd,
+                    env=env,
+                    start_new_session=True,
+                    close_fds=True,
+                )
         except OSError as e:
             self._print_line(f"{RED}启动 dsh 失败：{redact(str(e))}{RESET}")
             self.running = False
             return False
-        os.set_blocking(self.proc.stdout.fileno(), False)
-        os.set_blocking(self.proc.stderr.fileno(), False)
-        self.sel.register(self.proc.stdout, selectors.EVENT_READ, "acp_out")
-        self.sel.register(self.proc.stderr, selectors.EVENT_READ, "acp_err")
+        if WIN:
+            self._err_done = False
+            def pump(proc, stream):
+                try:
+                    while chunk := os.read(stream.fileno(), 16384):
+                        self.events.put((proc, stream, chunk))
+                except OSError:
+                    pass
+                finally:
+                    self.events.put((proc, stream, b""))
+            for stream in (self.proc.stdout, self.proc.stderr):
+                threading.Thread(target=pump, args=(self.proc, stream), daemon=True).start()
+        else:
+            os.set_blocking(self.proc.stdout.fileno(), False)
+            os.set_blocking(self.proc.stderr.fileno(), False)
+            self.sel.register(self.proc.stdout, selectors.EVENT_READ, "acp_out")
+            self.sel.register(self.proc.stderr, selectors.EVENT_READ, "acp_err")
         self.stdout_buf.clear()
         self.stderr_buf.clear()
         self.stderr_tail.clear()
@@ -577,7 +601,9 @@ class DshClient:
                 if proc.poll() is not None:
                     break
                 time.sleep(0.05)
-        if proc.poll() is None:
+        if WIN:
+            proc.kill()
+        elif proc.poll() is None:
             for sig, wait in ((signal.SIGTERM, 1.0), (signal.SIGKILL, 1.0)):
                 try:
                     os.killpg(proc.pid, sig)
@@ -632,13 +658,17 @@ class DshClient:
     def _read_acp_stderr(self):
         if not self.proc or not self.proc.stderr:
             return
-        try:
-            chunk = os.read(self.proc.stderr.fileno(), 16384)
-        except OSError as e:
-            if e.errno in (errno.EAGAIN, errno.EWOULDBLOCK):
-                return
-            chunk = b""
+        if WIN:
+            chunk = self.chunk
+        else:
+            try:
+                chunk = os.read(self.proc.stderr.fileno(), 16384)
+            except OSError as e:
+                if e.errno in (errno.EAGAIN, errno.EWOULDBLOCK):
+                    return
+                chunk = b""
         if not chunk:
+            if WIN: self._err_done = True
             try:
                 self.sel.unregister(self.proc.stderr)
             except (KeyError, ValueError):
@@ -657,12 +687,15 @@ class DshClient:
     def _read_acp_stdout(self):
         if not self.proc or not self.proc.stdout:
             return
-        try:
-            chunk = os.read(self.proc.stdout.fileno(), 65536)
-        except OSError as e:
-            if e.errno in (errno.EAGAIN, errno.EWOULDBLOCK):
-                return
-            chunk = b""
+        if WIN:
+            chunk = self.chunk
+        else:
+            try:
+                chunk = os.read(self.proc.stdout.fileno(), 65536)
+            except OSError as e:
+                if e.errno in (errno.EAGAIN, errno.EWOULDBLOCK):
+                    return
+                chunk = b""
         if not chunk:
             self._on_proc_exit()
             return
@@ -682,10 +715,28 @@ class DshClient:
             if isinstance(msg, dict):
                 self._handle_acp_msg(msg)
 
+    def _finish_win(self):
+        # stdout EOF 不代表进程已退出，stderr 读线程也可能还在排队。
+        try: self.proc.stdin.close()
+        except OSError: pass
+        end = time.monotonic() + .5
+        while not self._err_done and time.monotonic() < end:
+            try: proc, stream, chunk = self.events.get(timeout=.05)
+            except queue.Empty: continue
+            if proc is self.proc and stream is proc.stderr:
+                self.chunk = chunk
+                self._read_acp_stderr()
+            elif proc is None and not chunk:
+                self.running = False
+        try: self.proc.wait(timeout=.5)
+        except subprocess.TimeoutExpired: self.proc.kill()
+
     def _on_proc_exit(self):
         code = None
         if self.proc:
-            if self.proc.stderr:
+            if WIN:
+                self._finish_win()
+            elif self.proc.stderr:
                 for _ in range(32):
                     try:
                         chunk = os.read(self.proc.stderr.fileno(), 16384)
@@ -1404,7 +1455,47 @@ class DshClient:
             self._update_cols()
             self._draw_prompt()
 
+    def _run_win(self):
+        self.events = queue.Queue(256)
+        with conpty.Console() as self.console, conpty.CloseHandler(self):
+            self._update_cols()
+            self.console.listen(lambda data: self.events.put((None, None, data)))
+            try:
+                if not self._spawn(): return 1
+                self._raw_write("\x1b[?2004h")
+                self._draw_status()
+                while self.running:
+                    try:
+                        proc, stream, self.chunk = self.events.get(timeout=0.05)
+                        if proc is None:
+                            if not self.chunk: break
+                            self._feed_input(self.chunk)
+                        elif proc is self.proc:  # 重连后跳过旧进程还在排队的输出
+                            if stream is proc.stdout: self._read_acp_stdout()
+                            else: self._read_acp_stderr()
+                    except queue.Empty:
+                        pass
+                    old = self.cols
+                    self._update_cols()
+                    if old != self.cols: self._draw_prompt()
+                    self._flush_esc_timeout()
+                    if self.status in ("busy", "starting") and not self.buf and time.monotonic() - self.last_spin_draw >= 0.25:
+                        self._draw_status()
+                return 0
+            finally:
+                try:
+                    self._kill_proc(graceful=True)
+                finally:
+                    self._remove_reg()
+                self.sel.close()
+                self._clear_bottom()
+                self._finish_stream_block()
+                self._raw_write("\x1b[?2004l\x1b[0m")
+
     def run(self):
+        if WIN:
+            try: return self._run_win()
+            except OSError: sys.exit("无法启动 dsh，请检查安装和终端设置。")
         self._update_cols()
         self._setup_signals()
         if self.is_tty:

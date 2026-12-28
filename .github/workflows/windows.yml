@@ -1,0 +1,61 @@
+name: Windows Compatibility
+
+on:
+  push:
+    branches: [main, windows, merge-test]
+  pull_request:
+    branches: [main, windows]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, windows-2022]
+        python-version: ['3.11', '3.13']
+
+    steps:
+      - uses: actions/checkout@v7
+        timeout-minutes: 3
+
+      - uses: actions/setup-python@v7
+        timeout-minutes: 4
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - name: Windows API, launcher and server smoke tests
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        timeout-minutes: 5
+        run: |
+          $env:CCDESK_TEST_LOGS = Join-Path $env:RUNNER_TEMP 'ccdesk-logs'
+          New-Item -ItemType Directory -Force $env:CCDESK_TEST_LOGS | Out-Null
+          python -X utf8 -u tests/test_win_os.py -v 2>&1 | Tee-Object "$env:CCDESK_TEST_LOGS/os.txt"
+          exit $LASTEXITCODE
+
+      - name: ConPTY and keeper tests
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        timeout-minutes: 7
+        run: |
+          $logs = Join-Path $env:RUNNER_TEMP 'ccdesk-logs'
+          New-Item -ItemType Directory -Force $logs | Out-Null
+          python -X utf8 -u tests/test_win_term.py -v 2>&1 | Tee-Object "$logs/term.txt"
+          exit $LASTEXITCODE
+
+      - name: Upload diagnostics
+        if: failure()
+        uses: actions/upload-artifact@v4
+        timeout-minutes: 2
+        with:
+          name: windows-${{ matrix.os }}-py${{ matrix.python-version }}
+          path: |
+            ${{ runner.temp }}/ccdesk-logs/*.txt
+            ${{ runner.temp }}/ccdesk-logs/**/server*.log
+          retention-days: 7

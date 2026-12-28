@@ -4,7 +4,9 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from urllib.parse import unquote
 
-import agents, agy, dsh
+import agents, agy, dsh, osapi
+
+WIN = sys.platform == "win32"
 
 HERE = Path(__file__).resolve().parent
 HOME = Path.home()
@@ -53,8 +55,9 @@ NOISE_DIRS = {
     "node_modules", "build", "res", "venv", ".venv", "site-packages",
     "Pods", "DerivedData", "__pycache__", "Library", ".git",
 }
+WIN_NOISE = {x.lower() for x in NOISE_DIRS}
 WEB_CODE_DIRS = {"src", "assets", "dist", "public", "templates", "www"}
-SCRAP_DIRS = ("/tmp", "/private/tmp", "/var/folders", "/private/var/folders")
+SCRAP_DIRS = (tempfile.gettempdir(), os.path.realpath(tempfile.gettempdir())) if WIN else ("/tmp", "/private/tmp", "/var/folders", "/private/var/folders")
 SCRAP_NAME_RE = re.compile(r"shot|screen|screenshot|frame|debug|截图|抽帧|对比", re.I)
 
 UUID_RE = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", re.I)
@@ -228,6 +231,8 @@ def _birth_ts(st):
 def _expand(p):
     if not isinstance(p, str) or not p or "\0" in p:
         return ""
+    if WIN:
+        return osapi.win_expand(p, str(HOME))
     home_s = str(HOME)
     if p == "~":
         return os.path.normpath(home_s)
@@ -241,6 +246,14 @@ def _expand(p):
 def short_path(p):
     if not p:
         return ""
+    if WIN:
+        got = osapi.win_short(p, str(HOME))
+        if got.startswith("~"):
+            return got
+        hr = os.path.realpath(str(HOME))
+        if not osapi.win_eq(hr, str(HOME)):
+            return osapi.win_short(p, hr)
+        return got
     home_s = str(HOME)
     if p == home_s or p.startswith(home_s + "/"):
         return "~" + p[len(home_s):]
@@ -253,6 +266,8 @@ def short_path(p):
 def _inside(path, root):
     if not path or not root:
         return False
+    if WIN:
+        return osapi.win_inside(path, root)
     r = root.rstrip("/")
     if not r:
         return path.startswith("/")
@@ -289,6 +304,8 @@ def is_noise_path(path):
     """判断是否落在噪音目录或管理台自身目录内；~/.codex/generated_images 与 agy brain 例外。"""
     if not path:
         return True
+    if WIN and not osapi.win_plain(path):
+        return True
     real = os.path.realpath(path)
     # 排除管理台自身目录（包含 files/、trash/、library/、thumbs/）
     app_s = os.path.normpath(str(APP_DIR))
@@ -305,7 +322,7 @@ def is_noise_path(path):
             if rel == ".":
                 return True
             for part in Path(rel).parts:
-                if part in NOISE_DIRS or part.startswith("."):
+                if part in NOISE_DIRS or part.startswith(".") or WIN and part.lower() in WIN_NOISE:
                     return True
             return False
 
@@ -322,7 +339,7 @@ def is_noise_path(path):
         parts = Path(real).parts[1:]
 
     for part in parts:
-        if part in NOISE_DIRS or part.startswith("."):
+        if part in NOISE_DIRS or part.startswith(".") or WIN and part.lower() in WIN_NOISE:
             return True
     return False
 
@@ -367,6 +384,8 @@ def is_web_code_path(path, git_cache=None):
     visited = []
     found = False
     while d and d != home_r and d != home_s:
+        if WIN and (osapi.win_eq(d, home_r) or osapi.win_eq(d, home_s)):
+            break
         if git_cache is not None and d in git_cache:
             found = git_cache[d]
             break
@@ -423,6 +442,30 @@ def _unescape_snippet(s):
 
 
 def _extract_from_text(s, out):
+    if WIN:
+        if not s or ("/" not in s and "\\" not in s) or not EXT_STR_RE.search(s):
+            return
+        st = s.strip()
+        if (st.startswith(("~/", "~\\")) or osapi.win_isabs(st)) and "\n" not in st and "\r" not in st and "\0" not in st:
+            ext = Path(st).suffix.lower().lstrip(".")
+            if ext in EXT_TYPE:
+                p = _expand(st)
+                if p:
+                    out.add(p)
+        variants = (s, _unescape_snippet(s)) if (r"\/" in s or r"\u" in s) else (s,)
+        win_rx = re.compile(r'file://([^\s"\'<>()\[\]]+)|([A-Za-z]:[\\/][^\s"\'<>|?*\r\n]+|~[\\/][^\s"\'<>|?*\r\n]+)')
+        for text in variants:
+            for m in win_rx.finditer(text):
+                if m.group(1):
+                    raw = osapi.win_file_uri_to_path(unquote(m.group(1)))
+                else:
+                    raw = m.group(2).rstrip(".,;:)]}")
+                ext = Path(raw).suffix.lower().lstrip(".")
+                if ext in EXT_TYPE:
+                    p = _expand(raw)
+                    if p:
+                        out.add(p)
+        return
     if not s or "/" not in s or not EXT_STR_RE.search(s):
         return
     # 若整段本身就是合法的绝对/~ 路径（支持文件名里含逗号等符号）
@@ -592,6 +635,8 @@ def sources(days=SCAN_DAYS):
     found = []
 
     def add(kind, sid, p):
+        if WIN and not osapi.win_plain(p):
+            return
         try:
             st = os.stat(p)
         except OSError:
@@ -625,9 +670,12 @@ def sources(days=SCAN_DAYS):
     # 2. Codex: ~/.codex/sessions/**/*.jsonl 和 archived_sessions/*.jsonl（跳过 .zst）
     xroot = Path(CODEX_DIR)
     sess = xroot / "sessions"
-    if sess.exists():
+    if (osapi.win_plain(sess) and sess.exists() if WIN else sess.exists()):
         try:
             for dirpath, _, filenames in os.walk(sess):
+                if WIN:
+                    dirnames = _
+                    dirnames[:] = [d for d in dirnames if d.lower() not in WIN_NOISE and osapi.win_plain(os.path.join(dirpath, d))]
                 for fn in filenames:
                     if fn.endswith(".jsonl"):
                         p = Path(dirpath) / fn
@@ -905,13 +953,15 @@ def _scan_one_source(conn, kind, sid, path, agy_cwds, codex_cwds, now_ts, git_ca
         win_hi = conv_end + 120.0
         checked_real = {}
         for cand, mts_list in mentions.items():
+            if WIN and not osapi.win_plain(cand):
+                continue
             try:
                 lst = os.stat(cand)
             except OSError:
                 continue
             if not stat.S_ISREG(lst.st_mode) or lst.st_size <= 0:
                 continue
-            real = os.path.realpath(cand)
+            real = osapi.win_long(cand) if WIN else os.path.realpath(cand)
             try:
                 rst = os.stat(real)
             except OSError:
@@ -959,6 +1009,8 @@ def _scan_codex_generated_images(conn, codex_cwds, now_ts, git_cache=None):
     except OSError:
         return
     for entry in entries:
+        if WIN and not osapi.win_plain(entry.path):
+            continue
         if not entry.is_dir() or entry.name.startswith("."):
             continue
         sid = entry.name
@@ -966,6 +1018,8 @@ def _scan_codex_generated_images(conn, codex_cwds, now_ts, git_cache=None):
         try:
             for dirpath, dirnames, filenames in os.walk(entry.path):
                 dirnames[:] = [d for d in dirnames if not d.startswith(".") and d not in NOISE_DIRS]
+                if WIN:
+                    dirnames[:] = [d for d in dirnames if d.lower() not in WIN_NOISE and osapi.win_plain(os.path.join(dirpath, d))]
                 for fn in filenames:
                     if fn.startswith("."):
                         continue
@@ -973,6 +1027,8 @@ def _scan_codex_generated_images(conn, codex_cwds, now_ts, git_cache=None):
                     if ext not in EXT_TYPE:
                         continue
                     fp = os.path.join(dirpath, fn)
+                    if WIN and not osapi.win_plain(fp):
+                        continue
                     try:
                         real = os.path.realpath(fp)
                         st = os.stat(real)
@@ -1005,17 +1061,25 @@ def purge_hidden(conn=None, now=None):
         ).fetchall()
         for fid, path, copied in rows:
             if copied:
+                if WIN and (not osapi.win_below(path, str(LIB_DIR)) or not os.path.isfile(path)):
+                    continue
                 real = os.path.realpath(path)
                 # 严格限定只对管理台 library/ 副本目录里的文件调用系统废纸篓
-                if _inside(real, lib_root) and real != lib_root and os.path.lexists(real):
-                    try:
-                        res = subprocess.run(["/usr/bin/trash", real], capture_output=True, text=True, timeout=30)
-                    except (OSError, subprocess.TimeoutExpired):
-                        continue  # 移废纸篓失败留到下次重试
-                    if res.returncode != 0:
-                        continue  # 返回码不为 0 时保留记录下次再试
+                if _inside(real, lib_root) and (not osapi.win_eq(real, lib_root) if WIN else real != lib_root) and os.path.lexists(real):
+                    if WIN:
+                        try:
+                            osapi.trash([real])
+                        except OSError:
+                            continue
+                    else:
+                        try:
+                            res = subprocess.run(["/usr/bin/trash", real], capture_output=True, text=True, timeout=30)
+                        except (OSError, subprocess.TimeoutExpired):
+                            continue  # 移废纸篓失败留到下次重试
+                        if res.returncode != 0:
+                            continue  # 返回码不为 0 时保留记录下次再试
                     parent = os.path.dirname(real)
-                    if parent != lib_root and _inside(parent, lib_root):
+                    if (not osapi.win_eq(parent, lib_root) if WIN else parent != lib_root) and _inside(parent, lib_root):
                         try:
                             os.rmdir(parent)
                         except OSError:
@@ -1147,13 +1211,22 @@ def start_scan(force=False):
     def run():
         global _busy, _done, _total, _last_done, _started_at
         try:
-            p = subprocess.Popen(
-                [sys.executable, str(Path(__file__).resolve()), json.dumps(where)],
-                stdin=subprocess.DEVNULL,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.DEVNULL,
-                preexec_fn=_lower_priority,
-            )
+            if WIN:
+                p = subprocess.Popen(
+                    [sys.executable, "-X", "utf8", str(Path(__file__).resolve()), json.dumps(where)],
+                    stdin=subprocess.DEVNULL,
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.DEVNULL,
+                    **osapi.priority_kw(),
+                )
+            else:
+                p = subprocess.Popen(
+                    [sys.executable, str(Path(__file__).resolve()), json.dumps(where)],
+                    stdin=subprocess.DEVNULL,
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.DEVNULL,
+                    preexec_fn=_lower_priority,
+                )
             with p.stdout:
                 for line in p.stdout:
                     d = json.loads(line)
@@ -1189,6 +1262,15 @@ def reset_state():
 def _public_dirs():
     home_s = os.path.normpath(str(HOME))
     out = set()
+    if WIN:
+        for d in (home_s, os.path.join(home_s, "Desktop"), os.path.join(home_s, "Downloads"), os.path.join(home_s, "Documents")):
+            for v in (d, os.path.realpath(d)):
+                n = osapi.win_norm(v)
+                if n:
+                    out.add(n.casefold())
+        for drv in osapi.drives():
+            out.add(drv.casefold())
+        return out
     for d in (home_s, os.path.join(home_s, "Desktop"), os.path.join(home_s, "Downloads"), os.path.join(home_s, "Documents"), "/"):
         out.add(os.path.normpath(d))
         out.add(os.path.realpath(d))
@@ -1197,7 +1279,10 @@ def _public_dirs():
 
 def _pinned_dirs():
     try:
-        data = json.loads(Path(PLACES_FILE).read_text())
+        if WIN:
+            data = json.loads(Path(PLACES_FILE).read_text(encoding="utf-8"))
+        else:
+            data = json.loads(Path(PLACES_FILE).read_text())
         return [d for d in data if isinstance(d, str)]
     except (OSError, ValueError):
         return []
@@ -1220,10 +1305,17 @@ def infer_project(file_path, known_dirs=(), conn=None):
         if not exp:
             continue
         rdir = os.path.realpath(exp)
-        if exp in pub or rdir in pub or rdir in seen:
-            continue
-        seen.add(rdir)
-        if _inside(real, rdir) and real != rdir:
+        if WIN:
+            key = (osapi.win_norm(rdir) or rdir).casefold()
+            ekey = (osapi.win_norm(exp) or exp).casefold()
+            if ekey in pub or key in pub or key in seen:
+                continue
+            seen.add(key)
+        else:
+            if exp in pub or rdir in pub or rdir in seen:
+                continue
+            seen.add(rdir)
+        if _inside(real, rdir) and (not osapi.win_eq(real, rdir) if WIN else real != rdir):
             cands.append((len(Path(rdir).parts), len(rdir), exp))
 
     if not cands:
@@ -1235,6 +1327,8 @@ def infer_project(file_path, known_dirs=(), conn=None):
 def _copy_to_lib(src_real, name):
     clean = re.sub(r"[\x00-\x1f\x7f/:\\]", "_", os.path.basename(name)).strip().lstrip(".")[-160:] or "文件"
     lib_root = Path(LIB_DIR)
+    if WIN and (osapi.win_valid_name(clean) or not osapi.win_plain(lib_root, fixed=True)):
+        raise Problem("资料路径无效")
     lib_root.mkdir(mode=0o700, parents=True, exist_ok=True)
     box = lib_root / (time.strftime("%Y%m%d-%H%M%S-") + secrets.token_hex(3))
     box.mkdir(mode=0o700)
@@ -1246,6 +1340,8 @@ def _copy_to_lib(src_real, name):
 def _save_bytes_to_lib(data, name):
     clean = re.sub(r"[\x00-\x1f\x7f/:\\]", "_", os.path.basename(name)).strip().lstrip(".")[-160:] or "image.png"
     lib_root = Path(LIB_DIR)
+    if WIN and (osapi.win_valid_name(clean) or not osapi.win_plain(lib_root, fixed=True)):
+        raise Problem("资料路径无效")
     lib_root.mkdir(mode=0o700, parents=True, exist_ok=True)
     box = lib_root / (time.strftime("%Y%m%d-%H%M%S-") + secrets.token_hex(3))
     box.mkdir(mode=0o700)
@@ -1270,10 +1366,10 @@ def add_files(paths, sid="", kind="", cwd="", known_dirs=(), db_path=None):
     try:
         for raw in paths:
             exp = _expand(raw)
-            if not exp or not os.path.lexists(exp):
+            if not exp or WIN and not osapi.win_plain(exp) or not os.path.lexists(exp):
                 errors.append("文件不在了：" + str(raw))
                 continue
-            real = os.path.realpath(exp)
+            real = osapi.win_long(exp) if WIN else os.path.realpath(exp)
             try:
                 st = os.stat(real)
             except OSError:
@@ -1841,6 +1937,8 @@ def thumb(file_id, db_path=None):
         return None
 
     real_path, ext = row
+    if WIN and not osapi.win_plain(real_path):
+        return None
     ext = (ext or "").lower()
     # html/htm 绝不交给 qlmanage（会执行网页脚本）；音视频里的音频、安装包、svg 也直接交由前端显示图标
     if ext in NO_THUMB_EXTS:
@@ -1882,34 +1980,44 @@ def thumb(file_id, db_path=None):
         tmp_dir = Path(tempfile.mkdtemp(dir=tdir, prefix="t-"))
         try:
             produced = None
-            if use_sips:
-                tmp_out = tmp_dir / ("out" + out_ext)
-                fmt = "jpeg" if out_ext == ".jpg" else "png"
-                cmd = ["/usr/bin/sips", "-Z", "480", "-s", "format", fmt]
-                if fmt == "jpeg":
-                    cmd += ["-s", "formatOptions", "80"]
-                cmd += [real_path, "--out", str(tmp_out)]
-                r = subprocess.run(cmd, capture_output=True, stdin=subprocess.DEVNULL, timeout=THUMB_TIMEOUT)
-                if r.returncode == 0 and tmp_out.is_file() and tmp_out.stat().st_size > 0:
+            if WIN:
+                tmp_out = tmp_dir / "out.png"
+                if osapi.thumb(real_path, str(tmp_out), 480) and tmp_out.is_file() and tmp_out.stat().st_size > 0:
                     produced = tmp_out
-            if produced is None:
-                # 其他格式（含 sips 不支持的 webp 等）走 qlmanage -t -s 480
-                r = subprocess.run(
-                    ["/usr/bin/qlmanage", "-t", "-s", "480", "-o", str(tmp_dir), real_path],
-                    capture_output=True, stdin=subprocess.DEVNULL, timeout=THUMB_TIMEOUT,
-                )
-                if r.returncode == 0:
-                    pngs = sorted(tmp_dir.glob("*.png"))
-                    if pngs and pngs[0].stat().st_size > 0:
-                        produced = pngs[0]
-                        if out_ext != ".png":
-                            cached = tdir / (key_hash + ".png")
-                            mime = "image/png"
+                    cached = tdir / (key_hash + ".png")
+                    mime = "image/png"
+            else:
+                if use_sips:
+                    tmp_out = tmp_dir / ("out" + out_ext)
+                    fmt = "jpeg" if out_ext == ".jpg" else "png"
+                    cmd = ["/usr/bin/sips", "-Z", "480", "-s", "format", fmt]
+                    if fmt == "jpeg":
+                        cmd += ["-s", "formatOptions", "80"]
+                    cmd += [real_path, "--out", str(tmp_out)]
+                    r = subprocess.run(cmd, capture_output=True, stdin=subprocess.DEVNULL, timeout=THUMB_TIMEOUT)
+                    if r.returncode == 0 and tmp_out.is_file() and tmp_out.stat().st_size > 0:
+                        produced = tmp_out
+                if produced is None:
+                    # 其他格式（含 sips 不支持的 webp 等）走 qlmanage -t -s 480
+                    r = subprocess.run(
+                        ["/usr/bin/qlmanage", "-t", "-s", "480", "-o", str(tmp_dir), real_path],
+                        capture_output=True, stdin=subprocess.DEVNULL, timeout=THUMB_TIMEOUT,
+                    )
+                    if r.returncode == 0:
+                        pngs = sorted(tmp_dir.glob("*.png"))
+                        if pngs and pngs[0].stat().st_size > 0:
+                            produced = pngs[0]
+                            if out_ext != ".png":
+                                cached = tdir / (key_hash + ".png")
+                                mime = "image/png"
             if produced is not None:
                 data = produced.read_bytes()
                 tmp_dst = tdir / f".{key_hash}.{secrets.token_hex(4)}.tmp"
                 tmp_dst.write_bytes(data)
-                tmp_dst.replace(cached)
+                if WIN:
+                    osapi.replace_retry(tmp_dst, cached)
+                else:
+                    tmp_dst.replace(cached)
                 return mime, data
         except (OSError, subprocess.TimeoutExpired):
             pass

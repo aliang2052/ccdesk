@@ -476,6 +476,11 @@ def fork_pi(src_path, at, mode, *, save_file_fn, is_busy_fn, cwd):
 
 
 def _kill_proc_group(proc):
+    if term.WIN:
+        proc.kill()
+        try: proc.wait(timeout=3)
+        except subprocess.TimeoutExpired: pass
+        return
     try:
         os.killpg(proc.pid, signal.SIGTERM)
     except OSError:
@@ -514,7 +519,10 @@ def codex_app_server_fork(thread_id, last_turn_id, timeout=None):
     proc = None
 
     run_cwd = str(Path.home()) if Path.home().is_dir() else str(HERE)
-    if direct:
+    if term.WIN:
+        proc = term.plat.PipeProcess(cmd, term.agent_env("codex"), run_cwd)
+        stdin_f = proc.stdin
+    elif direct:
         proc = subprocess.Popen(
             cmd,
             stdin=subprocess.PIPE,

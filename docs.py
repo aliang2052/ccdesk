@@ -1,7 +1,11 @@
 """文档：每篇一个 .md 文件，第一行是标题。"""
-import os, re, secrets, subprocess, threading, time
+import os, re, secrets, subprocess, sys, threading, time
 from datetime import datetime, timezone
 from pathlib import Path
+
+import osapi
+
+WIN = sys.platform == "win32"
 
 ROOT = Path(__file__).resolve().parent / "docs"
 IMAGES = ROOT / "images"
@@ -60,7 +64,10 @@ def write(p, text):
     try:
         with os.fdopen(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w", encoding="utf-8") as f:
             f.write(text)
-        tmp.replace(p)
+        if WIN:
+            osapi.replace_retry(tmp, p)
+        else:
+            tmp.replace(p)
     except BaseException:
         tmp.unlink(missing_ok=True)
         raise
@@ -132,6 +139,22 @@ def delete(sid):
         p = file(sid)
         if not p.exists():
             raise Missing("找不到这篇文档，可能已被删除")
+        if WIN:
+            name = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "_", summary(p)[1]["title"]).strip(". ")[:60] or "无标题"
+            if osapi.win_valid_name(name):
+                name = "文档"
+            q = p.with_name(f"{name} {sid}.md")
+            pics = lonely(sid)
+            if not osapi.win_plain(p, fixed=True):
+                raise Missing("文档路径无效")
+            p.rename(q)
+            try:
+                osapi.trash([str(q), *map(str, pics)])
+            except OSError as e:
+                if q.exists():
+                    q.rename(p)
+                raise Missing(f"回收未完成：{e}")
+            return "已移到电脑的回收站"
         # 换成标题当文件名，在系统废纸篓里才认得出来
         name = re.sub(r"[/:\x00-\x1f]", "_", summary(p)[1]["title"]).strip(". ")[:60] or "无标题"
         q = p.with_name(f"{name} {sid}.md")

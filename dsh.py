@@ -1,7 +1,13 @@
 """DeepSeek Harness (dsh) 对话适配：zstd 分帧增量镜像、解析聊天块、读取模型与上下文上限、检测运行状态。"""
-import base64, ctypes, ctypes.util, fcntl, json, os, re, secrets, struct, subprocess, sys, threading, time
+import base64, ctypes, ctypes.util, json, os, re, secrets, struct, subprocess, sys, threading, time
 from datetime import datetime, timezone
 from pathlib import Path
+
+import osapi
+
+WIN = sys.platform == "win32"
+if not WIN:
+    import fcntl
 
 HERE = Path(__file__).resolve().parent
 HOME = Path.home()
@@ -44,7 +50,7 @@ DROP_TYPES = {
     "agent/inbox/spliced",
 }
 
-_ZSTD_PATHS = ("/opt/homebrew/lib/libzstd.1.dylib", "/usr/local/lib/libzstd.1.dylib")
+_ZSTD_PATHS = ("libzstd.dll", "zstd.dll") if WIN else ("/opt/homebrew/lib/libzstd.1.dylib", "/usr/local/lib/libzstd.1.dylib")
 _zstd_lock = threading.Lock()
 _zstd_loaded = False
 _zstd_lib = None
@@ -401,7 +407,10 @@ def _atomic_write_json(path, obj):
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as f:
             json.dump(obj, f, ensure_ascii=False, separators=(",", ":"))
-        os.replace(tmp, path)
+        if WIN:
+            osapi.replace_retry(tmp, path)
+        else:
+            os.replace(tmp, path)
     except BaseException:
         try:
             tmp.unlink()
@@ -571,7 +580,10 @@ def _sync_one(sid, real_id_str, src_file, max_out=MAX_FRAME_OUT):
                             mf.write(ln)
                         mf.flush()
                         out_len = mf.tell()
-                    os.replace(tmp_m, mirror_p)
+                    if WIN:
+                        osapi.replace_retry(tmp_m, mirror_p)
+                    else:
+                        os.replace(tmp_m, mirror_p)
                 except BaseException:
                     try:
                         tmp_m.unlink()
@@ -747,6 +759,11 @@ def real_id(sid):
 def is_session_path(path):
     """判断路径是否属于 dsh 镜像目录或真实 sessions 目录。"""
     try:
+        if WIN:
+            rp = os.path.realpath(path)
+            if osapi.win_eq(os.path.dirname(rp), os.path.realpath(_mirror_dir())) and rp.lower().endswith(".jsonl"):
+                return True
+            return osapi.win_inside(rp, os.path.realpath(_sessions_dir()))
         p = Path(os.path.realpath(path))
         mdir = Path(os.path.realpath(_mirror_dir()))
         if p.parent == mdir and p.suffix == ".jsonl":
@@ -765,6 +782,8 @@ def is_source_dir_path(path):
     """判断路径是否指向 $DSH_HOME/sessions/<proj>/<real_id> 目录（允许尚未恢复存在）。"""
     try:
         p = Path(path)
+        if WIN:
+            return osapi.win_eq(os.path.realpath(p.parent.parent), os.path.realpath(_sessions_dir())) and bool(DIR_RE.match(p.name))
         sdir = Path(os.path.realpath(_sessions_dir()))
         pp = Path(os.path.realpath(p.parent.parent))
         return pp == sdir and bool(DIR_RE.match(p.name))
@@ -1276,7 +1295,7 @@ def context_window(model_spec, recorded_max=0):
 
 def args(sid, skip, text="", model="", new=False):
     """返回用 python3 -I 启动 dshcli.py 的参数列表。"""
-    cmd = [sys.executable, "-I", str(HERE / "dshcli.py")]
+    cmd = [sys.executable, "-X", "utf8", "-I", str(HERE / "dshcli.py")] if WIN else [sys.executable, "-I", str(HERE / "dshcli.py")]
     if sid and not new:
         cmd += ["--resume", real_id(sid)]
     if model:
@@ -1337,6 +1356,17 @@ def _pid_argv_macos(pid):
 
 
 def _pid_is_dshcli(pid):
+    if WIN:
+        try:
+            p = int(pid)
+        except (TypeError, ValueError):
+            return False
+        if not osapi.alive(p):
+            return False
+        for info in osapi.procs():
+            if info["pid"] == p:
+                return "dshcli.py" in (info.get("cmdline") or "")
+        return False
     try:
         os.kill(int(pid), 0)
     except OSError:
@@ -1380,6 +1410,11 @@ def is_locked(sid):
     lock_p = src / "session.lock"
     if not lock_p.exists():
         return False
+    if WIN:
+        try:
+            return bool(osapi.holders([str(lock_p)], strict=True).get(str(lock_p)))
+        except OSError:
+            return True
     try:
         r = subprocess.run(["/usr/sbin/lsof", "-w", "-F", "p", "--", str(lock_p)],
                            capture_output=True, text=True, timeout=5)
@@ -1435,6 +1470,63 @@ def running(strict=False):
         except OSError:
             if strict:
                 raise RuntimeError("暂时确认不了它是不是还在运行，稍后再试")
+
+    if WIN:
+        try:
+            plist = osapi.procs()
+            pmap = {x["pid"]: x for x in plist}
+            for pid, d in found.items():
+                info = pmap.get(pid)
+                if info and "dshcli.py" in (info.get("cmdline") or ""):
+                    sid = str(d["sessionId"]).lower()
+                    st = str(d.get("status") or "idle")
+                    if st == "starting":
+                        st = "busy"
+                    result[sid] = {
+                        "tty": "??", "status": st, "name": "", "pid": pid,
+                        "since": int((d.get("at") or 0) * 1000) if d.get("at") else 0,
+                    }
+            if _root().exists():
+                headless = {}
+                for info in plist:
+                    pid = info["pid"]
+                    if pid in web_pids or pid in found:
+                        continue
+                    cmd = info.get("cmdline") or ""
+                    if re.search(r'(?:^|[\s"])(?:\S*[\\/])?dsh(?:\.exe|\.cmd)?(?:"|\s)+(?:\s*--?\S+)*\s*(?:headless|--profile(?:=|\s+)headless)(?:\s|$)', cmd, re.I):
+                        headless[pid] = info.get("start") or 0.0
+                if headless:
+                    by_cwd = {}
+                    for pid in headless:
+                        c = osapi.cwd(pid)
+                        if c:
+                            key = (osapi.win_norm(os.path.realpath(c)) or c).casefold()
+                            by_cwd.setdefault(key, []).append(pid)
+                    unique = {c: ps[0] for c, ps in by_cwd.items() if len(ps) == 1}
+                    if unique:
+                        by_dir_files = {}
+                        for sid, mp in session_files():
+                            if sid in result:
+                                continue
+                            hc = _header_cwd(mp)
+                            if not hc:
+                                continue
+                            rc = (osapi.win_norm(os.path.realpath(hc)) or hc).casefold()
+                            if rc in unique:
+                                try:
+                                    by_dir_files.setdefault(rc, []).append((mp.stat().st_mtime, sid))
+                                except OSError:
+                                    continue
+                        for rc, pid in unique.items():
+                            start_ts = headless[pid]
+                            cands = [(mt, sid) for mt, sid in by_dir_files.get(rc, ()) if start_ts <= 0 or mt >= start_ts - 2]
+                            if cands:
+                                _, sid = max(cands)
+                                result[sid] = {"tty": "??", "status": "busy", "name": "", "pid": pid, "since": int(start_ts * 1000)}
+        except (OSError, RuntimeError):
+            if strict:
+                raise
+        return result
 
     if found:
         try:

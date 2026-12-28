@@ -1,5 +1,5 @@
 """全量对话全文搜索：并行扫 Claude（含套壳）jsonl、Codex SQLite、agy jsonl、pi jsonl 和 dsh 明文镜像，逐行流式读，支持新搜索打断旧搜索。"""
-import json, os, re, sqlite3, threading
+import json, os, re, sqlite3, sys, threading
 from collections import OrderedDict
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -10,6 +10,7 @@ import codex
 import dsh
 import pi
 
+WIN = sys.platform == "win32"
 HOME = Path.home()
 PROJECTS = HOME / ".claude/projects"
 CLAUDE_KEEP = (b'{"type":"user"', b'{"type":"assistant"', b'{"type":"attachment"')
@@ -207,7 +208,10 @@ def _search_agy(files, raw_checks, low_checks, lows, cancelled):
             alive = {p.stem for p in (agy.ROOT / "conversations").glob("*.db")}
             info = {}
             if db_path.exists():
-                c = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True, timeout=1)
+                if WIN:
+                    c = sqlite3.connect(db_path.resolve().as_uri() + "?mode=ro", uri=True, timeout=1)
+                else:
+                    c = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True, timeout=1)
                 try:
                     c.row_factory = sqlite3.Row
                     info = {r["conversation_id"]: dict(r) for r in c.execute(
@@ -220,7 +224,10 @@ def _search_agy(files, raw_checks, low_checks, lows, cancelled):
     elif not files and db_path.exists():
         # 索引库存在但列表为空时核对一次，以免索引库损坏被静默吞掉
         try:
-            c = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True, timeout=1)
+            if WIN:
+                c = sqlite3.connect(db_path.resolve().as_uri() + "?mode=ro", uri=True, timeout=1)
+            else:
+                c = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True, timeout=1)
             try:
                 c.execute("select 1 from conversation_summaries limit 1").fetchone()
             finally:

@@ -2,6 +2,10 @@
 import json, os, re, sys, tempfile, threading, time
 from pathlib import Path
 
+import osapi
+
+WIN = sys.platform == "win32"
+
 HERE = Path(__file__).resolve().parent
 FILE = HERE / "unread.json"
 MAX_ENTRIES = 500
@@ -87,10 +91,14 @@ def _write(data):
     p.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp = tempfile.mkstemp(prefix=".unread.", dir=str(p.parent))
     try:
-        os.chmod(fd, 0o600)
+        if not WIN:
+            os.chmod(fd, 0o600)
         with os.fdopen(fd, "w", encoding="utf-8") as f:
             json.dump(data, f, ensure_ascii=False)
-        os.replace(tmp, p)
+        if WIN:
+            osapi.replace_retry(tmp, p)
+        else:
+            os.replace(tmp, p)
     except BaseException:
         try:
             os.unlink(tmp)

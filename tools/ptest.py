@@ -9,7 +9,7 @@ for l in src.splitlines():
     m=re.match(r'    def (test\w*)\(',l)
     if m and c:names.append(c+'.'+m[1])
 n=4;ps=[];base=d+'/.pt-%d'%os.getpid()
-ig=shutil.ignore_patterns('.git','fix','fork','gitv','keep','tasks','todo','agents','home','lib','local','ref','spend','.tmp','.pt-*','__pycache__')
+ig=shutil.ignore_patterns('.git','fix','fork','gitv','keep','tasks','todo','agents','home','lib','local','ref','spend','win','.tmp','.pt-*','__pycache__')
 for i in range(n):
     w=f'{base}/{i}';shutil.copytree(d,w,ignore=ig)
     e=dict(os.environ,CS_RULES_HOME=tempfile.mkdtemp());f=tempfile.TemporaryFile('w+')

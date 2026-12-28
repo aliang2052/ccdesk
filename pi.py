@@ -2,6 +2,10 @@
 import base64, json, os, re, secrets, subprocess, sys, time
 from pathlib import Path
 
+import osapi
+
+WIN = sys.platform == "win32"
+
 HOME = Path.home()
 ROOT = HOME / ".pi/agent"
 UUID_RE = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", re.I)
@@ -58,6 +62,8 @@ def path_of(sid):
 
 def is_session_path(path):
     try:
+        if WIN:
+            return osapi.win_eq(os.path.realpath(Path(path).parent.parent), os.path.realpath(_sessions_dir()))
         return Path(os.path.realpath(Path(path).parent.parent)) == Path(os.path.realpath(_sessions_dir()))
     except OSError:
         return False
@@ -571,6 +577,63 @@ def running(strict=False):
     """查找在外部终端里运行的 pi 进程并匹配对应对话；不确定或出错返回 {}，strict=True 时抛错。"""
     if not Path(ROOT).exists():
         return {}
+    if WIN:
+        try:
+            term_mod = sys.modules.get("term")
+            web_pids = {int(t.proc.pid) for t in term_mod.alive() if getattr(t, "proc", None)} if term_mod and hasattr(term_mod, "alive") else set()
+            procs_map, direct = {}, {}
+            for p in osapi.procs():
+                pid = p["pid"]
+                if pid in web_pids:
+                    continue
+                name = (p.get("name") or "").lower()
+                cmd = p.get("cmdline") or ""
+                is_pi = name in ("pi.exe", "pi") or bool(re.search(r'(?:^|[\s"\\/])pi(?:\.(?:exe|cmd|bat|js|mjs))?(?:"|\s|$)', cmd, re.I))
+                if not is_pi:
+                    continue
+                oneshot = bool(re.search(r"(?:^|\s)(?:-p|--print)(?:\s|=|$)", cmd))
+                m_sid = re.search(r"(?:^|\s)--session-id(?:=|\s+)([0-9a-f-]{36})\b", cmd, re.I)
+                if m_sid:
+                    direct[m_sid[1].lower()] = (pid, oneshot)
+                else:
+                    procs_map[pid] = (p.get("start") or 0.0, oneshot)
+            result = {}
+            for sid, (pid, oneshot) in direct.items():
+                result[sid] = {"tty": "??", "status": "busy" if oneshot else status(sid), "name": "", "pid": pid}
+            if not procs_map:
+                return result
+            by_cwd = {}
+            for pid in procs_map:
+                c = osapi.cwd(pid)
+                if c:
+                    key = (osapi.win_norm(os.path.realpath(c)) or c).casefold()
+                    by_cwd.setdefault(key, []).append(pid)
+            unique = {c: pids[0] for c, pids in by_cwd.items() if len(pids) == 1}
+            if not unique:
+                return result
+            by_dir_files = {}
+            for sid, fp in session_files():
+                hc = _header_cwd(fp)
+                if not hc:
+                    continue
+                rc = (osapi.win_norm(os.path.realpath(hc)) or hc).casefold()
+                if rc in unique:
+                    try:
+                        by_dir_files.setdefault(rc, []).append((fp.stat().st_mtime, sid))
+                    except OSError:
+                        continue
+            for rc, pid in unique.items():
+                start_ts, oneshot = procs_map[pid]
+                cands = [(mt, sid) for mt, sid in by_dir_files.get(rc, ()) if start_ts <= 0 or mt >= start_ts - 2]
+                if not cands:
+                    continue
+                _, sid = max(cands)
+                result[sid] = {"tty": "??", "status": "busy" if oneshot else status(sid), "name": "", "pid": pid}
+            return result
+        except Exception:
+            if strict:
+                raise
+            return {}
     try:
         term_mod = sys.modules.get("term")
         web_pids = {str(t.proc.pid) for t in term_mod.alive()} if term_mod and hasattr(term_mod, "alive") else set()

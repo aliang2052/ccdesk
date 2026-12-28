@@ -4,6 +4,9 @@ from datetime import datetime
 from pathlib import Path
 
 import agents
+import osapi
+
+WIN = sys.platform == "win32"
 
 HERE = Path(__file__).resolve().parent
 FILE = HERE / "nap.json"
@@ -62,10 +65,14 @@ def _write(data):
     p.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp = tempfile.mkstemp(prefix=".nap.", dir=str(p.parent))
     try:
-        os.chmod(fd, 0o600)
+        if not WIN:
+            os.chmod(fd, 0o600)
         with os.fdopen(fd, "w", encoding="utf-8") as f:
             json.dump(data, f, ensure_ascii=False)
-        os.replace(tmp, p)
+        if WIN:
+            osapi.replace_retry(tmp, p)
+        else:
+            os.replace(tmp, p)
     except BaseException:
         try:
             os.unlink(tmp)
@@ -167,6 +174,23 @@ def table(fresh=False):
         now = time.monotonic()
         if not fresh and _ps_cache["procs"] is not None and now - _ps_cache["at"] < PS_TTL:
             return _ps_cache["procs"]
+        if WIN:
+            now_wall = time.time()
+            raw = osapi.procs(fresh=fresh)
+            if not raw:
+                _ps_cache.update(at=0.0, procs=None)
+                return None
+            procs = {}
+            for item in raw:
+                st = item.get("start") or 0.0
+                procs[item["pid"]] = {
+                    "ppid": item["ppid"],
+                    "rss": item.get("rss") or 0,
+                    "etime": max(0, int(now_wall - st)) if st > 0 else None,
+                    "args": item.get("cmdline") or item.get("exe") or item.get("name") or "",
+                }
+            _ps_cache.update(at=time.monotonic(), procs=procs)
+            return procs
         try:
             r = subprocess.run(
                 ["ps", "-ww", "-axo", "pid=,ppid=,rss=,etime=,args="],
@@ -338,7 +362,11 @@ def why_not(t, now, minutes, procs, path_fn=None):
         desc = _tree(pid, procs)[1:]
         if is_claude:
             for p in desc:
-                if "shell-snapshots/" in (procs[p].get("args") or ""):
+                if WIN:
+                    a = procs[p].get("args") or ""
+                    if "shell-snapshots/" in a or "shell-snapshots\\" in a:
+                        return "有后台命令在运行"
+                elif "shell-snapshots/" in (procs[p].get("args") or ""):
                     return "有后台命令在运行"
         else:
             main_etime = procs[pid].get("etime")

@@ -7,6 +7,9 @@ import agents
 import agy
 import codex
 import dsh
+import osapi
+
+WIN = sys.platform == "win32"
 
 HERE = Path(__file__).resolve().parent
 HOME = Path.home()
@@ -581,13 +584,22 @@ def _scan_codex_file(conn, path, fallback_models):
                 _flush_codex(conn, batch)
                 conn.commit()
 
-        proc = subprocess.Popen(
-            ["zstd", "-dcq", str(p)],
-            stdout=subprocess.PIPE,
-            stderr=subprocess.DEVNULL,
-            env=codex.ENV,
-            preexec_fn=_codex_lower_priority,
-        )
+        if WIN:
+            proc = subprocess.Popen(
+                ["zstd", "-dcq", str(p)],
+                stdout=subprocess.PIPE,
+                stderr=subprocess.DEVNULL,
+                env=codex.ENV,
+                **osapi.priority_kw(),
+            )
+        else:
+            proc = subprocess.Popen(
+                ["zstd", "-dcq", str(p)],
+                stdout=subprocess.PIPE,
+                stderr=subprocess.DEVNULL,
+                env=codex.ENV,
+                preexec_fn=_codex_lower_priority,
+            )
         try:
             _parse_codex_lines(proc.stdout, {}, fallback_models, p, on_event, allow_partial=True)
             proc.stdout.close()
@@ -1086,8 +1098,12 @@ def start_scan(force=False):
         global _busy, _done, _total, _failed, _last_done
         ok = False
         try:
-            p = subprocess.Popen([sys.executable, str(Path(__file__).resolve()), json.dumps({k: str(v) for k, v in where.items()})],
-                                 stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, preexec_fn=_codex_lower_priority)
+            if WIN:
+                p = subprocess.Popen([sys.executable, "-X", "utf8", str(Path(__file__).resolve()), json.dumps({k: str(v) for k, v in where.items()})],
+                                     stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, **osapi.priority_kw())
+            else:
+                p = subprocess.Popen([sys.executable, str(Path(__file__).resolve()), json.dumps({k: str(v) for k, v in where.items()})],
+                                     stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, preexec_fn=_codex_lower_priority)
             with p.stdout:
                 for line in p.stdout:
                     d = json.loads(line)

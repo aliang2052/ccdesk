@@ -1,6 +1,10 @@
 """电脑和手机之间同步的偏好设置。仅用标准库。"""
-import json, os, re, tempfile, threading
+import json, os, re, sys, tempfile, threading
 from pathlib import Path
+
+import osapi
+
+WIN = sys.platform == "win32"
 
 HERE = Path(__file__).resolve().parent
 FILE = HERE / "prefs.json"
@@ -61,6 +65,10 @@ def _validate(key, val):
             return ""
         if "\0" in val or "\r" in val or "\n" in val:
             raise Problem("默认目录路径无效")
+        if WIN:
+            if not (val == "~" or (val.startswith(("~/", "~\\")) and bool(osapi.win_expand(val, "C:\\Users\\u"))) or osapi.win_isabs(val)):
+                raise Problem("默认目录路径无效")
+            return val
         if not (val == "~" or val.startswith("~/") or os.path.isabs(val)):
             raise Problem("默认目录路径无效")
         return val
@@ -94,10 +102,14 @@ def _write(data):
     p.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp = tempfile.mkstemp(prefix=".prefs.", dir=str(p.parent))
     try:
-        os.chmod(fd, 0o600)
+        if not WIN:
+            os.chmod(fd, 0o600)
         with os.fdopen(fd, "w", encoding="utf-8") as f:
             json.dump(data, f, ensure_ascii=False)
-        os.replace(tmp, p)
+        if WIN:
+            osapi.replace_retry(tmp, p)
+        else:
+            os.replace(tmp, p)
     except BaseException:
         try:
             os.unlink(tmp)

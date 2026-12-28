@@ -1,8 +1,12 @@
 """agy（反重力 CLI）对话适配：只读它的索引和 JSON 记录，不碰它的数据库内容。"""
-import json, re, sqlite3, subprocess
+import json, re, sqlite3, subprocess, sys
 from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import unquote, urlparse
+
+import osapi
+
+WIN = sys.platform == "win32"
 
 HOME = Path.home()
 ROOT = HOME / ".gemini/antigravity-cli"
@@ -21,7 +25,10 @@ def index():
     """conversation_id -> 标题等；只取顶层且本机有数据的对话。读失败时沿用上次结果。"""
     global _index
     try:
-        c = sqlite3.connect(f"file:{ROOT}/conversation_summaries.db?mode=ro", uri=True, timeout=1)
+        if WIN:
+            c = sqlite3.connect((ROOT / "conversation_summaries.db").resolve().as_uri() + "?mode=ro", uri=True, timeout=1)
+        else:
+            c = sqlite3.connect(f"file:{ROOT}/conversation_summaries.db?mode=ro", uri=True, timeout=1)
         try:
             c.row_factory = sqlite3.Row
             _index = {r["conversation_id"]: dict(r) for r in c.execute(
@@ -42,15 +49,27 @@ def typed():
         m = p.stat().st_mtime
         if m != _typed["mtime"]:
             ids, texts = set(), set()
-            for line in p.open(errors="ignore"):
-                try:
-                    d = json.loads(line)
-                except ValueError:
-                    continue
-                if d.get("conversationId"):
-                    ids.add(d["conversationId"])
-                elif d.get("display"):
-                    texts.add(d["display"].strip()[:200])
+            if WIN:
+                with p.open(encoding="utf-8", errors="ignore") as lines:
+                    for line in lines:
+                        try:
+                            d = json.loads(line)
+                        except ValueError:
+                            continue
+                        if d.get("conversationId"):
+                            ids.add(d["conversationId"])
+                        elif d.get("display"):
+                            texts.add(d["display"].strip()[:200])
+            else:
+                for line in p.open(errors="ignore"):
+                    try:
+                        d = json.loads(line)
+                    except ValueError:
+                        continue
+                    if d.get("conversationId"):
+                        ids.add(d["conversationId"])
+                    elif d.get("display"):
+                        texts.add(d["display"].strip()[:200])
             _typed.update(mtime=m, ids=ids, texts=texts)
     except OSError:
         pass
@@ -67,6 +86,8 @@ def workspace(uris):
         u = (json.loads(uris or "[]") or [""])[0]
     except ValueError:
         return ""
+    if WIN and u.startswith("file://"):
+        return osapi.win_file_uri_to_path(unquote(urlparse(u).path))
     return unquote(urlparse(u).path) if u.startswith("file://") else u
 
 
@@ -148,7 +169,10 @@ def context(sid):
         stamp = tuple(q.stat().st_mtime_ns if q.exists() else 0 for q in (p, Path(str(p) + "-wal")))
         if _context.get(sid, (0,))[0] == stamp:
             return _context[sid][1]
-        c = sqlite3.connect(f"file:{p}?mode=ro", uri=True, timeout=1)
+        if WIN:
+            c = sqlite3.connect(p.resolve().as_uri() + "?mode=ro", uri=True, timeout=1)
+        else:
+            c = sqlite3.connect(f"file:{p}?mode=ro", uri=True, timeout=1)
         try:
             rows = c.execute("select data from gen_metadata order by idx desc limit 3").fetchall()
         finally:
@@ -198,7 +222,10 @@ def _db_usage(path):
         hit = _db_usage_cache.get(sid)
         if hit and hit[0] == stamp:
             return hit[1]
-        c = sqlite3.connect(f"file:{dbp}?mode=ro", uri=True, timeout=1)
+        if WIN:
+            c = sqlite3.connect(dbp.resolve().as_uri() + "?mode=ro", uri=True, timeout=1)
+        else:
+            c = sqlite3.connect(f"file:{dbp}?mode=ro", uri=True, timeout=1)
         try:
             tables = {r[0] for r in c.execute("select name from sqlite_master where type='table'")}
             if "gen_metadata" not in tables:
@@ -343,10 +370,29 @@ def _check_proc(r, allow_empty=True):
     raise RuntimeError("暂时确认不了它是不是还在运行，稍后再试")
 
 
-def running(strict=False):
+def running(strict=False, *, sid=None, cached=False):
     """agy 运行时会占住 presence/<编号>.lock，据此找到进程和终端。"""
     if not ROOT.exists():
         return {}
+    if WIN:
+        pdir = ROOT / "presence"
+        if not pdir.is_dir():
+            return {}
+        try:
+            held = osapi.lock_holders(pdir, strict, sid, cached)
+            out = {}
+            for lp, hpids in held.items():
+                if not hpids:
+                    continue
+                sid = Path(lp).stem
+                i = _index.get(sid) or {}
+                st = "waiting" if i.get("has_waiting_steps") else "busy" if "RUNNING" in (i.get("status") or "") else "idle"
+                out[sid] = {"tty": "??", "status": st, "name": "", "pid": int(hpids[0])}
+            return out
+        except OSError:
+            if strict:
+                raise RuntimeError("暂时确认不了它是不是还在运行，稍后再试")
+            return {}
     try:
         r = subprocess.run(["/usr/sbin/lsof", "-w", "-c", "agy", "-a", "-d", "0-9999", "-Fpn"],
                            capture_output=True, text=True, timeout=10)
@@ -389,6 +435,8 @@ def running(strict=False):
 def model():
     """agy 自己记着的模型，新对话会接着用。"""
     try:
+        if WIN:
+            return str(json.loads((ROOT / "settings.json").read_text(encoding="utf-8")).get("model") or "")
         return str(json.loads((ROOT / "settings.json").read_text()).get("model") or "")
     except (OSError, ValueError, AttributeError):
         return ""
@@ -402,6 +450,18 @@ def args(sid, skip, text=""):
 
 def opened_by(pid):
     """这个 agy 进程正开着哪个对话。"""
+    if WIN:
+        pdir = ROOT / "presence"
+        if not pdir.is_dir():
+            return ""
+        try:
+            pids = set(pid) if isinstance(pid, list) else {int(pid)}
+            paths = [p for p, ids in osapi.lock_holders(pdir, cached=True).items() if pids.intersection(ids)]
+            if len(paths) == 1 and pids.intersection(osapi.holders(paths)[paths[0]]):
+                return Path(paths[0]).stem
+        except (OSError, ValueError):
+            pass
+        return ""
     try:
         out = subprocess.run(["/usr/sbin/lsof", "-w", "-a", "-p", str(pid), "-d", "0-9999", "-Fn"], capture_output=True, text=True, timeout=10).stdout
     except (OSError, subprocess.TimeoutExpired):

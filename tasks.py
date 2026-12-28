@@ -4,6 +4,7 @@ import json
 import os
 import re
 import subprocess
+import sys
 import threading
 import time
 from collections import OrderedDict
@@ -14,7 +15,10 @@ import agents
 import agy
 import codex
 import dsh
+import osapi
 import pi
+
+WIN = sys.platform == "win32"
 
 FILE = Path(__file__).resolve().parent / "tasks.json"
 UUID_RE = re.compile(r"\A[0-9a-f-]{36}\Z")
@@ -213,7 +217,10 @@ def save_links(updates):
         try:
             with os.fdopen(fd, "w", encoding="utf-8") as f:
                 json.dump(current, f, ensure_ascii=False)
-            os.replace(tmp, p)
+            if WIN:
+                osapi.replace_retry(tmp, p)
+            else:
+                os.replace(tmp, p)
         except BaseException:
             try:
                 tmp.unlink()
@@ -265,6 +272,32 @@ def read_env_parents(pids):
     valid = [int(p) for p in pids if isinstance(p, int) and p > 0]
     if not valid:
         return {}
+    if WIN:
+        pmap = {x["pid"]: x for x in osapi.procs()}
+        starts = {pid: str(int((pmap[pid].get("start") or 0.0) * 1000)) for pid in valid if pid in pmap}
+        if not starts:
+            return {}
+        with _env_lock:
+            unseen = [pid for pid, ls in starts.items() if (pid, ls) not in _env_cache]
+        if unseen:
+            found = {pid: osapi.env_session_id(pid) for pid in unseen}
+            with _env_lock:
+                for pid in unseen:
+                    ls = starts.get(pid)
+                    if ls is not None:
+                        _env_cache[(pid, ls)] = found.get(pid)
+                if len(_env_cache) > 512:
+                    alive_keys = {(pid, ls) for pid, ls in starts.items()}
+                    for k in list(_env_cache):
+                        if k not in alive_keys:
+                            _env_cache.pop(k, None)
+        out = {}
+        with _env_lock:
+            for pid, ls in starts.items():
+                val = _env_cache.get((pid, ls))
+                if val:
+                    out[pid] = val
+        return out
     starts = _ps_lstarts(valid)
     if not starts:
         return {}
@@ -887,7 +920,7 @@ def of(parent_sid, ctx=None):
                 "kind": kind,
                 "sub": False,
                 "title": title,
-                "where": os.path.basename((summ.get("cwd") or (summ.get("cwds") or [""])[-1] or "").rstrip("/")),
+                "where": os.path.basename((summ.get("cwd") or (summ.get("cwds") or [""])[-1] or "").rstrip("/\\" if WIN else "/")),
                 "state": state,
                 "start": start,
                 "end": "" if state == "run" else (at or start),

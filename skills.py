@@ -1,9 +1,11 @@
 """技能和命令清单：名字以 Claude Code 自己报的为准，说明从各个 SKILL.md 里读。"""
-import json, re, threading, time
+import json, re, sys, threading, time
 from pathlib import Path
 
 import agents
 import usage
+
+WIN = sys.platform == "win32"
 
 HOME = Path.home()
 CLAUDE = HOME / ".claude"
@@ -66,7 +68,10 @@ def plugins():
                     continue
                 root = p.parent.parent.parent if p.name == "SKILL.md" else p.parent.parent
                 try:
-                    name = json.loads((root / ".claude-plugin/plugin.json").read_text())["name"]
+                    if WIN:
+                        name = json.loads((root / ".claude-plugin/plugin.json").read_text(encoding="utf-8"))["name"]
+                    else:
+                        name = json.loads((root / ".claude-plugin/plugin.json").read_text())["name"]
                 except (OSError, ValueError, KeyError, TypeError):
                     continue
                 found[f"{name}:{p.parent.name if p.name == 'SKILL.md' else p.stem}"] = p
@@ -78,7 +83,10 @@ def plugins():
 
 def used():
     try:
-        d = json.loads((HOME / ".claude.json").read_text()).get("skillUsage") or {}
+        if WIN:
+            d = json.loads((HOME / ".claude.json").read_text(encoding="utf-8")).get("skillUsage") or {}
+        else:
+            d = json.loads((HOME / ".claude.json").read_text()).get("skillUsage") or {}
         return {k: (v.get("usageCount") or 0, v.get("lastUsedAt") or 0) for k, v in d.items()}
     except (OSError, ValueError, AttributeError):
         return {}

@@ -10,6 +10,7 @@ import re
 import secrets
 import socket
 import ssl
+import sys
 import subprocess
 import tempfile
 import threading
@@ -23,7 +24,10 @@ from urllib.parse import parse_qs, unquote, urlparse
 import appgate
 import look
 import qr
+import osapi
 import remote
+
+WIN = sys.platform == "win32"
 
 HERE = Path(__file__).resolve().parent
 DIR = HERE / "phone"
@@ -89,11 +93,204 @@ def _cert_file():
     return Path(DIR) / "cert.pem"
 
 
+def _win_openssl():
+    import plat
+    roots = []
+    try:
+        roots.append(Path(plat.resolve(["git.exe"])[0]).parent.parent)
+    except OSError:
+        pass
+    roots.extend(Path(os.environ[k]) / "Git" for k in ("ProgramFiles", "ProgramW6432", "ProgramFiles(x86)") if k in os.environ)
+    if os.environ.get("LOCALAPPDATA"):
+        roots.append(Path(os.environ["LOCALAPPDATA"]) / "Programs/Git")
+    for root in roots:
+        for sub in ("usr/bin/openssl.exe", "mingw64/bin/openssl.exe"):
+            if (root / sub).is_file():
+                return str(root / sub)
+    try:
+        return plat.resolve(["openssl.exe"])[0]
+    except OSError:
+        raise Problem("需要安装 Git for Windows") from None
+
+
+def _win_ssl(args, timeout=5):
+    # 只传相对文件名，避免部分 Git 版本用本地代码页解析中文路径。
+    cmd = [_win_openssl(), *[Path(a).name if os.path.isabs(a) else a for a in args]]
+    return subprocess.run(cmd, cwd=DIR, stdin=subprocess.DEVNULL, capture_output=True, encoding="utf-8",
+                          errors="replace", timeout=timeout, **osapi.nowindow_kw())
+
+
+PS_WAIT = 30  # 开机后第一次启动 PowerShell 可能超过 10 秒
+_PRIVATE_FILES = ("key.pem", "cert.pem", "phone.json", "relay.json", "ca.key", "ca.crt", "app.key", "app.crt", "access.jsonl")
+
+
+def _private_dir(p):
+    # 提升后新建对象可能归 Administrators，所有者和允许读取密钥的账户要分开检查。
+    script = """
+$ErrorActionPreference='Stop'
+$name='.'
+$stage='identity'
+try {
+    $sid=[Security.Principal.WindowsIdentity]::GetCurrent().User
+    $admins='S-1-5-32-544'
+    $type=[Security.Principal.SecurityIdentifier]
+    $items=@([IO.DirectoryInfo]::new($env:CCDESK_CERT_DIR))
+    foreach ($name in $env:CCDESK_CERT_FILES -split ',') {
+        if ($name) { $items+=[IO.FileInfo]::new([IO.Path]::Combine($env:CCDESK_CERT_DIR,$name)) }
+    }
+    foreach ($f in $items) {
+        $name=if ($f -is [IO.DirectoryInfo]) { '.' } else { $f.Name }
+        $stage='read'
+        $owner=$f.GetAccessControl().GetOwner($type).Value
+        $stage='owner'
+        if ($owner -notin $sid.Value,$admins) { throw 'owner' }
+    }
+    foreach ($f in $items) {
+        $dir=$f -is [IO.DirectoryInfo]
+        $name=if ($dir) { '.' } else { $f.Name }
+        $flags=if ($dir) { 'OICI' } else { '' }
+        $stage='acl'
+        $acl=$f.GetAccessControl()
+        $owner=$acl.GetOwner($type).Value
+        if ($owner -notin $sid.Value,$admins) { $stage='owner'; throw 'owner' }
+        $acl.SetSecurityDescriptorSddlForm(('D:P(A;'+$flags+';FA;;;'+$sid.Value+')'),[Security.AccessControl.AccessControlSections]::Access)
+        $f.SetAccessControl($acl)
+        if ($owner -eq $admins) {
+            $stage='set-owner'
+            $acl=$f.GetAccessControl()
+            $acl.SetOwner($sid)
+            try { $f.SetAccessControl($acl) }
+            catch [UnauthorizedAccessException] {}
+        }
+        $stage='verify-owner'
+        $check=$f.GetAccessControl()
+        if ($check.GetOwner($type).Value -notin $sid.Value,$admins) { throw 'owner' }
+        $stage='verify-acl'
+        $rules=$check.GetAccessRules($true,$true,$type)
+        if (!$check.AreAccessRulesProtected -or $rules.Count -ne 1) { throw 'acl' }
+        $stage='verify-rule'
+        $rule=$rules[0]
+        if ($rule.IdentityReference.Value -ne $sid.Value -or $rule.IsInherited -or
+            $rule.AccessControlType -ne 'Allow' -or $rule.FileSystemRights -ne 'FullControl' -or
+            $rule.PropagationFlags -ne 'None' -or [int]$rule.InheritanceFlags -ne (3 * [int]$dir)) { throw 'rule' }
+    }
+    [Console]::Out.WriteLine('ACL OK')
+} catch {
+    $e=$_.Exception.GetBaseException()
+    [Console]::Error.WriteLine(('ACL {0} {1} {2} {3:X8}' -f $name,$stage,$e.GetType().Name,$e.HResult))
+    exit 1
+}
+"""
+    try:
+        p = Path(p)
+        files = []
+        for name in _PRIVATE_FILES:
+            f = p / name
+            exists = os.path.lexists(f)
+            if not osapi.win_plain(f) or exists and (not f.is_file() or f.stat().st_nlink != 1):
+                print(f"[phone] 路径或链接无效 {f.name}", file=sys.stderr)
+                raise Problem("手机访问文件路径无效")
+            if exists:
+                files.append(f.name)
+        ps = Path(os.environ["SystemRoot"]) / "System32/WindowsPowerShell/v1.0/powershell.exe"
+        env = {k: v for k, v in os.environ.items() if k.upper() != "PSMODULEPATH"}
+        env.update(CCDESK_CERT_DIR=str(p), CCDESK_CERT_FILES=",".join(files))
+        r = subprocess.run([str(ps), "-NoProfile", "-NonInteractive", "-Command", script], cwd=p,
+                           env=env, stdin=subprocess.DEVNULL, capture_output=True, check=True, timeout=PS_WAIT,
+                           **osapi.nowindow_kw())
+        if r.stdout.strip() != b"ACL OK":
+            print("[phone] PowerShell 未确认密钥权限", file=sys.stderr)
+            raise Problem("无法保护手机访问密钥")
+    except (KeyError, OSError, subprocess.SubprocessError) as e:
+        # 只接受脚本约定的诊断字段，不能把命令、环境和原始输出写进日志。
+        if isinstance(e, subprocess.CalledProcessError):
+            detail = f"PowerShell 退出码 {e.returncode}"
+            for line in (e.stderr or b"").splitlines():
+                if re.fullmatch(rb"ACL (?:\.|key\.pem|cert\.pem|phone\.json|relay\.json|ca\.key|ca\.crt|app\.key|app\.crt|access\.jsonl) "
+                                rb"(?:identity|read|owner|acl|set-owner|verify-owner|verify-acl|verify-rule) "
+                                rb"[A-Za-z]+Exception [0-9A-F]{8}", line):
+                    detail += " " + line.decode("ascii")
+                    break
+        elif isinstance(e, subprocess.TimeoutExpired):
+            detail = "PowerShell 超时"
+        elif isinstance(e, KeyError):
+            detail = "缺少 SystemRoot"
+        else:
+            detail = f"{type(e).__name__} 错误 {getattr(e, 'winerror', e.errno)}"
+        print(f"[phone] 密钥保护失败 {detail}", file=sys.stderr, flush=True)
+        raise Problem("无法保护手机访问密钥") from None
+
+
+def _check_private_dir(p, files=()):
+    """只读核对目录和指定文件是否受 _private_dir 同款私有 ACL 保护；无法确认一律返回 False。"""
+    p = Path(p)
+    if not osapi.win_plain(p, fixed=True) or not p.is_dir() or p.is_symlink():
+        return False
+    names = []
+    for name in files:
+        if not name or "/" in name or "\\" in name or osapi.win_valid_name(name):
+            return False
+        f = p / name
+        try:
+            if not osapi.win_plain(f, fixed=True) or not f.is_file() or f.stat().st_nlink != 1:
+                return False
+        except OSError:
+            return False
+        names.append(name)
+    script = """
+$ErrorActionPreference='Stop'
+try {
+    $sid=[Security.Principal.WindowsIdentity]::GetCurrent().User
+    $admins='S-1-5-32-544'
+    $type=[Security.Principal.SecurityIdentifier]
+    $dir=[IO.DirectoryInfo]::new($env:CCDESK_CERT_DIR)
+    $dacl=$dir.GetAccessControl()
+    if ($dacl.GetOwner($type).Value -notin $sid.Value,$admins) { exit 1 }
+    $drules=$dacl.GetAccessRules($true,$true,$type)
+    if (!$dacl.AreAccessRulesProtected -or $drules.Count -ne 1) { exit 1 }
+    $dr=$drules[0]
+    if ($dr.IdentityReference.Value -ne $sid.Value -or $dr.IsInherited -or
+        $dr.AccessControlType -ne 'Allow' -or $dr.FileSystemRights -ne 'FullControl' -or
+        $dr.PropagationFlags -ne 'None' -or [int]$dr.InheritanceFlags -ne 3) { exit 1 }
+    foreach ($name in $env:CCDESK_CERT_FILES -split ',') {
+        if (!$name) { continue }
+        $f=[IO.FileInfo]::new([IO.Path]::Combine($env:CCDESK_CERT_DIR,$name))
+        $facl=$f.GetAccessControl()
+        if ($facl.GetOwner($type).Value -notin $sid.Value,$admins) { exit 1 }
+        $frules=$facl.GetAccessRules($true,$true,$type)
+        if ($frules.Count -ne 1) { exit 1 }
+        $fr=$frules[0]
+        if ($fr.IdentityReference.Value -ne $sid.Value -or
+            $fr.AccessControlType -ne 'Allow' -or $fr.FileSystemRights -ne 'FullControl' -or
+            $fr.PropagationFlags -ne 'None' -or [int]$fr.InheritanceFlags -ne 0) { exit 1 }
+    }
+    [Console]::Out.WriteLine('ACL OK')
+} catch {
+    exit 1
+}
+"""
+    try:
+        ps = Path(os.environ["SystemRoot"]) / "System32/WindowsPowerShell/v1.0/powershell.exe"
+        env = {k: v for k, v in os.environ.items() if k.upper() != "PSMODULEPATH"}
+        env.update(CCDESK_CERT_DIR=str(p), CCDESK_CERT_FILES=",".join(names))
+        r = subprocess.run([str(ps), "-NoProfile", "-NonInteractive", "-Command", script], cwd=p,
+                           env=env, stdin=subprocess.DEVNULL, capture_output=True, timeout=PS_WAIT,
+                           **osapi.nowindow_kw())
+        return r.returncode == 0 and r.stdout.strip() == b"ACL OK"
+    except (KeyError, OSError, subprocess.SubprocessError):
+        return False
+
+
 def _ensure_dir():
     p = Path(DIR)
+    if WIN and not osapi.win_plain(p, fixed=True):
+        raise Problem("手机访问目录无效")
     p.mkdir(mode=0o700, parents=True, exist_ok=True)
     if p.is_symlink():
         raise Problem("连接资料目录无效")
+    if WIN:
+        _private_dir(p)
+        return p
     os.chmod(p, 0o700)
     return p
 
@@ -201,12 +398,16 @@ def _write(data):
     clean = _normalize_data(data)
     fd, tmp = tempfile.mkstemp(prefix=".phone.", dir=str(p))
     try:
-        os.chmod(fd, 0o600)
+        if not WIN:
+            os.chmod(fd, 0o600)
         with os.fdopen(fd, "w", encoding="utf-8") as f:
             json.dump(clean, f, ensure_ascii=False)
             f.flush()
             os.fsync(f.fileno())
-        os.replace(tmp, target)
+        if WIN:
+            osapi.replace_retry(tmp, target)
+        else:
+            os.replace(tmp, target)
     except BaseException:
         try:
             os.unlink(tmp)
@@ -383,9 +584,14 @@ def addrs(fresh=False):
     with _addr_lock:
         if not fresh and _addr_cache["at"] > 0 and now - _addr_cache["at"] < ADDR_TTL:
             return list(_addr_cache["ips"]), _addr_cache["local"], _addr_cache["name"]
-    ips = parse_ifconfig(_ifconfig(), _default_iface())
-    local = _local_hostname()
-    name = _computer_name()
+    if WIN:
+        ips = [ip for ip in osapi.adapter_ips() if _is_private_v4(ip)]
+        local = ""
+        name = os.environ.get("COMPUTERNAME") or "这台电脑"
+    else:
+        ips = parse_ifconfig(_ifconfig(), _default_iface())
+        local = _local_hostname()
+        name = _computer_name()
     with _addr_lock:
         _addr_cache.update(at=time.monotonic(), ips=ips, local=local, name=name)
     return list(ips), local, name
@@ -409,7 +615,10 @@ def _desired_sans(ips, local):
 
 def _read_cert_sans(cert_path):
     try:
-        r = subprocess.run([OPENSSL, "x509", "-in", str(cert_path), "-noout", "-text"], capture_output=True, text=True, timeout=5)
+        if WIN:
+            r = _win_ssl(["x509", "-in", str(cert_path), "-noout", "-text"], 5)
+        else:
+            r = subprocess.run([OPENSSL, "x509", "-in", str(cert_path), "-noout", "-text"], capture_output=True, text=True, timeout=5)
         if r.returncode != 0:
             return None
     except (OSError, subprocess.TimeoutExpired):
@@ -432,7 +641,10 @@ def _read_cert_sans(cert_path):
 
 def _cert_valid_for_renew(cert_path):
     try:
-        r = subprocess.run([OPENSSL, "x509", "-in", str(cert_path), "-noout", "-checkend", str(CERT_RENEW)], capture_output=True, timeout=5)
+        if WIN:
+            r = _win_ssl(["x509", "-in", str(cert_path), "-noout", "-checkend", str(CERT_RENEW)], 5)
+        else:
+            r = subprocess.run([OPENSSL, "x509", "-in", str(cert_path), "-noout", "-checkend", str(CERT_RENEW)], capture_output=True, timeout=5)
         return r.returncode == 0
     except (OSError, subprocess.TimeoutExpired):
         return False
@@ -442,7 +654,10 @@ def _key_usable(key_path):
     if not key_path.exists() or key_path.stat().st_size == 0:
         return False
     try:
-        r = subprocess.run([OPENSSL, "ec", "-in", str(key_path), "-noout"], capture_output=True, timeout=5)
+        if WIN:
+            r = _win_ssl(["ec", "-in", str(key_path), "-noout"], 5)
+        else:
+            r = subprocess.run([OPENSSL, "ec", "-in", str(key_path), "-noout"], capture_output=True, timeout=5)
         return r.returncode == 0
     except (OSError, subprocess.TimeoutExpired):
         return False
@@ -458,6 +673,8 @@ def ensure_cert(ips=None, local=None):
             local = cur_local
     desired = _desired_sans(ips, local)
     with _cert_lock:
+        if WIN:
+            _win_openssl()
         p = _ensure_dir()
         key_path = _key_file()
         cert_path = _cert_file()
@@ -469,7 +686,8 @@ def ensure_cert(ips=None, local=None):
         ):
             for f in (key_path, cert_path):
                 try:
-                    os.chmod(f, 0o600)
+                    if not WIN:
+                        os.chmod(f, 0o600)
                 except OSError:
                     pass
             return cert_path, key_path, desired
@@ -478,15 +696,23 @@ def ensure_cert(ips=None, local=None):
             fd, tmp_key = tempfile.mkstemp(prefix=".key.", dir=str(p))
             os.close(fd)
             try:
-                os.chmod(tmp_key, 0o600)
-                r = subprocess.run(
-                    [OPENSSL, "ecparam", "-name", "prime256v1", "-genkey", "-noout", "-out", tmp_key],
-                    capture_output=True, text=True, timeout=15,
-                )
+                if not WIN:
+                    os.chmod(tmp_key, 0o600)
+                if WIN:
+                    r = _win_ssl(["ecparam", "-name", "prime256v1", "-genkey", "-noout", "-out", tmp_key], 15)
+                else:
+                    r = subprocess.run(
+                        [OPENSSL, "ecparam", "-name", "prime256v1", "-genkey", "-noout", "-out", tmp_key],
+                        capture_output=True, text=True, timeout=15,
+                    )
                 if r.returncode != 0:
                     raise Problem("无法生成加密证书，请检查系统环境")
-                os.chmod(tmp_key, 0o600)
-                os.replace(tmp_key, key_path)
+                if not WIN:
+                    os.chmod(tmp_key, 0o600)
+                if WIN:
+                    osapi.replace_retry(tmp_key, key_path)
+                else:
+                    os.replace(tmp_key, key_path)
             except Problem:
                 try:
                     os.unlink(tmp_key)
@@ -522,22 +748,39 @@ def ensure_cert(ips=None, local=None):
             + "\n".join(alt_lines) + "\n"
         )
         cnf_fd, tmp_cnf = tempfile.mkstemp(prefix=".cnf.", dir=str(p))
-        cert_fd, tmp_cert = tempfile.mkstemp(prefix=".cert.", dir=str(p))
+        if WIN:
+            try:
+                cert_fd, tmp_cert = tempfile.mkstemp(prefix=".cert.", dir=str(p))
+            except BaseException:
+                os.close(cnf_fd)
+                os.unlink(tmp_cnf)
+                raise
+        else:
+            cert_fd, tmp_cert = tempfile.mkstemp(prefix=".cert.", dir=str(p))
         os.close(cert_fd)
         try:
-            os.chmod(cnf_fd, 0o600)
+            if not WIN:
+                os.chmod(cnf_fd, 0o600)
             with os.fdopen(cnf_fd, "w", encoding="utf-8") as f:
                 f.write(cfg_text)
-            os.chmod(tmp_cert, 0o600)
-            r = subprocess.run(
-                [OPENSSL, "req", "-new", "-x509", "-key", str(key_path), "-out", tmp_cert,
-                 "-days", str(CERT_DAYS), "-sha256", "-config", tmp_cnf],
-                capture_output=True, text=True, timeout=15,
-            )
+            if not WIN:
+                os.chmod(tmp_cert, 0o600)
+            if WIN:
+                r = _win_ssl(["req", "-new", "-x509", "-key", str(key_path), "-out", tmp_cert, "-days", str(CERT_DAYS), "-sha256", "-config", tmp_cnf], 15)
+            else:
+                r = subprocess.run(
+                    [OPENSSL, "req", "-new", "-x509", "-key", str(key_path), "-out", tmp_cert,
+                     "-days", str(CERT_DAYS), "-sha256", "-config", tmp_cnf],
+                    capture_output=True, text=True, timeout=15,
+                )
             if r.returncode != 0:
                 raise Problem("无法生成加密证书，请检查系统环境")
-            os.chmod(tmp_cert, 0o600)
-            os.replace(tmp_cert, cert_path)
+            if not WIN:
+                os.chmod(tmp_cert, 0o600)
+            if WIN:
+                osapi.replace_retry(tmp_cert, cert_path)
+            else:
+                os.replace(tmp_cert, cert_path)
         except Problem:
             try:
                 os.unlink(tmp_cert)
@@ -555,12 +798,26 @@ def ensure_cert(ips=None, local=None):
                 os.unlink(tmp_cnf)
             except OSError:
                 pass
+        if WIN:
+            # 同目录临时文件继承了私有权限，替换后再核对成品并尝试收回组所有权。
+            _private_dir(p)
         return cert_path, key_path, desired
 
 
 @functools.lru_cache(maxsize=1)
 def _fingerprint(cert, inode, modified):
     # 取证书中的 SPKI，换网络重签后仍能认出同一把公钥。
+    if WIN:
+        cert = Path(cert)
+        exe = _win_openssl()
+        env = dict(os.environ, MSYS_NO_PATHCONV="1", MSYS2_ARG_CONV_EXCL="*")
+        pub = subprocess.run([exe, "x509", "-in", cert.name, "-pubkey", "-noout"],
+                             cwd=cert.parent, env=env, stdin=subprocess.DEVNULL,
+                             capture_output=True, check=True, timeout=5, **osapi.nowindow_kw()).stdout
+        der = subprocess.run([exe, "pkey", "-pubin", "-outform", "DER"], input=pub,
+                             cwd=cert.parent, env=env, capture_output=True, check=True, timeout=5,
+                             **osapi.nowindow_kw()).stdout
+        return remote.encode(hashlib.sha256(der).digest())
     pub = subprocess.run([OPENSSL, "x509", "-in", str(cert), "-pubkey", "-noout"],
                          capture_output=True, check=True, timeout=5).stdout
     der = subprocess.run([OPENSSL, "pkey", "-pubin", "-outform", "DER"], input=pub,
@@ -636,10 +893,16 @@ def authenticate_cookie(cookie_header, now=None, cert="", source=None, ip=""):
             if source:
                 hit.update(source=source, ip=ip)
             hit["seen"] = int(now_ts)
-            try:
-                _write(data)
-            except OSError:
-                pass
+            if WIN:
+                try:
+                    _write(data)
+                except (OSError, Problem):
+                    pass
+            else:
+                try:
+                    _write(data)
+                except OSError:
+                    pass
             if new_day and not cert:
                 refresh = _cookie_header(dev_id, secret)
         return dev_id, refresh
@@ -773,7 +1036,7 @@ def _wait_pair(body, app):
         data["devices"].append(dev)
         try:
             _write(data)
-        except OSError:
+        except ((OSError, Problem) if WIN else OSError):
             _sync_relay(cfg)
             raise
         _online[did] = time.monotonic()
@@ -828,9 +1091,15 @@ def record(event, device, ip, source="局域网"):
                 remote.atomic(path, b"".join(path.read_bytes().splitlines(True)[-1499:]) + line)
                 _log_size[path] = 1500
             else:
-                with os.fdopen(os.open(path, os.O_APPEND | os.O_CREAT | os.O_WRONLY | os.O_NOFOLLOW, 0o600), "ab") as f:
-                    os.fchmod(f.fileno(), 0o600)
-                    f.write(line)
+                if WIN:
+                    if not osapi.win_plain(path, fixed=True) or (os.path.lexists(path) and (not path.is_file() or path.stat().st_nlink != 1)):
+                        return
+                    with os.fdopen(os.open(path, os.O_APPEND | os.O_CREAT | os.O_WRONLY), "ab") as f:
+                        f.write(line)
+                else:
+                    with os.fdopen(os.open(path, os.O_APPEND | os.O_CREAT | os.O_WRONLY | os.O_NOFOLLOW, 0o600), "ab") as f:
+                        os.fchmod(f.fileno(), 0o600)
+                        f.write(line)
                 _log_size[path] += 1
     except (OSError, ValueError):
         pass
@@ -966,8 +1235,8 @@ class _Body:
         return data
 
 
-class PhoneServer(ThreadingHTTPServer):
-    allow_reuse_address = True
+class PhoneServer(osapi.ExclusiveHTTPServer if WIN else ThreadingHTTPServer):
+    allow_reuse_address = False if WIN else True
     request_queue_size = 64
     is_app = False
     daemon_threads = True
@@ -1270,6 +1539,8 @@ def make_handler(base_handler):
                 self.rfile = self._raw
                 self.connection.settimeout(KEEP_IDLE)
             self._may_keep, self._device_id = False, None
+            if WIN:
+                self._read_bytes = 0
             super().handle_one_request()
 
         def finish(self):
@@ -1464,6 +1735,8 @@ def make_handler(base_handler):
                 if not 0 < n <= (4096 if app else 1024):
                     raise ValueError
                 raw = self.rfile.read(n)
+                if WIN:
+                    self._read_bytes = len(raw)
                 body = json.loads(raw.decode(), object_pairs_hook=remote._unique)
                 if not isinstance(body, dict) or len(raw) != n:
                     raise ValueError
@@ -1794,6 +2067,20 @@ def action(body):
                 raise Problem(str(e)) from None
             _sync_relay(cfg)
         return status()
+    if WIN and do in ("on", "off"):
+        try:
+            with _state_lock:
+                _last_error = ""
+                if do == "off" or _start_listener():
+                    d = _read()
+                    d["on"] = do == "on"
+                    _write(d)
+        except (Problem, OSError):
+            stop()
+            raise
+        if do == "off":
+            stop()
+        return status()
     if do == "on":
         with _state_lock:
             _last_error = ""
@@ -1849,6 +2136,47 @@ def protected(path):
     """文件预览也不能充当密钥下载接口，解析软链接及大小写别名。"""
     if not isinstance(path, str) or "\0" in path:
         return True
+    if WIN:
+        raw = path.strip()
+        if not raw or osapi.win_is_extended(raw) or osapi.win_is_drive_rel(raw) or osapi.win_has_ads(raw) or osapi.win_is_unc(raw):
+            return True
+        if raw == "/":
+            return False
+        exp = osapi.win_expand(raw, str(Path.home()))
+        if not exp:
+            return True
+        pdir_raw = os.path.realpath(DIR) if os.name == "nt" else str(DIR)
+        ag_raw = os.path.realpath(HERE / "agents.json") if os.name == "nt" else str(HERE / "agents.json")
+        pdir = osapi.win_long(pdir_raw) or osapi.win_norm(pdir_raw)
+        ag = osapi.win_long(ag_raw) or osapi.win_norm(ag_raw)
+        if not pdir or not ag:
+            return True
+        norm = osapi.win_long(exp)
+        if norm and (osapi.win_inside(norm, pdir) or osapi.win_eq(norm, ag)):
+            return True
+        resolved = os.path.realpath(exp) if os.name == "nt" else exp
+        real_s = osapi.win_long(resolved)
+        if not real_s:
+            return True
+        if osapi.win_inside(real_s, pdir) or osapi.win_eq(real_s, ag):
+            return True
+        try:
+            real = Path(real_s)
+            ag_p = Path(ag)
+            pdir_p = Path(pdir)
+            if ag_p.exists() and real.exists() and real.samefile(ag_p):
+                return True
+            if pdir_p.exists() and real.exists():
+                if real.parent.samefile(pdir_p):
+                    return True
+                if real.stat().st_nlink > 1 and real.is_file():
+                    for cur, _, files in os.walk(pdir_p):
+                        for fn in files:
+                            if real.samefile(os.path.join(cur, fn)):
+                                return True
+        except (OSError, ValueError):
+            return True
+        return False
     real = Path(os.path.realpath(os.path.normpath(os.path.expanduser(path))))
     protected_dir = DIR.resolve()
     if protected_dir in real.parents or real == protected_dir or real == HERE / "agents.json":

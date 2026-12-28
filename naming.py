@@ -76,7 +76,7 @@ def fit(t):
 def run(ask, rules=RULES):
     try:
         out = usage.shell(agents.argv("claude", ["claude", "-p", "--model", "haiku", "--output-format", "json", "--tools", "", "--disable-slash-commands",
-                           "--setting-sources", "", "--system-prompt", rules, *usage.QUIET]), 60, feed=ask)
+                           "--setting-sources", "", "--system-prompt", rules, *usage.QUIET]), 60, feed=ask, aid="claude")
     except OSError:
         raise Problem("没能启动 claude，起不了标题")
     d = {}

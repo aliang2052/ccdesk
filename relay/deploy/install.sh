@@ -68,6 +68,11 @@ if [ -z "$root" ]; then
     useradd -r -M -N -d "$dir" -s /sbin/nologin "$name"
     user_created=yes
     chown "$name" "$dir/config.json" "$dir/relay.key" "$dir/relay.crt"
+    switch=su
+    if command -v runuser >/dev/null 2>&1; then switch=runuser; fi
+    (cd "$dir" && "$switch" -s /bin/sh -c 'exec ./relay check -c config.json' "$name") || {
+        echo "$name 配置检查失败" >&2; exit 1
+    }
     id -u "$name" > "$dir/.installed"
 else
     echo staged > "$dir/.installed"
@@ -75,10 +80,84 @@ fi
 (set -C; cat "$src" > "$unit")
 unit_created=yes
 chmod 644 "$unit"
+fail() { echo "$name: $*" >&2; exit 1; }
+
+main_pid() {
+    systemctl is-active --quiet "$name.service" || return 1
+    value=$(systemctl show -p MainPID "$name.service") || return 1
+    value=${value#MainPID=}
+    case "$value" in ''|0*|*[!0-9]*) return 1;; esac
+    echo "$value"
+}
+
+# v1 控制器可能合并挂载，混合模式下按控制器分别选择层级。
+group_dir() {
+    awk -v ctl="$1" '
+        NR == FNR {
+            split($0, a, ":")
+            path = substr($0, length(a[1]) + length(a[2]) + 3)
+            if (index("," a[2] ",", "," ctl ",")) legacy = path
+            if ($0 ~ /^0::/) unified = path
+            next
+        }
+        $4 == "/" {
+            if (legacy && $(NF-2) == "cgroup" && index("," $NF ",", "," ctl ","))
+                dir = $5 legacy
+            if (!legacy && unified && $(NF-2) == "cgroup2") dir = $5 unified
+        }
+        END { if (!dir) exit 1; print dir }
+    ' "$proc/cgroup" /proc/self/mountinfo
+}
+
+check_limits() {
+    awk -v uid="$(cat "$dir/.installed")" '
+        $1 == "Uid:" { user = ($2 == uid && $3 == uid) }
+        $1 == "CapEff:" { caps = ($2 ~ /^0+$/) }
+        $1 == "NoNewPrivs:" { nnp = 1; if ($2 != 1) bad = 1 }
+        $1 == "Seccomp:" { sec = 1; if ($2 != 2) bad = 1 }
+        END {
+            if (!user || !caps || bad) exit 1
+            if (!nnp) print "提示：内核未提供 NoNewPrivs 字段"
+            if (!sec) print "提示：内核未提供 Seccomp 字段"
+        }
+    ' "$proc/status" >&2 || fail 'Uid、CapEff、NoNewPrivs 或 Seccomp 检查失败'
+    awk '/^Max open files / { ok = ($4 == 1024 && $5 == 1024) }
+         END { exit !ok }' "$proc/limits" || fail 'Max open files 应为 1024'
+
+    mem=$(group_dir memory) || fail '找不到 memory 控制组'
+    cpu=$(group_dir cpu) || fail '找不到 cpu 控制组'
+    limit=$mem/memory.limit_in_bytes
+    [ -f "$limit" ] || limit=$mem/memory.max
+    memory=$(cat "$limit") || fail '无法读取内存上限'
+    awk -v m="$memory" 'BEGIN { exit !(m ~ /^[0-9]+$/ && m > 0 && m <= 134217728) }' ||
+        fail "内存上限异常 ($memory)"
+    if [ -f "$cpu/cpu.max" ]; then
+        read -r quota period < "$cpu/cpu.max" || fail '无法读取 cpu.max'
+    else
+        quota=$(cat "$cpu/cpu.cfs_quota_us") || fail '无法读取 CPU 配额'
+        period=$(cat "$cpu/cpu.cfs_period_us") || fail '无法读取 CPU 周期'
+    fi
+    percent=$(awk -v q="$quota" -v p="$period" 'BEGIN {
+        if (q !~ /^[0-9]+$/ || p !~ /^[0-9]+$/ || q <= 0 || p <= 0 || 10*q > 3*p) exit 1
+        printf "%g", 100*q/p
+    }') || fail "CPU 上限异常 ($quota/$period)"
+}
+
 if [ -z "$root" ]; then
     systemctl daemon-reload
     systemctl enable "$name.service"
     systemctl start "$name.service"
-    systemctl is-active --quiet "$name.service"
+    pid=$(main_pid) || fail '服务未运行或 MainPID 无效'
+    proc=/proc/$pid
+    # systemd 219 没有 NRestarts，用 MainPID 判断重启。
+    for i in 1 2 3 4; do
+        sleep 1
+        [ "$(main_pid)" = "$pid" ] || fail '服务退出或 MainPID 改变'
+    done
+    check_limits
+    [ "$(main_pid)" = "$pid" ] || fail '检查期间服务退出或 MainPID 改变'
 fi
 trap - EXIT
+if [ -z "$root" ]; then
+    echo "用户 $name，PID $pid，内存上限 $memory 字节，CPU 上限 $percent%"
+fi

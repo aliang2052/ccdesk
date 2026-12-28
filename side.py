@@ -4,10 +4,15 @@
 {侧聊编号: {"parent": 主对话编号, "at": 第一次发话的时间（之前的内容都是从主对话带来的）, "title": 第一句话}}
 """
 import json
+import sys
 import threading
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
+
+import osapi
+
+WIN = sys.platform == "win32"
 
 FILE = Path(__file__).resolve().parent / "sides.json"
 lock = threading.Lock()
@@ -26,7 +31,10 @@ def args():
 
 def load():
     try:
-        d = json.loads(FILE.read_text())
+        if WIN:
+            d = json.loads(FILE.read_text(encoding="utf-8"))
+        else:
+            d = json.loads(FILE.read_text())
     except (OSError, ValueError):
         return {}
     return {k: v for k, v in d.items() if isinstance(v, dict) and v.get("parent")} if isinstance(d, dict) else {}
@@ -36,14 +44,24 @@ def _change(run):
     with lock:
         if FILE.exists():
             try:
-                json.loads(FILE.read_text())
+                if WIN:
+                    json.loads(FILE.read_text(encoding="utf-8"))
+                else:
+                    json.loads(FILE.read_text())
             except ValueError:
-                FILE.replace(FILE.with_suffix(".broken"))  # 坏了就留一份，不直接覆盖
+                if WIN:
+                    osapi.replace_retry(FILE, FILE.with_suffix(".broken"))
+                else:
+                    FILE.replace(FILE.with_suffix(".broken"))  # 坏了就留一份，不直接覆盖
         d = load()
         out = run(d)
         tmp = FILE.with_suffix(".tmp")
-        tmp.write_text(json.dumps(d, ensure_ascii=False))
-        tmp.replace(FILE)
+        if WIN:
+            tmp.write_text(json.dumps(d, ensure_ascii=False), encoding="utf-8")
+            osapi.replace_retry(tmp, FILE)
+        else:
+            tmp.write_text(json.dumps(d, ensure_ascii=False))
+            tmp.replace(FILE)
     return out
 
 

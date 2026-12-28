@@ -2,13 +2,16 @@
 
 内容分两步取：describe() 说明这是什么、带上文字；图片这类由网页凭一次性的取件号到 /file/ 取。
 """
-import gzip, hashlib, mimetypes, os, plistlib, re, secrets, shutil, stat, subprocess, tarfile, tempfile, threading, zipfile
+import gzip, hashlib, mimetypes, os, plistlib, re, secrets, shutil, stat, subprocess, sys, tarfile, tempfile, threading, zipfile
 from collections import OrderedDict
 from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import quote
 
 import disk
+import osapi
+
+WIN = sys.platform == "win32"
 
 ROOM = 1_000_000  # 文字一次最多给这么多字节
 MOST = 3000       # 压缩包最多列这么多项
@@ -20,7 +23,11 @@ AUDIO = {".mp3": "audio/mpeg", ".wav": "audio/wav", ".m4a": "audio/mp4", ".aac":
 OFFICE = {".doc", ".docx", ".xls", ".xlsx", ".ppt", ".pptx", ".rtf", ".pages", ".numbers", ".key", ".odt"}
 ZIPS = {".zip", ".jar", ".apk", ".aab", ".aar", ".ipa", ".xapk", ".apks", ".whl", ".war", ".epub", ".skill"}
 TARS = {".tar", ".tgz", ".tbz", ".txz", ".7z", ".rar"}
-WORK = Path(tempfile.gettempdir()) / f"ccdesk-look-{os.getuid()}"  # 转换出来的预览，可以随时删
+if WIN:
+    _win_user = re.sub(r"[^A-Za-z0-9_.-]", "_", os.environ.get("USERNAME") or "user")
+    WORK = Path(tempfile.gettempdir()).resolve() / f"ccdesk-look-{_win_user}"
+else:
+    WORK = Path(tempfile.gettempdir()) / f"ccdesk-look-{os.getuid()}"  # 转换出来的预览，可以随时删
 # HTML、SVG 里可能有脚本，而这个网页能操作对话：一律关进沙箱，不许运行脚本，也不许联网
 CAGE = "sandbox; default-src 'none'; img-src 'self' data:; media-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; frame-ancestors 'self'"
 # 看网页效果：脚本能跑、能从 https 加载东西，但关在没有身份的沙箱里，读不到管理台，也读不到别的本机服务。{} 换成这一份的取件地址，本机只许取它
@@ -48,6 +55,15 @@ def ticket(real, mime):
 def web_page(real):
     """网页的预览地址。它常会用到旁边和上几层文件夹里的图片、脚本，所以按原来的层级提供；最多往上三层，不到个人目录。"""
     top, home = os.path.dirname(real), os.path.realpath(Path.home())
+    if WIN:
+        users_dir = os.path.dirname(home)
+        for _ in range(3):
+            up = os.path.dirname(top)
+            if (up == top or os.path.basename(top).startswith(".") or not os.path.basename(up)
+                    or osapi.win_eq(up, home) or osapi.win_eq(up, users_dir)):
+                break
+            top = up
+        return ticket(top, "web") + quote(os.path.relpath(real, top).replace("\\", "/"))
     for _ in range(3):
         up = os.path.dirname(top)
         if os.path.basename(top).startswith(".") or up in ("/", "/private", "/Volumes", "/Users", home):
@@ -58,6 +74,22 @@ def web_page(real):
 
 def web_file(top, inner):
     """网页要的某个文件：只能在 top 里面，点开头的隐藏文件不给。"""
+    if WIN:
+        parts = inner.rstrip("/").split("/") if inner else []
+        if inner.startswith("/") or any(x.startswith(".") or osapi.win_valid_name(x) for x in parts):
+            raise disk.Problem("网页要的这个文件找不到")
+        path = os.path.join(top, *parts)
+        if not osapi.win_plain(path):
+            raise disk.Problem("网页要的这个文件找不到")
+        if os.path.isdir(path):
+            path = os.path.join(path, "index.html")
+        if not osapi.win_below(path, top) or not os.path.isfile(path):
+            raise disk.Problem("网页要的这个文件找不到")
+        real = osapi.win_long(path)
+        if not osapi.win_below(real, top) or any(x.startswith(".") for x in os.path.relpath(real, top).split(os.sep)):
+            raise disk.Problem("网页要的这个文件找不到")
+        ext = os.path.splitext(real)[1].lower()
+        return real, IMAGE.get(ext) or {".js": "text/javascript", ".mjs": "text/javascript"}.get(ext) or mimetypes.guess_type(real)[0] or "application/octet-stream"
     real = os.path.realpath(os.path.join(top, inner))
     if os.path.isdir(real):
         real = os.path.join(real, "index.html")
@@ -98,7 +130,11 @@ def fetch(path):
     real, mime = hit
     if mime == "web":
         return web_file(real, inner)
+    if WIN and not osapi.win_plain(real):
+        raise disk.Problem("文件路径无效")
     if os.path.isdir(real):
+        if WIN:
+            return web_file(real, inner or "Preview.html")
         real = os.path.join(real, os.path.basename(inner) or "Preview.html")
         mime = mimetypes.guess_type(real)[0] or "application/octet-stream"
     return real, mime
@@ -111,11 +147,18 @@ def stamp(real):
 
 def made(real, make):
     """转换一次，留着下次用；最多留 40 份。"""
+    if WIN and not osapi.win_plain(WORK):
+        raise disk.Problem("临时文件夹不可用")
     WORK.mkdir(mode=0o700, exist_ok=True)
-    if WORK.is_symlink() or WORK.stat().st_uid != os.getuid():
+    if WIN:
+        if WORK.is_symlink() or osapi.is_reparse_point(WORK):
+            raise disk.Problem("临时文件夹不可用")
+    elif WORK.is_symlink() or WORK.stat().st_uid != os.getuid():
         raise disk.Problem("临时文件夹不可用")
     out = WORK / stamp(real)
     with making:
+        if WIN and not osapi.win_plain(out):
+            raise disk.Problem("临时文件夹不可用")
         if not out.is_dir():
             tmp = Path(tempfile.mkdtemp(dir=WORK, prefix="new-"))
             try:
@@ -125,18 +168,24 @@ def made(real, make):
                 shutil.rmtree(tmp, ignore_errors=True)
         os.utime(out)
         for old in sorted((p for p in WORK.iterdir() if p.is_dir()), key=lambda p: p.stat().st_mtime, reverse=True)[40:]:
+            if WIN and (not re.fullmatch(r"[0-9a-f]{16}-[0-9a-f]+-[0-9a-f]+", old.name) or not osapi.win_below(old, WORK)):
+                continue
             shutil.rmtree(old, ignore_errors=True)
     return out
 
 
 def tool(*args, wait=40):
     try:
+        if WIN:
+            return subprocess.run(args, capture_output=True, stdin=subprocess.DEVNULL, timeout=wait, **osapi.nowindow_kw())
         return subprocess.run(args, capture_output=True, stdin=subprocess.DEVNULL, timeout=wait)
     except (OSError, subprocess.TimeoutExpired):
         raise disk.Problem("转换预览没有成功")
 
 
 def as_png(real):
+    if WIN:
+        raise disk.Problem("Windows 暂不支持转换这种图片，请点打开查看")
     def make(d):
         size = re.findall(rb"pixel\w+: (\d+)", tool("/usr/bin/sips", "-g", "pixelWidth", "-g", "pixelHeight", real, wait=15).stdout)
         less = ("--resampleHeightWidthMax", "4000") if any(int(x) > 4000 for x in size) else ()  # 只缩小，不放大
@@ -148,6 +197,22 @@ def as_png(real):
 
 def office(real):
     """用系统自带的“快速查看”转成网页。返回 (文件夹或文件, 种类)。"""
+    if WIN:
+        def make_win(d):
+            try:
+                with zipfile.ZipFile(real) as z:
+                    name = next((n for n in ("QuickLook/Preview.pdf", "preview.jpg") if n in z.namelist()), None)
+                    if name:
+                        (d / ("Preview" + Path(name).suffix)).write_bytes(z.read(name))
+            except (OSError, zipfile.BadZipFile):
+                pass
+            if not any(d.glob("Preview.*")):
+                raise disk.Problem("Windows 暂不支持网页内预览 Office 文档，请点打开查看")
+        out = made(real, make_win)
+        for p in (out / "Preview.pdf", out / "Preview.jpg"):
+            if p.is_file() and osapi.win_plain(p):
+                return p
+        raise disk.Problem("找不到预览文件")
     def make(d):
         tool("/usr/bin/qlmanage", "-o", str(d), "-p", real)
         got = next(d.glob("*.qlpreview"), None)
@@ -206,7 +271,13 @@ def inside(real, ext):
         with zipfile.ZipFile(real) as z:
             all_ = [[i.filename, None if i.is_dir() else i.file_size] for i in z.infolist()]
     elif ext in (".7z", ".rar"):
-        r = tool("/usr/bin/tar", "-tf", real, wait=20)
+        if WIN:
+            tar_cmd = shutil.which("tar")
+            if not tar_cmd:
+                raise disk.Problem("这个压缩包读不了")
+            r = tool(tar_cmd, "-tf", real, wait=20)
+        else:
+            r = tool("/usr/bin/tar", "-tf", real, wait=20)
         if r.returncode:
             raise disk.Problem("这个压缩包读不了")
         all_ = [[n, None] for n in r.stdout.decode("utf-8", "replace").splitlines()]
@@ -222,6 +293,12 @@ def inside(real, ext):
 
 def java(real):
     """.class 反汇编成能看的样子；没装 JDK 就算了（直接调 javap 会弹安装窗口）。"""
+    if WIN:
+        jp = shutil.which("javap")
+        if not jp:
+            return None
+        r = tool(jp, "-p", "-c", real, wait=30)
+        return r.stdout[:ROOM].decode("utf-8", "replace") if not r.returncode else None
     home = tool("/usr/libexec/java_home", wait=10)
     if home.returncode:
         return None
@@ -279,12 +356,21 @@ def create(folder, name):
     base = disk.exists(folder)
     if not os.path.isdir(base):
         raise disk.Problem("文件夹已经不在了")
-    parts = [disk.valid(x) for x in name.strip().strip("/").split("/")] if isinstance(name, str) else [disk.valid("")]
+    if WIN:
+        parts = [disk.valid(x) for x in re.split(r"[\\/]", name if isinstance(name, str) else "")]
+    else:
+        parts = [disk.valid(x) for x in name.strip().strip("/").split("/")] if isinstance(name, str) else [disk.valid("")]
     p = os.path.join(base, *parts)
+    if WIN and (not osapi.win_plain(p, fixed=True) or not osapi.win_below(p, base)):
+        raise disk.Problem("不能在此处新建文件")
     try:
         os.makedirs(os.path.dirname(p), exist_ok=True)
-        with open(p, "x"):
-            pass
+        if WIN:
+            with open(p, "x", encoding="utf-8"):
+                pass
+        else:
+            with open(p, "x"):
+                pass
     except FileExistsError:
         raise disk.Problem("已经有同名的了")
     except OSError as e:
@@ -296,6 +382,8 @@ def save(path, words, known, force=False):
     """把网页里改好的文字存回原文件。known 是网页打开时的版本，中途被别人改过就不盖掉。"""
     if not isinstance(words, str) or len(words) > 5 * ROOM:
         raise disk.Problem("内容太长，没有保存")
+    if WIN and not osapi.win_plain(disk.full(path), fixed=True):
+        raise disk.Problem("不能修改此路径")
     real = os.path.realpath(disk.exists(path))
     try:
         with saving:
@@ -334,8 +422,10 @@ def save(path, words, known, force=False):
 def describe(path, tail=False, known=""):
     """网页要显示这个文件所需的一切。known 是上次看到的版本，没变就只回一句没变。"""
     p = disk.exists(path)
+    if WIN and not osapi.win_plain(p):
+        raise disk.Problem("无法预览此路径")
     try:
-        real = os.path.realpath(p)
+        real = osapi.win_long(p) if WIN else os.path.realpath(p)
         st = os.stat(real)
         if stat.S_ISDIR(st.st_mode):
             raise disk.Problem("这是一个文件夹")
@@ -353,6 +443,8 @@ def describe(path, tail=False, known=""):
     except disk.Problem:
         raise
     except PermissionError:
+        if WIN:
+            raise disk.Problem("没有权限读取这个文件")
         raise disk.Problem("macOS 没允许读取这个文件。可以到“系统设置 → 隐私与安全性 → 文件与文件夹”里允许“对话管理”")
     except OSError as e:
         raise disk.Problem("已经不在了：" + disk.short(p) if isinstance(e, FileNotFoundError) else f"读取失败：{e.strerror or e}")

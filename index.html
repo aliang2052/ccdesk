@@ -243,7 +243,7 @@ details li.say{color:var(--ink)}
 .md ul{list-style:disc}.md ol{list-style:decimal}
 .md li{display:list-item;padding:2px 0;border:0;cursor:auto}.md li:hover{background:none}.md li+li{border:0}
 .md li>p{margin:4px 0}
-.md code{background:var(--nav);border-radius:5px;padding:1px 5px;font:13px/1.6 ui-monospace,Menlo,monospace}
+.md code{background:var(--nav);border-radius:5px;padding:1px 5px;font:13px/1.6 ui-monospace,Menlo,"Cascadia Mono",Consolas,monospace}
 .md pre{background:var(--nav);border-radius:10px;padding:12px 14px;overflow-x:auto}
 .md pre code{background:none;padding:0;white-space:pre;overflow-wrap:normal}
 .md blockquote{margin:10px 0;padding-left:14px;border-left:3px solid var(--line);color:var(--mid)}
@@ -302,7 +302,7 @@ body.docfull #docq{width:min(820px,calc(100% - 28px));margin-inline:auto}body.do
 .setsub{font-size:13px;font-weight:600;color:var(--ink);margin:24px 0 2px;padding-bottom:8px;border-bottom:1px solid var(--line)}.sethead+.setsub{margin-top:0}.setsub[hidden],.setsub.s-miss{display:none}
 #settings :is(label,.set){display:flex;align-items:center;justify-content:space-between;padding:15px 0;border-bottom:1px solid var(--line);font-size:14px;font-weight:500;color:var(--ink);gap:20px}#settings :is(label,.set):last-child{border-bottom:0}#settings :is(label,.set):has(+.setsub:not([hidden]):not(.s-miss)){border-bottom:0}#settings .set[hidden],#settings .s-miss{display:none}#settings :is(label,.set)>span{min-width:0}#settings .set .btn{flex:none}#settings .two{display:flex;gap:8px;flex:none}#napafter{flex:none;height:34px;border:0;border-radius:9px;background:var(--nav);color:var(--ink);font:500 13.5px -apple-system,"PingFang SC",sans-serif;padding:0 10px;box-shadow:inset 0 0 0 1px var(--line);cursor:pointer}#napafter:hover{background:var(--sel)}@media(max-width:440px){#settings :is(label,.set){gap:12px}#napafter{max-width:136px;padding:0 8px;font-size:13px}}#newdirn{overflow-wrap:anywhere}#settings small{display:block;font-size:12.5px;font-weight:400;color:var(--mid);line-height:1.5;margin-top:3px}#settings label input{flex:none}
 #setfoot{flex:none;margin:0;padding:12px 22px;border-top:1px solid var(--line);background:var(--card)}#settings #quit{margin-right:auto}#settings #quit[hidden]{display:none}#setempty{margin:48px 0;text-align:center;color:var(--mid);font-size:14px}
-#phone{width:min(460px,92vw);max-height:88dvh;overflow-y:auto}#phone .ph-sw{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:12px 0;border-bottom:1px solid var(--line);font-size:14.5px;font-weight:500}#phone .ph-sw small{display:block;font-size:12.5px;font-weight:400;color:var(--mid);margin-top:2px}#phone .ph-sw input{flex:none}#pherr{margin:12px 0 0;padding:10px 12px;border-radius:10px;background:color-mix(in srgb,var(--err) 12%,transparent);color:var(--err);font-size:13px;line-height:1.5}#pherr[hidden]{display:none}#phbox{margin-top:14px;text-align:center}#phbox[hidden]{display:none}#phqr{width:220px;height:220px;margin:0 auto;border-radius:14px;background:#fff;box-shadow:0 0 0 1px rgba(0,0,0,.08);display:flex;align-items:center;justify-content:center;overflow:hidden}#phqr svg{width:220px;height:220px;display:block;stroke:none}#phqr .ph-exp{display:flex;flex-direction:column;align-items:center;gap:10px;padding:16px;color:#555;font-size:13.5px}#phleft{margin:8px 0 0;font-size:12.5px;color:var(--mid);display:flex;align-items:center;justify-content:center;gap:8px}#phurlrow{margin:12px 0 0;display:flex;align-items:center;gap:8px;padding:7px 10px;border-radius:10px;background:var(--nav);box-shadow:inset 0 0 0 1px var(--line)}#phurl{flex:1;min-width:0;font:13px ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:left}#phnote{margin:10px 0 0;font-size:12.5px;color:var(--mid);line-height:1.6;text-align:left}#phdevs{margin-top:16px;border-top:1px solid var(--line);padding-top:12px}#phdevs h4{margin:0 0 8px;font-size:13px;font-weight:600;color:var(--mid)}#phlist{display:flex;flex-direction:column;gap:6px}#phlist .ph-dev{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 10px;border-radius:10px;background:var(--nav)}#phlist .ph-dev>span{min-width:0;display:flex;flex-direction:column}#phlist .ph-dev b{font-size:14px;font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#phlist .ph-dev small{font-size:12px;color:var(--mid)}#phlist .ph-dev .btn{flex:none}#phlist .ph-empty{margin:4px 0;font-size:13px;color:var(--mid)}
+#phone{width:min(460px,92vw);max-height:88dvh;overflow-y:auto}#phone .ph-sw{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:12px 0;border-bottom:1px solid var(--line);font-size:14.5px;font-weight:500}#phone .ph-sw small{display:block;font-size:12.5px;font-weight:400;color:var(--mid);margin-top:2px}#phone .ph-sw input{flex:none}#pherr{margin:12px 0 0;padding:10px 12px;border-radius:10px;background:color-mix(in srgb,var(--err) 12%,transparent);color:var(--err);font-size:13px;line-height:1.5}#pherr[hidden]{display:none}#phbox{margin-top:14px;text-align:center}#phbox[hidden]{display:none}#phqr{width:220px;height:220px;margin:0 auto;border-radius:14px;background:#fff;box-shadow:0 0 0 1px rgba(0,0,0,.08);display:flex;align-items:center;justify-content:center;overflow:hidden}#phqr svg{width:220px;height:220px;display:block;stroke:none}#phqr .ph-exp{display:flex;flex-direction:column;align-items:center;gap:10px;padding:16px;color:#555;font-size:13.5px}#phleft{margin:8px 0 0;font-size:12.5px;color:var(--mid);display:flex;align-items:center;justify-content:center;gap:8px}#phurlrow{margin:12px 0 0;display:flex;align-items:center;gap:8px;padding:7px 10px;border-radius:10px;background:var(--nav);box-shadow:inset 0 0 0 1px var(--line)}#phurl{flex:1;min-width:0;font:13px ui-monospace,SFMono-Regular,Menlo,"Cascadia Mono",Consolas,monospace;color:var(--ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:left}#phnote{margin:10px 0 0;font-size:12.5px;color:var(--mid);line-height:1.6;text-align:left}#phdevs{margin-top:16px;border-top:1px solid var(--line);padding-top:12px}#phdevs h4{margin:0 0 8px;font-size:13px;font-weight:600;color:var(--mid)}#phlist{display:flex;flex-direction:column;gap:6px}#phlist .ph-dev{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 10px;border-radius:10px;background:var(--nav)}#phlist .ph-dev>span{min-width:0;display:flex;flex-direction:column}#phlist .ph-dev b{font-size:14px;font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#phlist .ph-dev small{font-size:12px;color:var(--mid)}#phlist .ph-dev .btn{flex:none}#phlist .ph-empty{margin:4px 0;font-size:13px;color:var(--mid)}
 #phone [hidden]{display:none!important}
 #phremote{margin-top:12px;border-top:1px solid var(--line)}
 #phremote .ph-sw{border:0}#phremote small,#phlist small,#phentries,#phwho{overflow-wrap:anywhere}
@@ -313,7 +313,7 @@ body.docfull #docq{width:min(820px,calc(100% - 28px));margin-inline:auto}body.do
 #phmore{margin-top:16px;justify-content:space-between}#phpanic,#phclear{color:var(--err)}
 #phentries{max-height:40vh;overflow:auto;margin-top:10px}#phentries div{padding:6px 0;border-top:1px solid var(--line)}
 #phlink{margin:10px auto 0}#phwho{font-weight:600;font-size:16px}
-#phsas{font:600 40px/1.6 ui-monospace,monospace;letter-spacing:.13em;text-align:center;background:var(--nav);border-radius:12px;margin:16px 0}
+#phsas{font:600 40px/1.6 ui-monospace,"Cascadia Mono",Consolas,monospace;letter-spacing:.13em;text-align:center;background:var(--nav);border-radius:12px;margin:16px 0}
 #phapprove label{display:flex;gap:10px;justify-content:flex-start;align-items:center;padding:9px 0;font-size:14px;color:var(--ink)}#phapprove input{appearance:auto;width:17px;height:17px;flex:none;accent-color:var(--agy);background:none}#phapprove input::after{display:none}
 #phbox[hidden]~#phremote{border:0;margin-top:0}#phone .ph-sw{color:var(--ink)}
 @media(max-width:440px){#phlist .ph-dev{flex-wrap:wrap;gap:7px}#phlist .ph-dev>span{flex:1 0 100%}#phlist .ph-dev select{margin-right:auto}}
@@ -377,7 +377,7 @@ body.peek :is(#say,#pulse,#before){display:none!important}body.peek #flow{paddin
 /* 它停下来问你时的卡片 */
 #askbox{border-radius:14px;box-shadow:inset 0 0 0 1px var(--line);background:var(--card);padding:12px 14px 14px;margin-bottom:10px;font-size:14px;line-height:1.55}#askbox[hidden]{display:none}
 #askbox header{display:flex;align-items:baseline;gap:8px;min-width:0}#askbox header::before{content:"";flex:none;align-self:center;width:8px;height:8px;border-radius:50%;background:var(--err)}#askbox header b{font-weight:600;flex:none}#askbox header span{color:var(--mid);font-size:13px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#askbox header button{margin-left:auto;flex:none}
-#askbox pre{margin:10px 0 0;padding:9px 12px;border-radius:9px;background:var(--nav);font:12.5px/1.6 Menlo,"PingFang SC",monospace;white-space:pre-wrap;overflow-wrap:anywhere;max-height:min(30vh,260px);overflow:auto}#askbox pre .plus{color:var(--live)}#askbox pre .minus{color:var(--err)}
+#askbox pre{margin:10px 0 0;padding:9px 12px;border-radius:9px;background:var(--nav);font:12.5px/1.6 Menlo,"Cascadia Mono",Consolas,"PingFang SC","Microsoft YaHei",monospace;white-space:pre-wrap;overflow-wrap:anywhere;max-height:min(30vh,260px);overflow:auto}#askbox pre .plus{color:var(--live)}#askbox pre .minus{color:var(--err)}
 #askbox p{margin:9px 0 0;overflow-wrap:anywhere}#askbox .because{font-size:13px;color:var(--busy)}#askbox .q{font-weight:600}
 #askbox .picks{display:flex;flex-wrap:wrap;gap:8px;margin-top:11px}#askbox .picks button{min-height:34px;padding:6px 14px;border-radius:9px;font-size:13.5px;font-weight:600;line-height:1.45;text-align:left;box-shadow:inset 0 0 0 1px var(--line);max-width:100%;overflow-wrap:anywhere}#askbox .picks button:hover:not(:disabled){background:var(--hover)}#askbox .picks button.go{background:var(--ink);color:var(--bg);box-shadow:none}#askbox .picks button.go:hover:not(:disabled){background:var(--ink);opacity:.88}#askbox .picks button:disabled{opacity:.5}
 #askbox .picks.list{flex-direction:column;align-items:stretch}#askbox .picks small{display:block;font-size:12.5px;font-weight:400;color:var(--mid)}body.inside #askbox pre{max-height:22vh}
@@ -582,7 +582,7 @@ body.isnew:not(.newhome) .hhead h2{font-size:22px}
 /* 看文件：右侧抽屉里的内容 */
 @media(prefers-reduced-motion:no-preference){body.docs #note.come{animation:slide .2s cubic-bezier(.2,.8,.3,1)}}@keyframes slide{from{transform:translateX(48px);opacity:.2}}
 #sight{flex:1;min-height:0;display:flex;flex-direction:column;overflow:hidden}#sight>.hint{margin:0;padding:8px 18px;font-size:12.5px;color:var(--mid);background:var(--nav);display:flex;gap:12px;align-items:center;flex-wrap:wrap}#sight>.hint button{color:var(--ink);text-decoration:underline;text-underline-offset:3px;font-size:inherit}
-#code{flex:1;min-height:0;overflow:auto;margin:0;padding:12px 0 40px;font:12.5px/1.65 Menlo,"PingFang SC",monospace;tab-size:4;outline-offset:-2px}#code section{content-visibility:auto}#code section>div{padding:0 18px 0 calc(var(--n)*1ch + 34px);position:relative;white-space:pre-wrap;overflow-wrap:anywhere}
+#code{flex:1;min-height:0;overflow:auto;margin:0;padding:12px 0 40px;font:12.5px/1.65 Menlo,"Cascadia Mono",Consolas,"PingFang SC","Microsoft YaHei",monospace;tab-size:4;outline-offset:-2px}#code section{content-visibility:auto}#code section>div{padding:0 18px 0 calc(var(--n)*1ch + 34px);position:relative;white-space:pre-wrap;overflow-wrap:anywhere}
 #code section>div::before{content:attr(data-n);position:absolute;left:0;width:calc(var(--n)*1ch + 18px);text-align:right;color:var(--soft);user-select:none;-webkit-user-select:none}#code.long{--w:max-content}#code.long section{width:max-content;min-width:100%}#code.long section>div{white-space:pre;overflow-wrap:normal}#code .at{background:var(--sel)}#code.raw section>div{padding-left:18px}
 #code .xc{color:#6b7480;font-style:italic}#code .xs{color:#0a6b3d}#code .xn{color:#9a4a00}#code .xk{color:#8a2bb8}#code .xf{color:#1457b0}#code .xa{color:#a3262f}#code .add{background:#e3f6e8}#code .del{background:#fde8e8}
 :where(:root[data-theme=dark]) #code .xc{color:#8d96a3}:where(:root[data-theme=dark]) #code .xs{color:#7fd6a0}:where(:root[data-theme=dark]) #code .xn{color:#f0a96a}:where(:root[data-theme=dark]) #code .xk{color:#d6a0f5}:where(:root[data-theme=dark]) #code .xf{color:#85b8ff}:where(:root[data-theme=dark]) #code .xa{color:#ff9a9f}:where(:root[data-theme=dark]) #code .add{background:#123a22}:where(:root[data-theme=dark]) #code .del{background:#451c1f}
@@ -765,7 +765,7 @@ body.atlib :is(#sort,#multi){display:none}
 .gfile:is(:hover,:focus-within) .gact{display:flex}@media(hover:none){.gact{display:flex}}
 .gdiff-box{min-width:0;background:var(--bg)}
 .ghint{padding:10px 14px;font-size:12.5px;color:var(--mid);border-top:1px solid var(--line);background:var(--nav)}
-.gdiff{overflow-x:auto;font:12.5px/1.6 Menlo,ui-monospace,"PingFang SC",monospace;tab-size:4;border-top:1px solid var(--line);background:var(--bg)}
+.gdiff{overflow-x:auto;font:12.5px/1.6 Menlo,ui-monospace,"Cascadia Mono",Consolas,"PingFang SC","Microsoft YaHei",monospace;tab-size:4;border-top:1px solid var(--line);background:var(--bg)}
 .gdiff-in{width:max-content;min-width:100%}
 .gdrow{display:flex;align-items:stretch;min-width:100%}
 .gdln{position:sticky;left:0;z-index:1;display:flex;flex:none;background:var(--bg);border-right:1px solid var(--line);user-select:none;-webkit-user-select:none}
@@ -821,7 +821,7 @@ main h2.todoh .todo-all{margin-left:auto;font-weight:500;font-size:12.5px}
 #netbar{position:fixed;top:0;left:0;right:0;z-index:80;background:var(--err);color:#fff;font-size:13.5px;font-weight:600;text-align:center;padding:calc(6px + env(safe-area-inset-top)) calc(14px + env(safe-area-inset-right)) 6px calc(14px + env(safe-area-inset-left));box-shadow:0 2px 10px rgba(0,0,0,.22)}
 #netbar[hidden]{display:none}
 #mdrawer-mask,#mbar,#mfab,#mqoff,#mplus,#termback,#termkeys,#pop-mask,.mmrow,.mtime,.mproj,.mctx,.mback,.mfindin,.pop-grab{display:none}
-#copybox textarea{width:100%;height:140px;border:0;border-radius:10px;background:var(--nav);color:inherit;font:14px/1.6 Menlo,"PingFang SC",monospace;padding:10px 12px;margin-top:10px;resize:none}
+#copybox textarea{width:100%;height:140px;border:0;border-radius:10px;background:var(--nav);color:inherit;font:14px/1.6 Menlo,"Cascadia Mono",Consolas,"PingFang SC","Microsoft YaHei",monospace;padding:10px 12px;margin-top:10px;resize:none}
 @media(pointer:coarse),(hover:none){
   button,a,label,summary,[role=button]{-webkit-tap-highlight-color:transparent;touch-action:manipulation}
   input:not([type=checkbox]):not([type=radio]),textarea,select{font-size:16px!important}
@@ -1194,6 +1194,7 @@ main h2.todoh .todo-all{margin-left:auto;font-weight:500;font-size:12.5px}
 <dialog id="spend" aria-labelledby="spendh"><div id="sp-head"><h3 id="spendh">token 消耗</h3><div id="sp-seg" role="group" aria-label="统计范围"></div></div><div id="sp-body"></div><div class="btns"><button id="spendoff" class="btn go">关闭</button></div></dialog>
 <dialog id="phone" aria-labelledby="phoneh"><h3 id="phoneh">手机访问</h3>
 <label class="ph-sw"><span>允许手机连接<small>关着时别的设备都连不上</small></span><input type="checkbox" role="switch" id="phoneon"></label>
+<p id="phfire" hidden>首次开启时，Windows 防火墙可能会询问是否允许访问，请只允许专用网络。</p>
 <p id="pherr" role="alert" hidden></p>
 <div id="phbox" hidden><div id="phqr"></div><div id="phleft"></div>
 <div id="phurlrow"><span id="phurl"></span><button type="button" id="phcopy" class="btn">复制</button></div>
@@ -1233,7 +1234,10 @@ main h2.todoh .todo-all{margin-left:auto;font-weight:500;font-size:12.5px}
 <div id="toast" role="status" hidden></div>
 <script>
 const TOKEN="__TOKEN__",THUMB="__THUMB__",PHONE="__PHONE__"==="1",$=s=>document.querySelector(s),opened=new Set();
-let rows=[],trash=[],page="",last="",seq=0,stopped=false,timer;
+let rows=[],trash=[],page="",last="",seq=0,stopped=false,timer,isWin=false;
+const FM=()=>isWin?"资源管理器":"访达",TRASH_NAME=()=>isWin?"回收站":"废纸篓",SYS_TRASH=()=>isWin?"电脑的回收站":"电脑的系统废纸篓",TERM_APP=()=>isWin?"外部终端":"“终端”App ",CMD_KEY=()=>isWin?"Ctrl+":"⌘";
+const pathBase=p=>!isWin?(p||"").split("/").pop():String(p||"").replace(/[\\/]+$/,"").split(/[\\/]/).pop()||String(p||"");
+const syncPlatform=os=>{const w=os==="win";if(w===isWin)return;isWin=w;$("#phfire").hidden=!w;DO.delete[1]="已移到"+TRASH_NAME();$("#bsystem").textContent="从"+FM()+"选…";const bl=$("#bin")?.previousElementSibling?.firstChild;if(bl&&bl.nodeType===3)bl.nodeValue=TRASH_NAME()};
 const el=(tag,cls,text)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(text!=null)e.textContent=text;return e};
 const PATHS={inbox:"M4 13l2.2-7h11.6l2.2 7v5.5a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 18.5zM4 13h4.5l1.5 2.5h4l1.5-2.5H20",moon:"M20 14.5A8.500 8.500 0 0 1 9.500 4a8.500 8.500 0 1 0 10.500 10.500z",sun:"M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM12 2.500v2M12 19.500v2M2.500 12h2M19.500 12h2M5.300 5.300l1.400 1.400M17.300 17.300l1.400 1.400M5.300 18.700l1.400-1.400M17.300 6.700l1.400-1.400",magnet:"M5 4h4v8a3 3 0 0 0 6 0V4h4v8a7 7 0 0 1-14 0zM5 8h4M15 8h4",term:"M3.500 5h17v14h-17zM7 9.500l3 2.500-3 2.500M12.500 15h4.500",copy:"M9 9h10a1.5 1.5 0 0 1 1.5 1.5v9A1.5 1.5 0 0 1 19 21H9a1.5 1.5 0 0 1-1.5-1.5v-9A1.5 1.5 0 0 1 9 9zM5 15H4.5A1.5 1.5 0 0 1 3 13.5v-9A1.5 1.5 0 0 1 4.5 3h9A1.5 1.5 0 0 1 15 4.5V5",fork:"M7 4a2 2 0 1 0 0 4 2 2 0 0 0 0-4zM7 16a2 2 0 1 0 0 4 2 2 0 0 0 0-4zM17 6a2 2 0 1 0 0 4 2 2 0 0 0 0-4zM7 8v8M17 10c0 3-2 4-5 4H7",branch:"M6 4v11.5M18 8.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5zM6 20.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5zM18 8.5c0 4.5-3.5 7-9.5 7",diff:"M12 5v6M9 8h6M9 16.5h6M5 3.5h14a1.5 1.5 0 0 1 1.5 1.5v14a1.5 1.5 0 0 1-1.5 1.5H5A1.5 1.5 0 0 1 3.5 19V5A1.5 1.5 0 0 1 5 3.5z",refresh:"M20 11a8 8 0 1 0-2 5.3M20 4v7h-7",dockb:"M4 5h16v14H4zM4 14h16",dockf:"M8 4.500H4.500v11H8M8 8.500h11.500v11H8z",arch:"M4 5h16v4.500H4zM5.500 9.500V19h13V9.500M10 13h4",compose:"M12 5H6a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2v-6M18.5 3.5a2.1 2.1 0 0 1 3 3L12 16l-4 1 1-4z",check:"M5 12.5l4.5 4.5L19 7.5",shield:"M12 4l7 3v5c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V7z",minus:"M5 12h14",newfile:"M13.5 3.5H7A1.5 1.5 0 0 0 5.5 5v14A1.5 1.5 0 0 0 7 20.500h10a1.5 1.5 0 0 0 1.500-1.500V8.500zM13.500 3.500v5h5M12 11.500v6M9 14.500h6",eye:"M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12zM12 9.2a2.8 2.8 0 1 0 0 5.6 2.8 2.8 0 0 0 0-5.6z",code:"M8.5 7L3.5 12l5 5M15.5 7l5 5-5 5",out:"M13.5 4.5h6v6M19.5 4.5l-8.5 8.5M10 5.5H6a1.5 1.5 0 0 0-1.5 1.5v11A1.5 1.5 0 0 0 6 19.5h11a1.5 1.5 0 0 0 1.5-1.5v-4",aside:"M4 5h16v11h-8l-4 4v-4H4zM8.5 10.5h.01M12 10.5h.01M15.5 10.5h.01",folders:"M3 9.5a2 2 0 0 1 2-2h3.2l1.8 2H15a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zM7 5h3.5l1.8 2H19a2 2 0 0 1 2 2v6.5",task:"M4 6.5l1.6 1.6L8.5 5M4 16.5l1.6 1.6 2.9-3.1M12 7h8M12 17h8",desk:"M4 5h16v11H4zM12 16v4M8.5 20h7",save:"M12 4v10.5M7.5 10.5l4.5 4.5 4.5-4.5M5 19.5h14",left:"M4 5h16v14H4zM9.5 5v14",panel:"M4 5h16v14H4zM14.5 5v14",close:"M6.5 6.5l11 11M17.5 6.5l-11 11",pic:"M4 5h16v14H4zM4 16l4.5-4.5L13 16l2.5-2.5L20 18M15.5 9.5h.01",setup:"M4 7h9M17 7h3M4 17h3M11 17h9M15 4.8v4.4M9 14.8v4.4",right:"M9.5 6.5L15 12l-5.5 5.5",prev:"M14.5 6.5L9 12l5.5 5.5",dots:"M5.5 12h.01M12 12h.01M18.5 12h.01",disk:"M5 5h14v10H5zM3 19h18",file:"M7 3.5h6.5L18 8v12.5H7zM13.5 3.5V8H18",mkdir:"M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zM12 10.5v5M9.5 13h5",reveal:"M14 4h6v6M20 4l-8.5 8.5M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5",doc:"M6 3h8l5 5v13H6zM14 3v5h5M9 13h7M9 17h5",skill:"M12 3l1.9 5.6L19.5 10.5l-5.6 1.9L12 18l-1.9-5.6L4.5 10.5l5.6-1.9zM19 16v5M16.5 18.5h5",all:"M4 6h16M4 12h16M4 18h10",star:"M12 3.6l2.6 5.3 5.8.8-4.2 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8-4.2-4.1 5.8-.8z",pin:"M9 4h6l-1 6 3 3H7l3-3zM12 13v7",trash:"M4 7h16M9 7V4h6v3M6.5 7l1 13h9l1-13M10 11v5M14 11v5",add:"M12 5v14M5 12h14",more:"M6 9l6 6 6-6",less:"M6 15l6-6 6 6",back:"M15 5l-7 7 7 7",down:"M12 5v14M6 13l6 6 6-6",clip:"M20 11.5l-8.2 8.2a5 5 0 0 1-7.1-7.1l8.6-8.6a3.4 3.4 0 0 1 4.8 4.8l-8.5 8.5a1.7 1.7 0 0 1-2.4-2.4l7.8-7.8",find:"M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM16 16l4 4",squeeze:"M12 3v6.5M9 7l3 3 3-3M12 21v-6.5M9 17l3-3 3 3M4 12h16",folder:"M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z",export:"M12 4v11M8 11l4 4 4-4M5 19h14",carry:"M14 5l5 5-5 5M19 10H9a4 4 0 0 0-4 4v5",edit:"M16.5 4.5l3 3L8 19l-4 1 1-4z",ref:"M12 8.300a3.700 3.700 0 1 0 0 7.400 3.700 3.700 0 0 0 0-7.400zM15.700 8.300V13a2.500 2.500 0 0 0 5 0v-1a8.700 8.700 0 1 0-3.500 7",expand:"M15 4h5v5M20 4l-6 6M9 20H4v-5M4 20l6-6",shrink:"M14 5v5h5M20 4l-6 6M10 19v-5H5M4 20l6-6",menu:"M4 7h16M4 12h16M4 17h16",sendup:"M12 19V5M6 11l6-6 6 6",stop:"M7 7h10v10H7z"};
 const icon=k=>{const N="http://www.w3.org/2000/svg",v=document.createElementNS(N,"svg"),p=document.createElementNS(N,"path");v.setAttribute("viewBox","0 0 24 24");v.setAttribute("aria-hidden","true");p.setAttribute("d",PATHS[k]);v.append(p);return v};
@@ -1426,7 +1430,7 @@ $("#mlistmore").onclick=e=>{
     items.push(null,["切换分支 / Worktree",ev=>openWorktreeMenu(ev,proj,"project")],["看 Git 改动",()=>openGit(proj,false)]);
   }
   if(bin&&trash.length){
-    items.push(null,["清空废纸篓",()=>empty(trash),true]);
+    items.push(null,["清空"+TRASH_NAME(),()=>empty(trash),true]);
   }
   if(page==="files"){
     items.push([showHidden()?"不显示隐藏文件":"显示隐藏文件",()=>setHidden(!showHidden())],["新建文件",()=>newFile(where)],["新建文件夹",()=>newDir(where)]);
@@ -1440,7 +1444,7 @@ function drawMobileBar(td){
   let label="全部对话";
   if(page==="lib")label=libPageTitle();
   else if(page==="files")label=nameOf(where||"~");
-  else if(bin)label="废纸篓";
+  else if(bin)label=TRASH_NAME();
   else if(src==="todo")label="待处理";
   else if(proj)label=nameOf(proj);
   else label=(KINDS.find(x=>x[0]===src)||KINDS[0])?.[1]||"全部对话";
@@ -1659,7 +1663,7 @@ function todoRowFor(id,lv){
     if(lv)return{...r,running:true,web:!!lv.web,status:lv.status||r.status,title:lv.title||r.title,by:lv.by!==undefined?lv.by:r.by};
     return r;
   }
-  if(lv)return{id:lv.id,kind:lv.kind,title:lv.title||"新对话",cwd:lv.cwd||"",project:(lv.cwd||"").split("/").pop()||"",intro:"",prompt:"",reply:"",ts:new Date().toISOString(),start:new Date().toISOString(),turns:0,auto:!!lv.auto,running:true,web:!!lv.web,status:lv.status||"",missing:!!lv.missing,side:lv.side||"",by:lv.by||""};
+  if(lv)return{id:lv.id,kind:lv.kind,title:lv.title||"新对话",cwd:lv.cwd||"",project:pathBase(lv.cwd||""),intro:"",prompt:"",reply:"",ts:new Date().toISOString(),start:new Date().toISOString(),turns:0,auto:!!lv.auto,running:true,web:!!lv.web,status:lv.status||"",missing:!!lv.missing,side:lv.side||"",by:lv.by||""};
   return null;
 }
 function todoGroups(forView=false){
@@ -1879,11 +1883,11 @@ const size=r=>r.size==null?"":el("span",r.size>=104857600?"big":"",mb(r.size));
 const memEl=r=>{if(!r.running||!(r.mem>0))return null;const e=el("span","mem"+(r.mem>=2147483648?" big":""),mb(r.mem));e.title="这个对话和它启动的程序一共占用的内存";return e};
 const napEl=r=>{if(r.running||!r.nap)return null;const e=el("span","naptag","已休眠");e.title="闲置太久，已自动结束后台程序。记录都在，发消息会自动接上";return e};
 const info=r=>agentName(r.kind)+(r.size==null?"":" · "+mb(r.size))+" · "+when(r.ts)+(r.turns?" · "+r.turns+" 次提问":"")+" · "+r.cwd;
-const remove=r=>ask("删除这个对话？",r.title,info(r),(r.running?"会直接强制结束，再移到废纸篓":"会移到废纸篓")+"，随时可以恢复。","删除",()=>change("/api/delete",[r.id],{id:r.id}));
-const purge=r=>ask("彻底删除这个对话？",r.title,info(r),r.kind==="codex"?"Codex 对话会永久删除，找不回来。":"会移到电脑的系统废纸篓，这里不再显示。","彻底删除",()=>change("/api/purge",[r.id],{id:r.id}));
-const purgeNote=list=>{const c=list.filter(r=>r.kind==="codex").length;return(c<list.length?(c?"非 Codex 的":"")+"会移到电脑的系统废纸篓。":"")+(c?(c<list.length?"其中 ":"")+c+" 个 Codex 对话会永久删除，找不回来。":"")};
+const remove=r=>ask("删除这个对话？",r.title,info(r),(r.running?"会直接强制结束，再移到"+TRASH_NAME():"会移到"+TRASH_NAME())+"，随时可以恢复。","删除",()=>change("/api/delete",[r.id],{id:r.id}));
+const purge=r=>ask("彻底删除这个对话？",r.title,info(r),r.kind==="codex"?"Codex 对话会永久删除，找不回来。":"会移到"+SYS_TRASH()+"，这里不再显示。","彻底删除",()=>change("/api/purge",[r.id],{id:r.id}));
+const purgeNote=list=>{const c=list.filter(r=>r.kind==="codex").length;return(c<list.length?(c?"非 Codex 的":"")+"会移到"+SYS_TRASH()+"。":"")+(c?(c<list.length?"其中 ":"")+c+" 个 Codex 对话会永久删除，找不回来。":"")};
 const sum=list=>{const n=list.reduce((n,r)=>n+(r.size||0),0);return n?mb(n):"0 KB"};
-const empty=list=>ask("清空废纸篓？",list.length+" 个对话 · "+sum(list),"",purgeNote(list),"清空",()=>batch(list,"purge"),list);
+const empty=list=>ask("清空"+TRASH_NAME()+"？",list.length+" 个对话 · "+sum(list),"",purgeNote(list),"清空",()=>batch(list,"purge"),list);
 /* ---------- 批量：逐个处理，能看进度、能中途停，个别失败不影响其他 ---------- */
 let picking=false,working=false,halt=false,anchor="",listed=[];const picked=new Map();
 const DO={delete:["正在删除","已移到废纸篓"],restore:["正在恢复","已恢复"],purge:["正在彻底删除","已彻底删除"],arch:["正在归档","已归档"],unarch:["正在取消归档","已放回列表"]};
@@ -2206,7 +2210,7 @@ function draw(){
   base.forEach(r=>count[r.cwd]=(count[r.cwd]||0)+1);if(proj&&!count[proj])count[proj]=0;
   /* 筛选了别的来源时，正在看的对话的项目可能不在列表里，补上才定位得到 */
   const aimAt=current()?.cwd;if(aimAt&&!count[aimAt]&&!aimOf([...Object.keys(count),...places.map(x=>x.path)])&&aimOf([aimAt]))count[aimAt]=0;
-  const short=c=>c.split("/").pop()||c||"未知目录";
+  const short=c=>pathBase(c)||c||"未知目录";
   const gone=new Set(base.filter(r=>r.missing).map(r=>r.cwd)),off=page==="files"||page==="lib";
   const rawProj=[...places.map(x=>({path:x.path,label:nameOf(x.path),count:count[x.path]||0,gone:!!x.missing,pinned:true})),...Object.keys(count).filter(c=>c&&!pinnedDir(c)).sort((a,b)=>count[b]-count[a]).map(c=>({path:c,label:short(c),count:count[c],gone:!c||gone.has(c),pinned:false}))];
   const groupedProj=gitGroupProjects(rawProj,repos);
@@ -2299,7 +2303,7 @@ function draw(){
       if(ft.busy)sub="正在搜全文…";
       else{const seenIds=new Set(allPool.map(r=>r.id)),extra=Object.keys(ft.hits).filter(id=>!seenIds.has(id)).length;
         sub="全文搜索“"+ft.q+"”，共 "+show.length+" 条"+(show.length?" · "+sum(show):"")+(extra?" · 另有 "+extra+" 个没列出来（脚本对话，或设置里隐藏的来源）":"")+(cur?" · "+cur:"")}}
-    const put=!bin&&src!=="arch"?show.filter(r=>r.arch).length:0;if(put)sub+=" · 其中 "+put+" 个已归档，排在最后";d.append(el("strong","",cur?short(cur):bin?"废纸篓":pickd[1]),el("span","m",sub));h.append(d);
+    const put=!bin&&src!=="arch"?show.filter(r=>r.arch).length:0;if(put)sub+=" · 其中 "+put+" 个已归档，排在最后";d.append(el("strong","",cur?short(cur):bin?TRASH_NAME():pickd[1]),el("span","m",sub));h.append(d);
     if(!bin&&q&&!picking){const fb=el("button","btn",ft?.busy?"正在搜全文…":"搜全文");fb.disabled=!!ft?.busy;fb.onclick=runFulltext;if(!ftOn)h.append(fb)}
     if(cur&&!bin&&!picking){
       const lost=gone.has(cur)||places.some(x=>x.path===cur&&x.missing)||Object.values(repos).some(x=>x.main===cur&&x.main_missing);
@@ -2317,8 +2321,8 @@ function draw(){
       }
       const k=NAME[src]?src:base.filter(r=>gitProjMatches(r.cwd,cur,repos)&&kindOn(r.kind)).sort((a,b)=>b.ts>a.ts?1:-1)[0]?.kind||Object.keys(NAME).find(kindOn),n=el("button","btn go","在这里新对话");
       n.id="newhere";n.disabled=lost;n.title=lost?"原目录已不存在":"在这个项目里新开 "+NAME[k]+" 对话";n.onclick=()=>fresh(cur,k);if(!lost)acts.append(...shellBtns(cur));acts.append(n);h.append(acts)}
-    if(bin&&show.length&&!picking){const e=el("button","btn",cur||q?"删除这 "+show.length+" 个":"清空废纸篓");e.disabled=working;e.onclick=()=>empty(show);h.append(e)}out.unshift(h)}
-  if(!show.length)out.push(el("p","empty",ft?.busy&&!bin?"正在搜全文…":bin&&!$("#q").value&&!cur?"废纸篓是空的":cur&&!$("#q").value.trim()&&!src?"这个项目还没有对话，点上面的“在这里新对话”开始":src==="arch"&&!$("#q").value.trim()?"没有归档的对话":"没有找到对话"));
+    if(bin&&show.length&&!picking){const e=el("button","btn",cur||q?"删除这 "+show.length+" 个":"清空"+TRASH_NAME());e.disabled=working;e.onclick=()=>empty(show);h.append(e)}out.unshift(h)}
+  if(!show.length)out.push(el("p","empty",ft?.busy&&!bin?"正在搜全文…":bin&&!$("#q").value&&!cur?TRASH_NAME()+"是空的":cur&&!$("#q").value.trim()&&!src?"这个项目还没有对话，点上面的“在这里新对话”开始":src==="arch"&&!$("#q").value.trim()?"没有归档的对话":"没有找到对话"));
   $("#main").replaceChildren(...out);badgePop.clear();if(view){head();if(!placed){placed=true;$(".side.on")?.scrollIntoView({block:"center"})}}}
 /* ---------- 对话详情 ---------- */
 let listAt=0,gen=0,placed=false,view="",epoch="",rev=0,blocks=[],nodes=[],stick=true,busy=false,headKey="";
@@ -2433,9 +2437,9 @@ function shownPaths(line){
 /* AI 回复里的本地文件：滚到附近才批量向服务端核实，存在的才换成可点链接 */
 let linkBox=null,pathQ=[],waitCwd=[],pathTimer=0;
 const pathCache=new Map();
-const isRelPath=s=>!/^(?:file:\/\/|\/|~\/)/i.test(s);
+const isRelPath=s=>!isWin?!/^(?:file:\/\/|\/|~\/)/i.test(s):!/^(?:file:\/\/|[\\/]|~[\\/]|[A-Za-z]:[\\/])/i.test(s);
 const chatCwd=()=>current()?.cwd||from?.parent&&(rows.find(x=>x.id===from.parent)?.cwd||known[from.parent]?.cwd)||(peek?parent?.rows?.find?.(x=>x.id===view)?.cwd||"":"");
-const baseName=p=>p.split("/").filter(Boolean).pop()||p;
+const baseName=p=>!isWin?p.split("/").filter(Boolean).pop()||p:String(p||"").split(/[\\/]/).filter(Boolean).pop()||p;
 function markPath(e,raw,text,code){if(linkBox)linkBox.push({el:e,raw,text,code});return e}
 /* 完整路径下面直接摆出图片或文件卡片；先占个位，核实存在才换上。同一个文件一条回复里只摆一次 */
 const samePath=p=>{const c=p.replace(/^file:\/\/(?:localhost)?/i,"");if(c===p)return p;try{return decodeURIComponent(c)}catch{return c}};
@@ -2450,13 +2454,13 @@ function upgradePath(item,info){
   const name=baseName(info.path),a=el("a","fp");a.tabIndex=0;a.setAttribute("role","button");a.title=info.path;
   if(item.code)a.append(el("code","",item.text));else a.textContent=item.text;
   const pic=!info.dir&&!item.bad&&IMG.test(name),at=item.raw.startsWith(info.path)&&info.path.length>=item.raw.length?0:+(item.raw.match(PATH_LINE)?.[0].match(/\d+/)?.[0]||0),open=()=>info.dir?openDir(info.path):viewFile(info.path,at),own=item.mine||item.card;
-  if(pic&&own){const g=el("img","thumb");g.alt=name;g.title=info.path+"\n点一下放大";const bad=()=>upgradePath({...item,el:g,bad:true},info);fileUrl(info.path).then(u=>g.src=u).catch(bad);g.onerror=bad;g.onclick=()=>zoomFrom(g);g.oncontextmenu=e=>popMenu(e,[["放大查看",()=>zoomFrom(g)],!PHONE&&["在访达中显示",()=>diskDo("reveal",info.path)],["复制路径",()=>copyText(info.path,"已复制路径")],["加到资料空间",()=>libAdd([info.path],view)]].filter(Boolean));item.el.replaceWith(g);return}
+  if(pic&&own){const g=el("img","thumb");g.alt=name;g.title=info.path+"\n点一下放大";const bad=()=>upgradePath({...item,el:g,bad:true},info);fileUrl(info.path).then(u=>g.src=u).catch(bad);g.onerror=bad;g.onclick=()=>zoomFrom(g);g.oncontextmenu=e=>popMenu(e,[["放大查看",()=>zoomFrom(g)],!PHONE&&["在"+FM()+"中显示",()=>diskDo("reveal",info.path)],["复制路径",()=>copyText(info.path,"已复制路径")],["加到资料空间",()=>libAdd([info.path],view)]].filter(Boolean));item.el.replaceWith(g);return}
   if(own){const c=fileChip(name,info.path,info.dir,at);a.className="fchip";a.removeAttribute("title");a.title=info.path;a.replaceChildren(...c.childNodes)}
   a.onclick=e=>{e.preventDefault();own?openFile(info.path,info.dir,at):open()};
   a.onkeydown=e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();open()}};
   a.oncontextmenu=e=>popMenu(e,[
     [info.dir?"打开":"查看",open],!PHONE&&!info.dir&&["用默认程序打开",()=>diskDo("view",info.path)],
-    !PHONE&&["在访达中显示",()=>diskDo("reveal",info.path)],
+    !PHONE&&["在"+FM()+"中显示",()=>diskDo("reveal",info.path)],
     ["复制路径",()=>copyText(info.path,"已复制路径")],
     !info.dir&&["加到资料空间",()=>libAdd([info.path],view)],
     canAttach()&&["加到输入框",()=>{attach(view,[{name,dir:info.dir,path:info.path}]);$("#text").focus()}]
@@ -3106,7 +3110,7 @@ function showFiles(id){if(id===view)$("#files").replaceChildren(...held(id).map(
     s.append(el("b","",f.name),el("small","",!f.path?"正在读取…":(f.dir?"文件夹":mb(f.size))+(f.copy&&!f.url?" · 副本":"")+(f.note&&ticking()?" · 完成后勾掉":"")));d.title=f.copy&&!f.url?"网页拿不到原文件的位置，Claude 看到和修改的是副本：\n"+f.path:f.path||f.name;d.append(s,x);return d}));
   composer()}
 async function upload(file){
-  const r=await fetch("/api/upload",{method:"POST",headers:{"X-Token":TOKEN,"X-Name":encodeURIComponent(file.name)},body:file}).catch(()=>{throw Error("“"+file.name+"”读取失败，文件夹请从访达里复制后粘贴")});
+  const r=await fetch("/api/upload",{method:"POST",headers:{"X-Token":TOKEN,"X-Name":encodeURIComponent(file.name)},body:file}).catch(()=>{throw Error("“"+file.name+"”读取失败，文件夹请从"+FM()+"里复制后粘贴")});
   if(r.status===403)refused();
   const d=await r.json();if(!r.ok)throw Error(d.error);return d.path}
 /* 返回每个文件的 {path,dir,copy}；from 为 paste、drag 或空（文件选择框） */
@@ -3210,7 +3214,7 @@ let calm="",waitFrom=0,lastKey=0,focusAt=Date.now(),gotAt=0;
 addEventListener("keydown",()=>lastKey=Date.now(),true);addEventListener("focus",()=>{focusAt=Date.now();calm=""});
 function typing(){const a=document.activeElement;return Date.now()-lastKey<3000||a?.tagName==="IFRAME"||!!a?.closest?.("#xt")||/^(TEXTAREA|INPUT)$/.test(a?.tagName||"")&&!!a.value||!!a?.isContentEditable||!!document.querySelector("dialog[open]")||!!$("#text").value.trim()}
 async function popTerm(){
-  if(inside||PHONE||!/^(127\.0\.0\.1|localhost|\[::1\])$/.test(location.hostname))return;
+  if(isWin||inside||PHONE||!/^(127\.0\.0\.1|localhost|\[::1\])$/.test(location.hostname))return;
   if(!document.hasFocus()){calm="";waitFrom=0;return}
   const id=view,r=id&&id!=="new"?current():null,away=!!r&&!r.trashed&&r.running&&!r.web&&!r.bg&&!live.on;
   if(!away||r.status!=="waiting"||doing?.card){waitFrom=0;if(away&&r.status!=="waiting"&&gotAt>focusAt)calm=id;return}
@@ -3461,7 +3465,7 @@ function termBtns(r){
 /* 用“终端”App 打开这个对话：放在终端面板顶上，普通终端那一页不放，免得以为是打开它 */
 function drawAppBtn(){
   const b=$("#toapp"),r=view&&view!=="new"&&!inside?current():null,show=!PHONE&&!!r&&!r.trashed&&!(r.running&&!r.web&&!r.bg)&&!(live.on&&xt?.sh)&&!(r.missing&&!r.running);
-  b.hidden=!show;if(show){b.textContent=r.web?"用“终端”App 打开":"用“终端”App 继续对话";b.title=r.web?"“终端”App 里打开同一个对话，和网页可以同时用":"在“终端”App 的新窗口里接着这个对话";b.onclick=()=>go(r,"open",b)}}
+  b.hidden=!show;if(show){b.textContent=r.web?"用"+TERM_APP()+"打开":"用"+TERM_APP()+"继续对话";b.title=r.web?TERM_APP()+"里打开同一个对话，和网页可以同时用":"在"+TERM_APP()+"的新窗口里接着这个对话";b.onclick=()=>go(r,"open",b)}}
 function drawTabs(){
   if(!xt)return;drawAppBtn();const talk=!!view&&live.on,asks=talk&&!!xt.sh&&live.status==="waiting",key=JSON.stringify([xt.sh,talk,asks,shells,shellOk]),box=$("#tabs");if(box.dataset.key===key)return;box.dataset.key=key;
   const tab=(on,pic,name,tip,run,off)=>{const d=el("div","tab"+(on?" on":"")),b=el("button");b.append(icon(pic),el("i","",name));b.title=tip;b.setAttribute("aria-pressed",on);b.onclick=run;d.append(b);if(off)d.append(ib("close","关掉这个终端",off));return d},out=[];
@@ -3521,7 +3525,7 @@ async function openScreen(focus,sh=""){
     if(!r.ok){const err=await r.json().catch(()=>({error:"终端打开失败"}));throw Error(err.error||"终端打开失败")}
     if(xt!==me)return;setNetDown(false);
     const th=r.headers.get("X-Theme"),look=sh?night()?DARK:LIGHT:th.startsWith("light")||th==="auto"&&matchMedia("(prefers-color-scheme:light)").matches?LIGHT:DARK,[cols,rows]=r.headers.get("X-Size").split(",").map(Number);
-    const t=me.term=new Terminal({cols,rows,fontSize:isPhoneUI()?12:13,fontFamily:'Menlo,"PingFang SC",monospace',theme:look,scrollback:5000,allowProposedApi:true}),fit=new FitAddon.FitAddon();
+    const t=me.term=new Terminal({cols,rows,fontSize:isPhoneUI()?12:13,fontFamily:'Menlo,"Cascadia Mono",Consolas,"PingFang SC","Microsoft YaHei",monospace',theme:look,scrollback:5000,allowProposedApi:true}),fit=new FitAddon.FitAddon();
     t.loadAddon(fit);t.loadAddon(new Unicode11Addon.Unicode11Addon());t.unicode.activeVersion="11";$("#xt").style.background=look.background;t.open($("#xt"));
     /* 回放旧画面时，里面的终端查询不能再回答一遍，否则会变成乱输入 */
     let ready=false,left=+r.headers.get("X-Replay");
@@ -3649,8 +3653,8 @@ $("#usage").onclick=()=>{closeDrawer(true);peekOff();drawUsage();$("#quota").sho
 /* ---------- 本机文件：项目里的文件树、“本机”页面、选路径的窗口 ---------- */
 const watched=()=>[...unfolded].map(k=>k.slice(k.indexOf("\n")+1));
 let where="",places=[],folders={},treeRev=0,unfolded=new Set(),browse=null,dirBusy=false;
-const nameOf=p=>p==="~"?"个人目录":p==="/"?"电脑":p.split("/").pop(),joinPath=(d,n)=>d==="/"?"/"+n:d+"/"+n;
-const upOf=p=>p==="~"?"/Users":p.slice(0,p.lastIndexOf("/"))||"/",absOf=(p,x)=>joinPath(folders[p].abs,x.name);
+const nameOf=p=>p==="~"?"个人目录":p==="/"?(isWin?"此电脑":"电脑"):isWin&&/^[A-Za-z]:\\?$/.test(p)?p.slice(0,2):pathBase(p),joinPath=(d,n)=>{if(!isWin)return d==="/"?"/"+n:d+"/"+n;if(d==="/")return/^[A-Za-z]:$/.test(n)?n+"\\":n;return/[\\/]$/.test(d)?d+n:d+"\\"+n};
+const upOf=p=>{if(!isWin)return p==="~"?"/Users":p.slice(0,p.lastIndexOf("/"))||"/";if(p==="/")return"/";if(p==="~"){const ha=folders["~"]?.abs;return ha?upOf(ha):"/"}if(/^[A-Za-z]:\\?$/.test(p))return"/";const t=p.replace(/[\\/]+$/,""),i=Math.max(t.lastIndexOf("\\"),t.lastIndexOf("/"));if(i<0)return"/";const par=t.slice(0,i);return/^[A-Za-z]:$/.test(par)?par+"\\":par||"/"},absOf=(p,x)=>joinPath(folders[p].abs,x.name);
 const showHidden=()=>localStorage.hidden==="1",goDir=p=>goHash("files"+(p==="~"?"":":"+encodeURIComponent(p)));
 const pinnedDir=p=>places.some(x=>x.path===p),canAttach=()=>!!view&&!$("#say").hidden&&!$("#box").hidden;
 /* 读这些目录的内容；有变化才返回真 */
@@ -3670,7 +3674,7 @@ async function pinDir(p,on){try{toast((await api("/api/place",{path:p,on})).mess
 function askName(title,value,yes,run,same=false){const d=$("#name"),i=$("#namei");$("#nameh").textContent=title;i.value=value;$("#namey").textContent=yes;d.returnValue="no";
   d.onclose=()=>{if(d.returnValue==="yes"&&i.value.trim()&&(same||i.value.trim()!==value))run(i.value.trim())};d.showModal();i.focus();const dot=value.lastIndexOf(".");i.setSelectionRange(0,dot>0?dot:value.length)}
 /* 开过对话的文件夹和它的上级不给改名、删除；真正的把关在服务端 */
-const fixed=(p,x)=>x.root||!/^(~\/[^/]+|\/private\/tmp|\/Volumes\/[^/]+)\/./.test(p)||x.dir&&rows.some(r=>r.cwd===p||r.cwd.startsWith(p+"/"));
+const fixed=(p,x)=>{if(isWin)return x.root||p==="/"||/^[A-Za-z]:\\?$/.test(p)||/^~[\\/][^\\/]+$/.test(p)||x.dir&&rows.some(r=>r.cwd.toLowerCase()===p.toLowerCase()||r.cwd.toLowerCase().startsWith(p.replace(/[\\/]+$/,"").toLowerCase()+"\\"));return x.root||!/^(~\/[^/]+|\/private\/tmp|\/Volumes\/[^/]+)\/./.test(p)||x.dir&&rows.some(r=>r.cwd===p||r.cwd.startsWith(p+"/"))};
 function attach(id,list){const add=list.filter(f=>!held(id).some(x=>x.path===f.path));store[id]=[...held(id),...add];showFiles(id);for(const f of add)if(!f.url&&picOf(f))fileUrl(f.path).then(u=>{f.url=u;showFiles(id)}).catch(()=>{})}
 /* 完整路径点了才去算：没展开过的文件夹还没读过，这时要先读一次 */
 async function fullPath(p,x){if(p[0]!=="~")return p;const up=upOf(p);if(!folders[p]?.abs&&!folders[up]?.abs)await readDirs([p]);if(!folders[p]?.abs&&!folders[up]?.abs)throw Error("读不到这个文件夹");return folders[p]?.abs||absOf(up,x)}
@@ -3680,13 +3684,13 @@ function actions(p,x){const up=upOf(p);return[
   x.dir&&!inside&&!peek&&(x.root||isGitDir(p))&&["看 Git 改动",()=>openGit(p,false)],
   canAttach()&&["加到输入框",async()=>{const id=view;try{const path=await fullPath(p,x);attach(id,[{name:x.name,size:x.size,dir:x.dir,path}]);if(view===id)$("#text").focus()}catch(e){toast(e.message,true)}}],
   ...(x.dir?[["在右侧列出",()=>goDir(p)]]:[["查看",()=>viewFile(p)],!PHONE&&["用默认程序打开",()=>diskDo("open",p)]]),
-  !PHONE&&["在访达中显示",()=>diskDo("reveal",p)],
+  !PHONE&&["在"+FM()+"中显示",()=>diskDo("reveal",p)],
   x.dir&&[pinnedDir(p)?rows.some(r=>r.cwd===p)?"取消置顶":"从项目里移除":"置顶到项目",()=>pinDir(p,!pinnedDir(p))],
   ["复制路径",()=>fullPath(p,x).then(t=>copyText(t,"已复制路径"))],
   !x.dir&&["加到资料空间",async()=>{try{const path=await fullPath(p,x);libAdd([path],"")}catch(e){toast(e.message,true)}}],
   x.dir&&["新建文件",()=>newFile(p,x.key)],x.dir&&["新建文件夹",()=>newDir(p)],
   !fixed(p,x)&&["重命名",()=>askName("重命名",x.name,"改名",n=>diskDo("rename",p,n))],
-  !fixed(p,x)&&["移到废纸篓",()=>ask("移到系统废纸篓？",x.name,p,x.dir?"整个文件夹连同里面的内容都会移走。":"","移到废纸篓",()=>diskDo("trash",p)),true]].filter(Boolean)}
+  !fixed(p,x)&&["移到"+TRASH_NAME(),()=>ask("移到"+(isWin?"回收站":"系统废纸篓")+"？",x.name,p,x.dir?"整个文件夹连同里面的内容都会移走。":"","移到"+TRASH_NAME(),()=>diskDo("trash",p)),true]].filter(Boolean)}
 const newDir=p=>askName("新建文件夹","","新建",n=>diskDo("mkdir",p,n));
 function cleanMenuItems(list){
   const out=[];
@@ -3766,7 +3770,7 @@ function drawFold(cur){const shut=localStorage.projFold==="1",box=$("#projh");$(
 let lastTap=[];
 /* 磁吸：开着时，看哪个对话，左侧就跟着标出它的项目；没有单独一行的，标离它最近的上级 */
 let aimed="";const magnet=()=>localStorage.magnet==="1"&&!inside;
-function aimOf(paths){const c=magnet()&&view&&view!=="new"&&current()?.cwd;return!c?"":paths.includes(c)?c:paths.filter(p=>p&&p!=="~"&&c.startsWith(p+"/")).sort((a,b)=>b.length-a.length)[0]||""}
+function aimOf(paths){const c=magnet()&&view&&view!=="new"&&current()?.cwd;return!c?"":paths.includes(c)?c:paths.filter(p=>p&&p!=="~"&&(c.startsWith(p+"/")||(isWin&&c.toLowerCase().startsWith(p.replace(/[\\/]+$/,"").toLowerCase()+"\\")))).sort((a,b)=>b.length-a.length)[0]||""}
 function aimShow(){const box=$("#proj"),e=box.querySelector(".here");if(e)box.scrollTop+=e.getBoundingClientRect().top-box.getBoundingClientRect().top-(box.clientHeight-e.offsetHeight)/2}
 function flipMagnet(){const on=!magnet();localStorage.magnet=on?"1":"0";aimed="";headKey="";
   if(on&&!document.body.classList.contains("w-wide")){localStorage.nav="1";fit()}
@@ -3794,36 +3798,37 @@ function drawProj(list,cur,pick){
   box.scrollTop=at;if(aim!==aimed){aimed=aim;aimShow()}if(had)[...box.querySelectorAll("[data-k]")].find(x=>x.dataset.k===had)?.focus({preventScroll:true})}
 const DISK="disk\n~";
 /* 常用的三个放在最上面一行，点哪个就在下面展开哪个，同时只开一个 */
+const DOCS=()=>isWin?"文档":"文稿";
 const QUICK=[["~/Desktop","桌面","desk"],["~/Downloads","下载","save"],["~/Documents","文稿","file"]];
 function quickRow(){
-  const home=folders["~"],have=QUICK.filter(([p])=>!home?.items||home.items.some(x=>joinPath("~",x.name)===p)),row=el("div","quick3"),now=have.find(([p])=>unfolded.has("quick\n"+p))?.[0];
-  row.append(...have.map(([p,name,pic])=>{const k="quick\n"+p,b=el("button");b.append(icon(pic),name);b.title=p;b.dataset.k="q"+k;b.setAttribute("aria-expanded",p===now);
+  const home=folders["~"],have=QUICK.filter(([p])=>!home?.items||home.items.some(x=>isWin?x.name.toLowerCase()===p.slice(2).toLowerCase():joinPath("~",x.name)===p)),row=el("div","quick3"),now=have.find(([p])=>unfolded.has("quick\n"+p))?.[0];
+  row.append(...have.map(([p,name,pic])=>{const k="quick\n"+p,b=el("button");b.append(icon(pic),p==="~/Documents"?DOCS():name);b.title=p;b.dataset.k="q"+k;b.setAttribute("aria-expanded",p===now);
     b.onclick=()=>{QUICK.forEach(([o])=>o!==p&&unfolded.delete("quick\n"+o));unfold(k,p)};b.oncontextmenu=e=>popMenu(e,actions(p,{name:p.slice(2),dir:true,root:true}));return b}));
   if(!now)return have.length?[row]:[];const box=el("div","quickin");box.append(...tree("quick",now,0));return[row,box]}
 function flipDisk(on=!unfolded.has(DISK)){if(on===unfolded.has(DISK))return;unfold(DISK,"~");$("#disk").hidden=!on;$("#diskgo").setAttribute("aria-expanded",on);if(!on&&$("#disk").contains(document.activeElement))$("#diskgo").focus()}
-{const menu=e=>popMenu(e,[["在右侧列出",()=>{flipDisk(false);goDir("~")}],[showHidden()?"不显示隐藏文件":"显示隐藏文件",()=>setHidden(!showHidden())],["新建文件",()=>newFile("~")],["新建文件夹",()=>newDir("~")],!PHONE&&["在访达中显示",()=>diskDo("reveal","~")]].filter(Boolean));
+{const menu=e=>popMenu(e,[["在右侧列出",()=>{flipDisk(false);goDir("~")}],[showHidden()?"不显示隐藏文件":"显示隐藏文件",()=>setHidden(!showHidden())],["新建文件",()=>newFile("~")],["新建文件夹",()=>newDir("~")],!PHONE&&["在"+FM()+"中显示",()=>diskDo("reveal","~")]].filter(Boolean));
   $("#diskh").append(el("b","","本机"),ib("dots","更多操作",menu),ib("close","收起",()=>flipDisk(false)));$("#diskgo").prepend(icon("disk"));$("#diskgo").onclick=()=>{if(isPhoneUI()){closeDrawer(true);goDir("~");return}flipDisk()};
   $("#foot").addEventListener("keydown",e=>{if(e.key==="Escape"&&unfolded.has(DISK)){e.preventDefault();e.stopPropagation();flipDisk(false)}})}
 function drawPlaces(){
-  const box=$("#diskl"),open=unfolded.has(DISK),key=JSON.stringify([open,places,[...unfolded],treeRev,!!view,showHidden(),seeing()]);if(!open||box.dataset.key===key||$("#pop"))return;box.dataset.key=key;
+  const box=$("#diskl"),open=unfolded.has(DISK),key=JSON.stringify([open,places,[...unfolded],treeRev,!!view,showHidden(),seeing(),isWin]);if(!open||box.dataset.key===key||$("#pop"))return;box.dataset.key=key;
   const at=box.scrollTop;redraw(box,[...quickRow(),...tree("disk","~",0)]);box.scrollTop=at}
 /* 路径导航：点任意一级跳过去 */
-function crumbs(p,go){const d=el("div","crumbs"),parts=[];for(let q=p;;q=upOf(q)){parts.unshift(q);if(q==="/"||q==="~")break}
+function crumbs(p,go){const d=el("div","crumbs"),parts=[];for(let q=p;;q=upOf(q)){parts.unshift(q);if(q==="/"||q==="~"||isWin&&parts.length>64)break}
   if(parts[0]==="~")parts.unshift("/");parts.forEach((q,i)=>{if(i)d.append(el("i","","›"));const b=el("button","",nameOf(q));if(i===parts.length-1)b.setAttribute("aria-current","page");b.onclick=()=>go(q);d.append(b)});return d}
-const quick=(cur,go)=>{const d=el("div","quick");for(const p of[...new Set([...places.filter(x=>!x.missing).map(x=>x.path),"~","~/Desktop","~/Documents","~/Downloads"])]){const b=el("button","",{"~/Desktop":"桌面","~/Documents":"文稿","~/Downloads":"下载"}[p]||nameOf(p));if(pinnedDir(p))b.prepend(icon("pin"));b.title=p;b.setAttribute("aria-pressed",p===cur);b.onclick=()=>go(p);d.append(b)}return d};
+const quick=(cur,go)=>{const d=el("div","quick");for(const p of[...new Set([...places.filter(x=>!x.missing).map(x=>x.path),"~","~/Desktop","~/Documents","~/Downloads"])]){const b=el("button","",{"~/Desktop":"桌面","~/Documents":DOCS(),"~/Downloads":"下载"}[p]||nameOf(p));if(pinnedDir(p))b.prepend(icon("pin"));b.title=p;b.setAttribute("aria-pressed",p===cur);b.onclick=()=>go(p);d.append(b)}return d};
 const hiddenBox=()=>{const l=el("label","","显示隐藏文件"),i=el("input");i.type="checkbox";i.setAttribute("role","switch");i.checked=showHidden();i.onchange=()=>setHidden(i.checked);l.append(i);return l};
 function setHidden(on){prefSet("hidden",on?"1":"0");showDirs([...new Set([...watched(),...(page==="files"?[where]:[]),...(browse?[browse.path]:[])])])}
-function fileRow(p,x,open,tail){const d=el("div","f"),b=el("button","");b.append(icon(x.dir?"folder":"file"),el("span","",x.name));b.title=x.name;b.onclick=open;d.append(b,el("small","",x.size==null?"":mb(x.size)),el("small","",when(x.ts)),...tail);return d}
+function fileRow(p,x,open,tail){const d=el("div","f"),b=el("button","");b.append(icon(x.dir?"folder":"file"),el("span","",x.name));b.title=x.name;b.onclick=open;d.append(b,el("small","",x.size==null?"":mb(x.size)),el("small","",isWin&&!x.ts?"":when(x.ts)),...tail);return d}
 const PART=300;let part=PART;
 function rowsOf(p,list,make){const out=list.slice(0,part).map(make);if(list.length>part){const b=el("button","btn next","再显示 "+Math.min(PART,list.length-part)+" 项（还有 "+(list.length-part)+" 项）");b.onclick=()=>{part+=PART;drawDirs()};out.push(b)}
-  if(folders[p].more)out.push(el("p","empty","太多了，还有 "+folders[p].more+" 项没有列出，请到访达里看"));return out}
+  if(folders[p].more)out.push(el("p","empty","太多了，还有 "+folders[p].more+" 项没有列出，请到"+FM()+"里看"));return out}
 let diskKey="";
 function drawDisk(){
-  const p=where,f=folders[p],q=$("#q").value.trim().toLowerCase(),mine=rows.filter(r=>r.cwd===p).length,key=JSON.stringify([p,treeRev,q,part,places,mine,showHidden(),shellOk,shellHere(p)]);
+  const p=where,f=folders[p],q=$("#q").value.trim().toLowerCase(),mine=rows.filter(r=>r.cwd===p).length,key=JSON.stringify([p,treeRev,q,part,places,mine,showHidden(),shellOk,shellHere(p),isWin]);
   if(key===diskKey&&$("#main .crumbs")||$("#pop"))return;diskKey=key;
-  const h=el("div"),d=el("div"),pin=ib("pin",pinnedDir(p)?"取消置顶":"置顶到项目",()=>pinDir(p,!pinnedDir(p)),pinnedDir(p)?"on":""),nf=ib("newfile","新建文件",()=>newFile(p)),mk=ib("mkdir","新建文件夹",()=>newDir(p)),rv=ib("reveal","在访达中显示",()=>diskDo("reveal",p)),go=el("button","btn go","在这里新对话");h.id="title";
+  const h=el("div"),d=el("div"),pin=ib("pin",pinnedDir(p)?"取消置顶":"置顶到项目",()=>pinDir(p,!pinnedDir(p)),pinnedDir(p)?"on":""),nf=ib("newfile","新建文件",()=>newFile(p)),mk=ib("mkdir","新建文件夹",()=>newDir(p)),rv=ib("reveal","在"+FM()+"中显示",()=>diskDo("reveal",p)),go=el("button","btn go","在这里新对话");h.id="title";
   const m=el("span","m",f&&!f.error?f.items.length+f.more+" 项":"");if(mine){const b=el("button","link",mine+" 个对话");b.onclick=()=>{src="";proj=p;keepProj=true;location.hash=""};m.append(" · ",b)}
-  d.append(el("strong","",nameOf(p)),m);go.onclick=()=>fresh(p);go.disabled=!!f?.error;h.append(d,pin,nf,mk,...(PHONE?[]:[rv]),...(f?.error?[]:shellBtns(p)),go);
+  d.append(el("strong","",nameOf(p)),m);go.onclick=()=>fresh(p);go.disabled=!!f?.error;if(isWin&&p==="/")h.append(d);else h.append(d,pin,nf,mk,...(PHONE?[]:[rv]),...(f?.error?[]:shellBtns(p)),go);
   const out=[quick(p,goDir),h,crumbs(p,goDir)];out[2].append(hiddenBox());
   if(!f)out.push(el("p","empty","正在读取…"));else if(f.error)out.push(el("p","empty",f.error));
   else{const l=f.items.filter(x=>x.name.toLowerCase().includes(q));out.push(...rowsOf(p,l,x=>{const at=joinPath(p,x.name),menu=e=>popMenu(e,actions(at,x)),tail=[];
@@ -3839,7 +3844,7 @@ function drawBrowse(){
   if(!f||f.error)box.replaceChildren(el("p","empty",f?.error||"正在读取…"));
   else{const l=b.mode==="dir"?f.items.filter(x=>x.dir):f.items;box.replaceChildren(...rowsOf(p,l,x=>{const c=el("input"),on=b.picked.has(absOf(p,x));c.type="checkbox";c.checked=on;c.setAttribute("aria-label","选中 "+x.name);c.onchange=()=>pick(x);const r=fileRow(p,x,x.dir?()=>browseTo(joinPath(p,x.name)):()=>pick(x),[]);if(b.mode==="file")r.prepend(c);r.classList.toggle("on",on);return r}));
     if(!l.length)box.append(el("p","empty",b.mode==="dir"?"里面没有文件夹了":"空文件夹"))}
-  box.scrollTop=at;$("#bgo").textContent=b.mode==="dir"?"选“"+nameOf(p)+"”":n?"添加 "+n+" 个":"添加";$("#bnew").disabled=!f||!!f.error;$("#bgo").disabled=b.mode==="dir"?!f||!!f.error:!n}
+  box.scrollTop=at;$("#bgo").textContent=b.mode==="dir"?"选“"+nameOf(p)+"”":n?"添加 "+n+" 个":"添加";const pc=isWin&&p==="/";$("#bnew").disabled=!f||!!f.error||pc;$("#bgo").disabled=b.mode==="dir"?!f||!!f.error||pc:!n}
 $("#browse").onclose=()=>browse=null;$("#bno").onclick=()=>$("#browse").close();
 $("#bgo").onclick=()=>{const b=browse;$("#browse").close();b.done(b.mode==="dir"?b.path:[...b.picked.values()])};
 /* 建好就进到新文件夹里，接着点“选”就行 */
@@ -3899,7 +3904,7 @@ const newDoc=()=>{closeDrawer(true);openDoc("new")};
 function docNav(){const box=$("#docs"),open=localStorage.docsOpen==="1",key=JSON.stringify([notes.map(n=>[n.id,n.title]),doc,open,canAttach()]);if(box.dataset.key!==key&&!$("#pop")){box.dataset.key=key;
     const flip=()=>{localStorage.docsOpen=open?"0":"1";docNav()},s=section("文档","doc","文档",open,()=>{closeDrawer(true);openDoc(doc==="list"?"":"list")},flip,[ib("add","新建文档",newDoc)]),out=[s],nm=s.querySelector(".nm");nm.append(el("small","",notes.length));nm.title="在右边列出文档，不影响正在看的对话";
     if(open){for(const n of notes){const d=deepen(el("div","node"+(n.id===doc?" on":"")),1),b=el("button","nm");b.append(arrow(null),icon("doc"),el("span","",n.title));b.title=n.title+"\n点开在右侧编辑，也可以拖进对话";b.dataset.k="d"+n.id;b.onclick=()=>{closeDrawer(true);openDoc(n.id)};
-        const act=run=>()=>noteCarry(n.id)().then(run).catch(e=>toast(e.message,true)),menu=e=>popMenu(e,[["打开",()=>openDoc(n.id)],canAttach()&&["加到输入框",act(f=>{attach(view,[f]);$("#text").focus()})],!PHONE&&["在访达中显示",act(f=>diskDo("reveal",f.path))],["复制路径",act(f=>copyText(f.path,"已复制路径"))]].filter(Boolean));
+        const act=run=>()=>noteCarry(n.id)().then(run).catch(e=>toast(e.message,true)),menu=e=>popMenu(e,[["打开",()=>openDoc(n.id)],canAttach()&&["加到输入框",act(f=>{attach(view,[f]);$("#text").focus()})],!PHONE&&["在"+FM()+"中显示",act(f=>diskDo("reveal",f.path))],["复制路径",act(f=>copyText(f.path,"已复制路径"))]].filter(Boolean));
         d.oncontextmenu=menu;d.append(b,ib("dots","更多操作",menu));out.push(movable(d,n.title,noteCarry(n.id)))}
       if(!notes.length)out.push(deepen(el("p","leaf","还没有文档"),1))}
     redraw(box,out)}
@@ -4000,7 +4005,7 @@ function drawSight(){
 const scroller=()=>document.querySelector("#sight>:is(#code,.md,.sheet,.pack,.stage)");
 /* Markdown 里的图片：相对路径按这个文件所在的文件夹找；网上的图片不自动加载，给链接 */
 function mdPic(d,ref,alt){ref=ref.replace(/^<|>$/g,"").replace(/\s+["'(].*$/,"");if(/^https?:/i.test(ref)){const a=el("a","","图片："+(alt||ref));a.href=ref;a.target="_blank";a.rel="noopener noreferrer";return a}
-  let p=ref.replace(/^file:\/\//,"").replace(/[?#].*$/,"");try{p=decodeURIComponent(p)}catch{}if(!/^[~/]/.test(p))p=d.path.slice(0,d.path.lastIndexOf("/")+1)+p;const i=el("img");i.alt=alt||"图片";i.title="点一下放大";fileUrl(p).then(u=>i.src=u).catch(()=>i.replaceWith(el("code","","图片不在了："+ref)));return i}
+  let p=ref.replace(/^file:\/\//,"").replace(/[?#].*$/,"");try{p=decodeURIComponent(p)}catch{}if(!isWin){if(!/^[~/]/.test(p))p=d.path.slice(0,d.path.lastIndexOf("/")+1)+p}else if(!/^(?:~[\\/]|[\\/]|[A-Za-z]:[\\/])/.test(p)){const idx=Math.max(d.path.lastIndexOf("/"),d.path.lastIndexOf("\\"));p=d.path.slice(0,idx+1)+p}const i=el("img");i.alt=alt||"图片";i.title="点一下放大";fileUrl(p).then(u=>i.src=u).catch(()=>i.replaceWith(el("code","","图片不在了："+ref)));return i}
 function sheetOf(d){const sep=d.ext==="tsv"?"\t":(d.text.slice(0,2000).split(";").length>d.text.slice(0,2000).split(",").length?";":","),out=[];let row=[],v="",q=false,i=0;const t=d.text;
   for(;i<t.length&&out.length<2000;i++){const c=t[i];if(q){if(c==='"'){if(t[i+1]==='"'){v+='"';i++}else q=false}else v+=c}else if(c==='"'&&!v)q=true;else if(c===sep){row.push(v);v=""}else if(c==="\n"){row.push(v.replace(/\r$/,""));out.push(row);row=[];v=""}else v+=c}
   if(v||row.length){row.push(v);out.push(row)}const w=el("div","sheet"),b=el("table");out.forEach((r,k)=>{const tr=el("tr");r.forEach(x=>tr.append(el(k?"td":"th","",x)));b.append(tr)});w.append(b);if(i<t.length-1)w.append(el("p","empty","先显示前 2000 行，点上面的“看源码”看全部"));return w}
@@ -4024,13 +4029,13 @@ function codeOf(d,s){
 function sightHead(){
   const s=sight;if(!s)return;const d=s.d,name=d?.name||baseName(s.path),box=el("div","info"),out=[ib("back","返回",closeFile,"mback")],pic=d?.type==="image";
   box.append(el("b","",name),el("small","",d?mb(d.size)+" · "+when(d.ts)+" · "+d.short.slice(0,-name.length-1):""));box.title=(d?.path||s.path)+"\n可以直接拖进对话";movable(box,name,()=>({name,size:d?.size,path:s.path}));out.push(box);
-  if(s.edit){const b=el("button","btn go","保存");b.id="filesave";b.title="⌘S";b.disabled=!s.dirty;b.onclick=()=>saveFile(s).then(ok=>ok&&toast("已保存"));out.push(b,ib("eye","编辑完了，保存并回到查看",()=>editFile(false)))}
+  if(s.edit){const b=el("button","btn go","保存");b.id="filesave";b.title=CMD_KEY()+"S";b.disabled=!s.dirty;b.onclick=()=>saveFile(s).then(ok=>ok&&toast("已保存"));out.push(b,ib("eye","编辑完了，保存并回到查看",()=>editFile(false)))}
   else if(d?.edit)out.push(ib("edit","编辑",()=>editFile()));
   if(d&&rich(d)&&!s.edit)out.push(ib(s.plain?"eye":"code",s.plain?"看效果":"看源码",()=>{s.plain=!s.plain;s.top=0;drawSight()}));
   if(d&&!PHONE){const web=/^x?html?$/.test(d.ext);out.push(ib("out",web?"在浏览器里打开":"用默认程序打开",()=>diskDo(web?"open":"view",s.path)))}
   out.push(ib("dots","更多操作",e=>popMenu(e,[d&&["复制全部内容",()=>copyText(d.text,d.cut?"已复制显示出来的这一段":"已复制")],d?.url&&["在新标签页打开",()=>window.open(d.url+(d.type==="page"?"":encodeURIComponent(d.name)),"_blank","noopener")],
     d?.type==="text"&&[localStorage.wrap==="0"?"长行自动换行":"长行不换行",()=>{localStorage.wrap=localStorage.wrap==="0"?"1":"0";s.top=scroller()?.scrollTop||0;drawSight()}],
-    canAttach()&&["加到输入框",async()=>{if(s.dirty&&!await saveFile(s))return;setDocFull(false);attach(view,[{name,size:d?.size,path:s.path}]);$("#text").focus()}],!PHONE&&["在访达中显示",()=>diskDo("reveal",s.path)],["复制路径",()=>copyText(s.path,"已复制路径")]].filter(x=>x&&(x[0]!=="复制全部内容"||d.text!=null&&d.type!=="hex")))));
+    canAttach()&&["加到输入框",async()=>{if(s.dirty&&!await saveFile(s))return;setDocFull(false);attach(view,[{name,size:d?.size,path:s.path}]);$("#text").focus()}],!PHONE&&["在"+FM()+"中显示",()=>diskDo("reveal",s.path)],["复制路径",()=>copyText(s.path,"已复制路径")]].filter(x=>x&&(x[0]!=="复制全部内容"||d.text!=null&&d.type!=="hex")))));
   const fb=ib(docFull?"shrink":"expand",docFull?"退出全屏":"全屏",()=>setDocFull(!docFull));fb.id="docfull";fb.setAttribute("aria-pressed",docFull);
   out.push(fb,ib("close",s.back==="side"?"关闭，回到侧聊":s.back==="tasks"?"关闭，回到子任务":s.back==="git"?"关闭，回到 Git 改动":s.back?"关闭，回到文档":"关闭",closeFile,"noteclose"));$("#notetop").replaceChildren(...out);sightSay()}
 /* 看着的文件被改了（比如 AI 正在改它）就自动换成新的，停在原来的位置 */
@@ -4049,7 +4054,7 @@ function zoomPics(list,i){
     base=()=>{const w=img.naturalWidth||800,h=img.naturalHeight||600,W=innerWidth,H=innerHeight;fitK=Math.min(1,(W-48)/w,(H-120)/h);if(w<64&&h<64)fitK=4;k=fitK;x=(W-w*k)/2;y=(H-h*k)/2+20;place()},
     to=(n,cx=innerWidth/2,cy=innerHeight/2)=>{if(!img?.naturalWidth)return;n=Math.min(Math.max(n,Math.min(fitK,.05)),Math.max(12,fitK*4));if(n<=fitK)return base();x=cx-(cx-x)*n/k;y=cy-(cy-y)*n/k;k=n;place()};
   const head=el("header"),nm=el("b"),pc=el("span"),no=el("span"),prev=ib("prev","上一张",()=>go(-1),"side-l"),next=ib("right","下一张",()=>go(1),"side-r"),minus=ib("minus","缩小",()=>to(k/1.4)),plus=ib("add","放大",()=>to(k*1.4)),
-    out=ib("out","在新标签页打开",()=>url&&window.open(url,"_blank","noopener")),rv=ib("reveal","在访达中显示",()=>diskDo("reveal",list[i].path));head.append(nm,no,minus,pc,plus,out,...(PHONE?[]:[rv]),ib("close","关闭",()=>z.close()));
+    out=ib("out","在新标签页打开",()=>url&&window.open(url,"_blank","noopener")),rv=ib("reveal","在"+FM()+"中显示",()=>diskDo("reveal",list[i].path));head.append(nm,no,minus,pc,plus,out,...(PHONE?[]:[rv]),ib("close","关闭",()=>z.close()));
   const show=async()=>{const me=++my,it=list[i];nm.textContent=it.name;no.textContent=list.length>1?(i+1)+" / "+list.length:"";no.hidden=prev.hidden=next.hidden=list.length<2;rv.hidden=PHONE||!it.path;pc.textContent="";url="";const w=el("div","wait","正在打开…");z.replaceChildren(head,prev,next,w);
       try{const u=await it.get(),g=new Image();g.alt=it.name||"图片";g.src=u;g.draggable=false;await g.decode().catch(()=>{if(!g.naturalWidth)throw Error("这张图片显示不出来")});if(me!==my||!z.open)return;url=u;img=g;w.replaceWith(g);base()}catch(e){if(me===my)w.textContent=e.message||"图片打不开"}},
     go=n=>{if(list.length>1){i=(i+n+list.length)%list.length;show()}};
@@ -4358,6 +4363,7 @@ setInterval(()=>{
 },1000);
 /* ---------- Git 改动对比与 Worktree ---------- */
 /* GIT_RULES_START */
+const gitIsWin=()=>typeof isWin!=="undefined"&&isWin;
 const gitBadgeText=n=>n>99?"99+":n>0?String(n):"";
 function gitStatusMeta(st){
   if(st==="U")return{label:"新",cls:"add"};
@@ -4373,8 +4379,9 @@ function gitMidEllipsis(str,max=32){
   return str.slice(0,left)+"…"+str.slice(-right);
 }
 function gitSplitPath(p){
-  const i=String(p||"").lastIndexOf("/");
-  return i<0?{dir:"",name:String(p||"")}:{dir:p.slice(0,i),name:p.slice(i+1)};
+  if(!gitIsWin()){const i=String(p||"").lastIndexOf("/");return i<0?{dir:"",name:String(p||"")}:{dir:p.slice(0,i),name:p.slice(i+1)}}
+  const s=String(p||""),i=Math.max(s.lastIndexOf("/"),s.lastIndexOf("\\"));
+  return i<0?{dir:"",name:s}:{dir:s.slice(0,i),name:s.slice(i+1)};
 }
 function gitSortFiles(files){
   return[...(files||[])].sort((a,b)=>{
@@ -4388,7 +4395,9 @@ function gitSafeWorktreeName(branch){
 function gitWorktreePreview(mainRoot,branch){
   const safe=gitSafeWorktreeName(branch);
   if(!mainRoot||!safe||safe==="."||safe==="..")return"";
-  return String(mainRoot).replace(/\/+$/,"")+"-worktrees/"+safe;
+  if(!gitIsWin())return String(mainRoot).replace(/\/+$/,"")+"-worktrees/"+safe;
+  const sep=String(mainRoot).includes("\\")?"\\":"/";
+  return String(mainRoot).replace(/[\\/]+$/,"")+"-worktrees"+sep+safe;
 }
 function gitInlineDiff(a,b){
   const s1=String(a||""),s2=String(b||"");
@@ -4418,7 +4427,9 @@ function gitPairChanges(lines){
   return out;
 }
 function gitJoinPath(root,rel){
-  return String(root||"").replace(/\/+$/,"")+"/"+String(rel||"");
+  if(!gitIsWin())return String(root||"").replace(/\/+$/,"")+"/"+String(rel||"");
+  const s=String(root||""),sep=s.includes("\\")?"\\":"/";
+  return s.replace(/[\\/]+$/,"")+sep+(sep==="\\"?String(rel||"").replace(/\//g,"\\"):String(rel||""));
 }
 function gitSummaryText(d){
   if(!d||!d.repo)return"";
@@ -4446,7 +4457,7 @@ function gitGroupProjects(items,repoMap){
   for(const wt of wtList){
     let par=byPath.get(wt.mainPath);
     if(!par){
-      const lbl=wt.mainPath.split("/").pop()||wt.mainPath;
+      const lbl=!gitIsWin()?wt.mainPath.split("/").pop()||wt.mainPath:wt.mainPath.replace(/[\\/]+$/,"").split(/[\\/]/).pop()||wt.mainPath;
       par={path:wt.mainPath,label:lbl,count:0,totalCount:0,gone:wt.mainMissing,pinned:false,worktrees:[]};
       byPath.set(wt.mainPath,par);
       parents.push(par);
@@ -4964,7 +4975,7 @@ function sideSaid(id){if(doc==="side")asideId=id;load(true)}
 function dropSide(){const id=asideId,at=view,s=sides.find(x=>x.id===id),go=async()=>{
     try{const d=await api("/api/side-drop",{id});if(s)toast(d.message)}catch(e){return toast(e.message,true)}
     sides=sides.filter(x=>x.id!==id);last="";if(doc==="side"&&view===at)sideTurn();headKey="";load(true)};
-  s?ask("删除这个侧聊？",sideName(s),"","正在回答的话会停下。会移到废纸篓，随时可以恢复，主对话不受影响。","删除",go):go()}
+  s?ask("删除这个侧聊？",sideName(s),"","正在回答的话会停下。会移到"+TRASH_NAME()+"，随时可以恢复，主对话不受影响。","删除",go):go()}
 function sideHead(){const mine=sidesOf(view),s=mine.find(x=>x.id===asideId),box=el("div","info"),k=mine.indexOf(s)+1;
   box.append(el("b","",sideName(s)),el("small","",s?"侧聊"+(mine.length>1?" "+k+" / "+mine.length:""):"侧聊 · 主对话看不到这里"));box.title=sideName(s);
   $("#notetop").replaceChildren(...[ib("back","返回",()=>openDoc(""),"mback"),mine.length>(s?1:0)&&ib("all","切换侧聊",e=>popMenu(e,mine.map(x=>[(x.id===asideId?"✓ ":"")+sideName(x),()=>openSide(view,x.id)]))),box,s&&ib("add","再开一个侧聊",()=>openSide(view,"")),ib("trash",s?"删除这个侧聊":"不要这个侧聊了",dropSide,"danger"),ib("close","收起侧聊",()=>openDoc(""),"noteclose")].filter(Boolean));$("#notetop").dataset.key=sideKey()}
@@ -4992,7 +5003,7 @@ async function noteOut(run){await saveNote();const n=note;if(!n?.path)return toa
 const noteCarry=id=>async()=>{if(note&&(note.id||"new")===id){await saveNote();if(!note?.path)throw Error("先写点内容");return noteFile(note)}return noteFile(await api("/api/doc?id="+id))};
 const noteFresh=()=>noteOut(n=>{setDocFull(false);store.new=[...held("new").filter(f=>f.path!==n.path),noteFile(n)];fresh(newAt())});
 const noteAttach=()=>noteOut(n=>{setDocFull(false);store[view]=held(view).filter(f=>f.path!==n.path);attach(view,[noteFile(n)]);toast("已加到输入框，写上要做什么再发送");$("#text").focus()});
-const noteMenu=()=>[["带着它新开对话",noteFresh],["插入图片或文件…",pickPic],!PHONE&&note?.id&&["在访达中显示",()=>diskDo("reveal",note.path)],note?.id&&["复制路径",()=>copyText(note.path,"已复制路径")],["删除",dropNote,true]].filter(Boolean);
+const noteMenu=()=>[["带着它新开对话",noteFresh],["插入图片或文件…",pickPic],!PHONE&&note?.id&&["在"+FM()+"中显示",()=>diskDo("reveal",note.path)],note?.id&&["复制路径",()=>copyText(note.path,"已复制路径")],["删除",dropNote,true]].filter(Boolean);
 /* 正在看能发消息的对话时，主按钮是加到这个对话；否则是新开一个 */
 function docFoot(){const b=$("#noteto"),on=canAttach();if(!b||b.dataset.on===String(on))return;b.dataset.on=on;b.textContent=on?"加到对话":"带着它新开对话";b.title=on?"把这篇文档附到正在看的对话的输入框":"把这篇文档附给 Claude，新开一个对话";b.onclick=on?noteAttach:noteFresh}
 function showNote(){
@@ -5011,7 +5022,7 @@ function fileTag(i,name,path){
   const dir=name.endsWith("/"),t=dir?name.slice(0,-1):name,short=t.length>44?t.slice(0,26)+"…"+t.slice(-16):t;tagW.font="500 14px system-ui,sans-serif";const w=Math.ceil(tagW.measureText(short).width)+42;
   i.classList.add("ftag");i.alt=t;i.title=path+"\n点一下打开";i.src=svgUrl(`<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="26" viewBox="0 0 ${w} 26"><rect width="${w}" height="26" rx="7" fill="#7b8494" fill-opacity=".16"/>${glyph(t,dir,7,4,18)}<text x="30" y="18" font-family="system-ui,sans-serif" font-weight="500" font-size="14" fill="#3f86ea">${xml(short)}</text></svg>`);
   i.onfile=()=>openFile(path,dir);return i}
-const fileMenu=(e,i)=>{const p=i.title.split("\n")[0];popMenu(e,[["打开",i.onfile],!PHONE&&["在访达中显示",()=>diskDo("reveal",p)],["复制路径",()=>copyText(p,"已复制路径")]].filter(Boolean))};
+const fileMenu=(e,i)=>{const p=i.title.split("\n")[0];popMenu(e,[["打开",i.onfile],!PHONE&&["在"+FM()+"中显示",()=>diskDo("reveal",p)],["复制路径",()=>copyText(p,"已复制路径")]].filter(Boolean))};
 /* 编辑区：看到的就是排好的样子，存下来仍是普通文字。换行都是 <br>，末尾那个看不见的换行不算内容 */
 let paper=null,innerDrag=false;
 const flat=n=>{let s="";for(const c of n.childNodes){if(c.nodeType===3)s+=c.data;else if(c.nodeName==="BR")s+="\n";else if(c.nodeName==="IMG")s+=c.dataset.pic||"";else if(c.nodeType===1){if(/^(DIV|P)$/.test(c.nodeName)&&s&&!s.endsWith("\n"))s+="\n";s+=flat(c)}}return s.replace(/\u00a0/g," ")};
@@ -5089,7 +5100,7 @@ function saveNote(){clearTimeout(noteTimer);const n=note;if(!n)return;return n.q
     if(note===n){if(first)localStorage.doc=doc=n.id;noteSay(n.dirty?"正在保存…":"已保存")}
     if(r.moved)toast("这篇文档在别处改过，你写的已另存为新的一篇");load(true)}
   catch(e){n.dirty=true;if(note===n){noteSay("没保存上，内容还在，稍后自动重试");noteTimer=setTimeout(saveNote,4000)}}})}
-const dropNote=()=>{const n=note;if(!n)return;ask("删除这篇文档？",noteTitle(n.text),"","会移到电脑的系统废纸篓。","删除",async()=>{clearTimeout(noteTimer);
+const dropNote=()=>{const n=note;if(!n)return;ask("删除这篇文档？",noteTitle(n.text),"","会移到"+SYS_TRASH()+"。","删除",async()=>{clearTimeout(noteTimer);
   try{await n.queue;clearTimeout(noteTimer);n.dirty=false;noteKeep(n.id||"new",null);if(n.id)toast((await api("/api/doc-delete",{id:n.id})).message);if(note===n){note=null;openDoc("list")}load(true)}catch(e){toast(e.message,true)}})};
 /* 文档在别处被改了（比如 Claude 改的），这边没有未保存的内容就直接更新 */
 setInterval(async()=>{const n=note;if(!n?.id||n.dirty||document.hidden||stopped)return;const m=notes.find(x=>x.id===n.id);if(!m||n.seen===m.ts)return;n.seen=m.ts;
@@ -5736,6 +5747,7 @@ async function load(force){
     if(PHONE&&!(d=wholeList(d)))return load(true);
     if(d.same&&prefsOn&&prefsDirty.size)flushPrefs();
     if(d.same){gotAt=Date.now();if(unreadOk&&pendingSeen.size)flushSeen();if(trackDone(true))draw();return}
+    syncPlatform(d.os);
     if(Array.isArray(d.agents))syncAgents(d.agents);
     if(Array.isArray(d.pi_models))piModels=d.pi_models;
     if(Array.isArray(d.dsh_models)&&d.dsh_models.length)dshModels=d.dsh_models;
@@ -5762,7 +5774,7 @@ $("#pickarch").onclick=()=>batch([...picked.values()],src==="arch"?"unarch":"arc
 $("#pickback").onclick=()=>batch([...picked.values()],"restore");
 $("#pickgo").onclick=()=>{const l=[...picked.values()],k=l.filter(r=>r.pin||r.star).length;
   if(page==="trash")ask("彻底删除这 "+l.length+" 个对话？","共 "+sum(l),"",purgeNote(l),"彻底删除",()=>batch(l,"purge"),l);
-  else ask("删除这 "+l.length+" 个对话？","共 "+sum(l),"",(k?"其中 "+k+" 个是收藏或置顶的。":"")+"会移到废纸篓，随时可以恢复。","删除 "+l.length+" 个",()=>batch(l,"delete"),l)};
+  else ask("删除这 "+l.length+" 个对话？","共 "+sum(l),"",(k?"其中 "+k+" 个是收藏或置顶的。":"")+"会移到"+TRASH_NAME()+"，随时可以恢复。","删除 "+l.length+" 个",()=>batch(l,"delete"),l)};
 addEventListener("keydown",e=>{if(e.key==="Escape"&&picking&&!working&&!$("#ask").open&&e.target!==$("#q")){leave();draw()}});
 let deb;$("#q").oninput=()=>{if(page==="files"){part=PART;draw();return}if(page==="lib"){libQueryInput();return}if(src==="todo"&&$("#q").value.trim()){src="";todoKeep=null}const was=stopFulltext();if(was){closeFind();last="";draw()}else if(!$("#q").value.trim())closeFind();seekSpots();clearTimeout(deb);deb=setTimeout(()=>load(was),200)};
 $("#q").onkeydown=e=>{if(e.isComposing||e.keyCode===229)return;if(e.key==="Enter"&&$("#q").value.trim()&&page!=="files"&&page!=="lib"&&!inTrash()){e.preventDefault();runFulltext()}};
@@ -6065,7 +6077,7 @@ function libProjMenu(e,p){
   const list=[
     ["打开项目",()=>{goHash(libHashOf(p.cwd||"__none__",""))}],
     p.cwd&&["在这里新对话",()=>fresh(p.cwd,libKindFor(p.cwd))],
-    !PHONE&&p.cwd&&["在访达中显示目录",()=>diskDo("reveal",p.cwd)],
+    !PHONE&&p.cwd&&["在"+FM()+"中显示目录",()=>diskDo("reveal",p.cwd)],
   ].filter(Boolean);
   popMenu(e,list)}
 function libSetAlbumMenu(e,s){
@@ -6080,7 +6092,7 @@ function libItemMenu(e,it,pool){
   const list=[
     !it.missing&&["打开",()=>libOpen(it,pool)],
     !PHONE&&!it.missing&&["用默认程序打开",()=>diskDo("view",it.path)],
-    !PHONE&&!it.missing&&["在访达中显示",()=>diskDo("reveal",it.path)],
+    !PHONE&&!it.missing&&["在"+FM()+"中显示",()=>diskDo("reveal",it.path)],
     ["复制路径",()=>copyText(it.path,"已复制路径")],
     !it.missing&&canAttach()&&["加到输入框",()=>{attach(view,[{name:it.name,size:it.size,dir:false,path:it.path}]);$("#text").focus()}],
     it.sid&&["看来源对话",()=>{goHash(it.sid)}],
@@ -6116,7 +6128,7 @@ function drawLibBar(){
   const pool=libIsAlbumMode()?libRecent:libItems;
   const ids=[...libSel],one=n===1?pool.find(x=>x.id===ids[0]):null;
   const bSet=el("button","btn","加入合集");bSet.onclick=e=>libSetMenu(e,ids,one?one.sets:[]);
-  const bRev=!PHONE&&one&&!one.missing?el("button","btn","在访达中显示"):null;if(bRev)bRev.onclick=()=>diskDo("reveal",one.path);
+  const bRev=!PHONE&&one&&!one.missing?el("button","btn","在"+FM()+"中显示"):null;if(bRev)bRev.onclick=()=>diskDo("reveal",one.path);
   const bHide=el("button","btn del","移出");bHide.onclick=()=>libHide(ids);
   const bOff=el("button","btn","取消");bOff.onclick=()=>{libSel.clear();libAnchor=null;drawLib(true);drawLibBar()};
   bar.replaceChildren(el("b","","已选 "+n+" 个"),bSet,...(bRev?[bRev]:[]),bHide,bOff)}
@@ -6297,7 +6309,7 @@ function drawLib(force=false){
   else if(libTotal===0&&!libItems.length&&!libRecent.length){
     const hasFilter=!!(libTab||libCwd||libSet||qVal);
     if(hasFilter){out.push(el("p","empty","没有符合条件的文件"))}
-    else{const emp=el("div","lib-empty");emp.append(el("b","","资料空间还是空的"),el("span","","AI 对话生成的图片、表格、文档、幻灯片、网页、音视频和安装包会自动汇总到这里。你也可以把访达里的文件直接拖到这一页，或点右上角 ⋯ 手动添加。"));out.push(emp)}
+    else{const emp=el("div","lib-empty");emp.append(el("b","","资料空间还是空的"),el("span","","AI 对话生成的图片、表格、文档、幻灯片、网页、音视频和安装包会自动汇总到这里。你也可以把"+FM()+"里的文件直接拖到这一页，或点右上角 ⋯ 手动添加。"));out.push(emp)}
   }else if(libIsAlbumMode()){
     /* 1. 最近生成（单行不折行） */
     if(libRecent.length){

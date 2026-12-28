@@ -22,6 +22,7 @@ import library
 import look
 import naming
 import nap
+import osapi
 import phone
 import pi
 import prefs
@@ -48,6 +49,7 @@ def clean_env(env=None):
 
 clean_env()
 
+WIN = sys.platform == "win32"
 HERE = Path(__file__).resolve().parent
 HOME = Path.home()
 PROJECTS = HOME / ".claude/projects"
@@ -280,9 +282,14 @@ def scan():
     if changed:
         tmp = CACHE.with_suffix(".tmp")
         fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-        with os.fdopen(fd, "w") as f:
-            json.dump({"version": CACHE_VERSION, "files": cache, "agy": agy_cache, "pi": pi_cache, "dsh": dsh_cache}, f, ensure_ascii=False)
-        tmp.replace(CACHE)
+        if WIN:
+            with os.fdopen(fd, "w", encoding="utf-8") as f:
+                json.dump({"version": CACHE_VERSION, "files": cache, "agy": agy_cache, "pi": pi_cache, "dsh": dsh_cache}, f, ensure_ascii=False)
+            osapi.replace_retry(tmp, CACHE)
+        else:
+            with os.fdopen(fd, "w") as f:
+                json.dump({"version": CACHE_VERSION, "files": cache, "agy": agy_cache, "pi": pi_cache, "dsh": dsh_cache}, f, ensure_ascii=False)
+            tmp.replace(CACHE)
 
 
 def scan_dsh():
@@ -410,12 +417,40 @@ def running(strict=False):
         run_dir = RUNNING if aid == "claude" else root / "sessions"
         for p in run_dir.glob("*.json"):
             try:
-                d = json.loads(p.read_text())
+                d = json.loads(p.read_text(encoding="utf-8") if WIN else p.read_text())
+                if WIN:
+                    d["_agent"] = aid
+                    d["_written"] = p.stat().st_mtime
                 found[int(d["pid"])] = d
             except (OSError, ValueError, KeyError, TypeError):
                 continue
     if not found:
         return {}
+    if WIN:
+        try:
+            pmap = {x["pid"]: x for x in osapi.procs(fresh=strict) if x["pid"]}
+            if strict and not pmap:
+                raise OSError("进程列表不可用")
+        except OSError:
+            if strict:
+                raise RuntimeError("暂时确认不了它是不是还在运行，稍后再试")
+            return {}
+        cmds_low = {c.lower().removesuffix(".exe").removesuffix(".cmd").removesuffix(".bat") for c in cmds}
+        result = {}
+        for pid, d in found.items():
+            info = pmap.get(pid)
+            if not info:
+                continue
+            exe = (info.get("name") or "").lower().removesuffix(".exe")
+            cmd = info.get("cmdline") or ""
+            if exe in cmds_low or exe == "node" and re.search(r"[\\/]claude-code[\\/]cli\.js(?:\"|\s|$)", cmd, re.I):
+                result[d.get("sessionId")] = {
+                    "pid": pid, "tty": "??", "since": d.get("startedAt") or 0, "status": d.get("status") or "",
+                    "name": "" if d.get("nameSource") == "derived" else d.get("name") or "",
+                    "job": d.get("jobId") if d.get("kind") == "bg" else None,
+                    "start": info.get("start") or 0.0, "agent": d["_agent"], "written": d["_written"],
+                }
+        return result
     try:
         r = subprocess.run(["ps", "-o", "pid=,tty=,command=", "-p", ",".join(map(str, found))],
                            capture_output=True, text=True, errors="replace", timeout=10)
@@ -440,8 +475,10 @@ def running(strict=False):
     return result
 
 
-def _running_strict(fn):
+def _running_strict(fn, sid=None):
     try:
+        if WIN and fn in (agy.running, codex.running):
+            return fn(strict=True, sid=sid)
         return fn(strict=True)
     except (RuntimeError, OSError, sqlite3.Error, subprocess.TimeoutExpired):
         raise Fail("暂时确认不了它是不是还在运行，稍后再试")
@@ -450,6 +487,12 @@ def _running_strict(fn):
 def project_dir(path, s):
     """恢复对话必须回到它所属的项目目录：优先取与存储目录名对应的 cwd。"""
     folder = Path(path).parent.name
+    if WIN:
+        fl = folder.casefold()
+        for c in s["cwds"]:
+            if re.sub(r"[^a-zA-Z0-9]", "-", c.rstrip("\\/")).casefold() == fl or re.sub(r"[^a-zA-Z0-9]", "-", c).casefold() == fl:
+                return c
+        return s["cwds"][0] if s["cwds"] else ""
     for c in s["cwds"]:
         if re.sub(r"[^a-zA-Z0-9]", "-", c) == folder:
             return c
@@ -475,7 +518,7 @@ def no_image(t):
 
 def marks():
     try:
-        return json.loads(MARKS.read_text())
+        return json.loads(MARKS.read_text(encoding="utf-8") if WIN else MARKS.read_text())
     except FileNotFoundError:
         return {}
     except (OSError, ValueError):
@@ -484,6 +527,10 @@ def marks():
 
 def write_marks(all_marks):
     tmp = MARKS.with_suffix(".tmp")
+    if WIN:
+        tmp.write_text(json.dumps(all_marks, ensure_ascii=False), encoding="utf-8")
+        osapi.replace_retry(tmp, MARKS)
+        return
     tmp.write_text(json.dumps(all_marks, ensure_ascii=False))
     tmp.replace(MARKS)
 
@@ -563,7 +610,7 @@ def make_row(path, s, run=None, kind="claude", sid=None, mark=None):
     cwd = project_dir(path, s)
     name = (mark or {}).get("name") or ""
     title = name or s["custom"] or (run or {}).get("name") or s["title"] or plain(s["first"])[:40] or "（无标题）"
-    return {"id": sid or Path(path).stem, "kind": kind, "title": title, "named": bool(name), "cwd": cwd.replace(str(HOME), "~", 1),
+    return {"id": sid or Path(path).stem, "kind": kind, "title": title, "named": bool(name), "cwd": osapi.win_short(cwd, str(HOME)) if WIN else cwd.replace(str(HOME), "~", 1),
             "project": Path(cwd).name if cwd else "", "intro": no_image(s["first"]), "prompt": no_image(s["prompt"]),
             "reply": plain(s["reply"])[:1500], "ts": s["ts"], "start": s["start"], "turns": s["turns"], "auto": s["auto"],
             "running": bool(run), "since": (run or {}).get("since", 0), "bg": bool((run or {}).get("job")), "status": (run or {}).get("status", ""), "model": model_now(sid, s) if kind in ("pi", "dsh") else s.get("model") or "", "missing": not (cwd and os.path.isdir(cwd))}
@@ -583,6 +630,8 @@ UNREAD_FULL_SEC = 30
 
 def _probe_run(fn):
     try:
+        if WIN and fn in (agy.running, codex.running):
+            return fn(cached=True), True
         return fn(strict=True), True
     except TypeError:
         try:
@@ -685,7 +734,7 @@ def latest(claude, agy_items, codex_items, pi_items, dsh_items=()):
     talks = sorted((t for t in talks if t[0] and not t[3]["auto"]), key=lambda t: t[0], reverse=True)
     # 目录看最近“新开”的，不看最近有动静的：一直在跑的老对话会把它占住
     cwd = next((c for _, _, k, s in sorted(talks, key=lambda t: t[3]["start"] or "", reverse=True) if (c := project_dir(k, s)) and os.path.isdir(c)), "")
-    out = {"cwd": cwd.replace(str(HOME), "~", 1), "codex": codex.model(), "agy": agy.model(),
+    out = {"cwd": osapi.win_short(cwd, str(HOME)) if WIN else cwd.replace(str(HOME), "~", 1), "codex": codex.model(), "agy": agy.model(),
            "pi": pi.default_model() or next((s.get("model") or "" for _, kind, _, s in talks if kind == "pi" and s.get("model")), ""),
            "dsh": dsh.default_model() or next((s.get("model") or "" for _, kind, _, s in talks if kind == "dsh" and s.get("model")), "")}
     for aid, _ in agents.claude_roots():
@@ -700,10 +749,14 @@ def _write_webopen(data):
     WEBOPEN.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp = tempfile.mkstemp(prefix=".webopen.", dir=str(WEBOPEN.parent))
     try:
-        os.chmod(fd, 0o600)
+        if not WIN:
+            os.chmod(fd, 0o600)
         with os.fdopen(fd, "w", encoding="utf-8") as f:
             json.dump(data, f, ensure_ascii=False)
-        os.replace(tmp, WEBOPEN)
+        if WIN:
+            osapi.replace_retry(tmp, WEBOPEN)
+        else:
+            os.replace(tmp, WEBOPEN)
     except BaseException:
         try:
             os.unlink(tmp)
@@ -983,6 +1036,8 @@ def shared_listing(*args):
             return hit[2]
         began = time.monotonic()
         data = listing(*args)
+        if WIN:
+            data["os"] = "win"
         got = data, hashlib.md5(json.dumps(data, sort_keys=True).encode()).hexdigest()
         _list_last["got"] = (args, began, got)
         return got
@@ -1020,19 +1075,22 @@ def trash_info(sid):
     if not isinstance(sid, str) or not UUID.fullmatch(sid):
         raise Fail("对话编号无效")
     try:
-        info = json.loads((TRASH / sid / "info.json").read_text())
+        if WIN:
+            info = json.loads((TRASH / sid / "info.json").read_text(encoding="utf-8"))
+        else:
+            info = json.loads((TRASH / sid / "info.json").read_text())
     except (OSError, ValueError):
-        raise Fail("废纸篓里找不到这个对话")
+        raise Fail("回收站里找不到这个对话" if WIN else "废纸篓里找不到这个对话")
     info["id"] = sid
     if info.get("kind") in ("agy", "codex"):
         return info
     if info.get("kind") == "pi":
         if not info.get("path") or not pi.is_session_path(info["path"]):
-            raise Fail("废纸篓里的记录不完整")
+            raise Fail("回收站里的记录不完整" if WIN else "废纸篓里的记录不完整")
         return info
     if info.get("kind") == "dsh":
         if not info.get("path") or not dsh.is_source_dir_path(info["path"]):
-            raise Fail("废纸篓里的记录不完整")
+            raise Fail("回收站里的记录不完整" if WIN else "废纸篓里的记录不完整")
         return info
     path = Path(info["path"])
     aid = None
@@ -1040,7 +1098,7 @@ def trash_info(sid):
         pp = Path(os.path.realpath(path.parent.parent))
         aid = next((a for a, proj in claude_project_dirs() if pp == Path(os.path.realpath(proj))), None)
     if not aid:
-        raise Fail("废纸篓里的记录不完整")
+        raise Fail("回收站里的记录不完整" if WIN else "废纸篓里的记录不完整")
     info["kind"] = aid
     return info
 
@@ -1360,7 +1418,10 @@ def is_pi_id(sid):
     p = TRASH / sid / "info.json"
     if p.is_file():
         try:
-            return json.loads(p.read_text()).get("kind") == "pi"
+            if WIN:
+                return json.loads(p.read_text(encoding="utf-8")).get("kind") == "pi"
+            else:
+                return json.loads(p.read_text()).get("kind") == "pi"
         except (OSError, ValueError):
             pass
     return False
@@ -1374,7 +1435,10 @@ def is_dsh_id(sid):
     p = TRASH / sid / "info.json"
     if p.is_file():
         try:
-            return json.loads(p.read_text()).get("kind") == "dsh"
+            if WIN:
+                return json.loads(p.read_text(encoding="utf-8")).get("kind") == "dsh"
+            else:
+                return json.loads(p.read_text()).get("kind") == "dsh"
         except (OSError, ValueError):
             pass
     return False
@@ -1432,6 +1496,8 @@ cards, answering = {}, threading.Lock()  # 对话编号 -> (什么时候看的, 
 
 def ask_tty(sid):
     """等你确认的对话开在哪个终端窗口；不在“终端”App 里、或分不清是哪个，返回空。"""
+    if WIN:
+        return ""
     run = next((x[sid] for x in live_all() if sid in x), None)
     return "/dev/" + run["tty"] if run and run.get("status") == "waiting" and run.get("tty") not in (None, "", "??") else ""
 
@@ -1499,6 +1565,8 @@ def answer(d, far=False):
                         raise Fail("没能选中这一项，请到终端里处理")
                 t.key("\r")
             except OSError:
+                if WIN and isinstance(sys.exception(), term.InputError):
+                    raise Fail(str(sys.exception()))
                 raise Fail("这个对话已经结束")
         elif osa(TYPE, dev, keys) != "ok":  # 方向键和回车一次送进去，不会多出一个回车误答下一个提问
             raise Fail("终端窗口找不到了，请到终端里处理")
@@ -1726,6 +1794,8 @@ PEEK = LOOK.replace("on run argv\n", 'on run argv\n  if application "Terminal" i
 
 
 def osa(script, *args):
+    if WIN:
+        raise Fail("Windows 不支持直接控制外部终端窗口")
     try:
         r = subprocess.run(["osascript", "-", *args], input=script, capture_output=True, text=True, timeout=60)
     except subprocess.TimeoutExpired:
@@ -1738,7 +1808,20 @@ def osa(script, *args):
 
 
 def act_codex(sid, action, skip):
-    run = codex.running().get(sid)
+    run = _running_strict(codex.running, sid).get(sid) if WIN else codex.running().get(sid)
+    if WIN:
+        if action == "open" and run:
+            if run["app"]:
+                osapi.open_path("codex://threads/" + sid)
+                return "已在 ChatGPT App 里打开"
+            raise Fail("这个对话正在外部终端运行，请手动切换窗口")
+        archived, cwd = codex.exists(sid)
+        if archived:
+            raise Fail("这个对话已归档，请先恢复")
+        if not os.path.isdir(cwd):
+            raise Fail("原目录已不存在：" + cwd)
+        osapi.open_terminal(agents.argv("codex", codex.args(sid if action == "open" else None, skip)), cwd, env=agents.proxy_env("codex"))
+        return "已在新终端继续对话" if action == "open" else "已新开对话"
     if action == "open" and run:
         if run["app"]:
             subprocess.run(["open", "codex://threads/" + sid], timeout=20)
@@ -1785,6 +1868,8 @@ def origin(d):
     files = d.get("files")
     if d.get("from") not in ("paste", "drag") or not isinstance(files, list):
         raise Fail("请求无效")
+    if WIN:
+        return [None] * len(files)
     try:
         r = subprocess.run(["osascript", "-l", "JavaScript", "-", d["from"]], input=ORIGIN, capture_output=True, text=True, timeout=4)
         paths = json.loads(r.stdout or "[]")
@@ -1806,6 +1891,8 @@ def origin(d):
 
 def new_file(name):
     name = re.sub(r"[\x00-\x1f\x7f/:\\]", "_", os.path.basename(name)).strip().lstrip(".")[-120:] or "文件"
+    if WIN and (osapi.win_valid_name(name) or not osapi.win_plain(FILES, fixed=True)):
+        raise Fail("文件路径无效")
     FILES.mkdir(mode=0o700, exist_ok=True)
     box = FILES / (time.strftime("%Y%m%d-%H%M%S-") + secrets.token_hex(3))
     box.mkdir(mode=0o700)
@@ -1818,10 +1905,15 @@ def split_files(files):
     if not isinstance(files, list) or len(files) > 50:
         raise Fail("一次最多带 50 个文件")
     for p in files:
+        if WIN and not osapi.win_plain(p):
+            raise Fail("文件路径无效")
         if not isinstance(p, str) or not os.path.isabs(p) or re.search(r"[\x00-\x1f]", p) or not os.path.exists(p):
             raise Fail("文件已经不在了：" + str(p))
         ext = Path(p).suffix.lower()
         if ext in CONVERT and os.path.isfile(p):
+            if WIN:
+                others.append(p)
+                continue
             to = new_file(Path(p).stem + ".jpg")
             try:
                 ok = subprocess.run(["/usr/bin/sips", "-s", "format", "jpeg", p, "--out", str(to)], capture_output=True, timeout=30).returncode == 0
@@ -1858,17 +1950,44 @@ def web_start(sid, cwd, args, kind="claude", known=True, first=""):
 
 def web_begin(sid, cwd, args, text, images, kind="claude"):
     tasks.mark_web(sid)
+    if WIN and isinstance(term.plat.resolve(args[:1], term.agent_env(kind)), term.plat.Batch):
+        # 侧聊的设置是固定 JSON，提示词则等 Claude 空闲再送入。
+        tmp = None
+        if "--settings" in args:
+            tmp = tempfile.TemporaryDirectory()
+            path = Path(tmp.name) / "settings.json"
+            i = args.index("--settings") + 1
+            path.write_text(args[i], encoding="utf-8")
+            args = [*args[:i], str(path), *args[i+1:]]
+        t = web_start(sid, cwd, args, kind)
+        t._settings = tmp
+        t.later(text, images)
+        return
     if images:
         web_start(sid, cwd, args, kind).later(text, images)
     else:
         web_start(sid, cwd, [*args, "--", text], kind)
 
 
+def _stop_job(sid, kind, run):
+    job = run.get("job")
+    fresh = _running_strict(running)
+    if (not isinstance(job, str) or not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_-]*", job)
+            or [k for k, r in fresh.items() if r.get("job") == job] != [sid]
+            or not run.get("start") or fresh[sid].get("start") != run["start"] or fresh[sid]["pid"] != run["pid"]
+            or fresh[sid].get("agent") != kind or fresh[sid].get("written", 0) < run["start"]):
+        raise Fail("无法确认后台任务，请手动退出")
+    usage.shell(agents.argv(kind, ["claude", "stop", job]), 30, aid=kind)
+
+
 def take_back(sid, run, kind="claude"):
     """对话被转成了 Claude 的后台代理：空闲时用官方命令停掉（记录保留），好在网页里接上。"""
     if run["status"] != "idle":  # 包括 shell：话说完了，但后台命令还在跑
         raise Fail("这个对话正在后台执行，等它做完再发")
-    usage.shell(agents.argv(kind, ["claude", "stop", run["job"]]), 30)
+    if WIN:
+        _stop_job(sid, kind, run)
+    else:
+        usage.shell(agents.argv(kind, ["claude", "stop", run["job"]]), 30)
     for _ in range(30):
         if sid not in running():
             return
@@ -2053,6 +2172,8 @@ def press_on(dev, text):
 
 def say_tty(sid, kind, run, text, images):
     """对话正开在“终端”App 里：把话直接送进那个窗口，不抢焦点。"""
+    if WIN:
+        raise Fail("Windows 暂不支持直接向外部终端发送内容，请到外部终端继续")
     if run.get("app"):
         raise Fail("这个对话正在 ChatGPT App 里开着，请在那边继续")
     if run["status"] == "waiting":
@@ -2089,11 +2210,16 @@ def say_other(sid, kind, text, skip, images):
         try:
             t.say(with_paths(text, images))
         except OSError:
+            if WIN and isinstance(sys.exception(), term.InputError):
+                raise Fail(str(sys.exception()))
             raise Fail("这个对话刚刚结束，请再发一次")
         drop_lost(sid)
         unread.clear(sid)
         return sid
-    run = (codex if kind == "codex" else pi if kind == "pi" else dsh if kind == "dsh" else agy).running().get(sid)
+    if WIN and kind in ("agy", "codex"):
+        run = _running_strict(codex.running if kind == "codex" else agy.running, sid).get(sid)
+    else:
+        run = (codex if kind == "codex" else pi if kind == "pi" else dsh if kind == "dsh" else agy).running().get(sid)
     if run:
         say_tty(sid, kind, run, text, images)
         drop_lost(sid)
@@ -2173,7 +2299,7 @@ def say(sid, text, skip, files=None):
             aside, fork = side.of(sid), False
             if aside and not claude_file(sid):
                 if (TRASH / sid).exists():
-                    raise Fail("这个侧聊在废纸篓里，恢复后才能接着聊")
+                    raise Fail("这个侧聊在回收站里，恢复后才能接着聊" if WIN else "这个侧聊在废纸篓里，恢复后才能接着聊")
                 fork = True
             path = path_of(aside["parent"] if fork else sid)
             kind = claude_agent_of(path) or "claude"
@@ -2209,6 +2335,8 @@ def say(sid, text, skip, files=None):
     try:
         t.say(text, images)
     except OSError:
+        if WIN and isinstance(sys.exception(), term.InputError):
+            raise Fail(str(sys.exception()))
         raise Fail("这个对话刚刚结束，请再发一次")
     drop_lost(asked, sid)
     unread.clear(asked, sid)
@@ -2263,7 +2391,10 @@ def _turn_busy(sid, kind):
     if t:
         return t.info().get("status") in ("busy", "waiting", "")
     fam = agents.family(kind) or kind
-    run = (codex.running() if fam == "codex" else pi.running() if fam == "pi" else dsh.running() if fam == "dsh" else agy.running() if fam == "agy" else running()).get(sid)
+    if WIN and fam in ("agy", "codex"):
+        run = _running_strict(codex.running if fam == "codex" else agy.running, sid).get(sid)
+    else:
+        run = (codex.running() if fam == "codex" else pi.running() if fam == "pi" else dsh.running() if fam == "dsh" else agy.running() if fam == "agy" else running()).get(sid)
     return bool(run and run.get("status") in ("busy", "waiting"))
 
 
@@ -2276,7 +2407,7 @@ def branch_chat(sid, at, mode):
     if mode not in ("edit", "new") or not isinstance(at, str) or not at.strip():
         raise Fail("请求无效")
     if (TRASH / sid).exists():
-        raise Fail("废纸篓里的对话不能分出分支，请先恢复")
+        raise Fail("回收站里的对话不能分出分支，请先恢复" if WIN else "废纸篓里的对话不能分出分支，请先恢复")
     at = at.strip()
 
     def run():
@@ -2355,7 +2486,10 @@ def web_new(cwd, text, skip, files=None, model="", kind="claude"):
     pi_model = check_pi_model(model) if kind == "pi" else ""
     dsh_model = check_dsh_model(model) if kind == "dsh" else ""
     text, images = message(text, files)
-    cwd = os.path.expanduser(cwd) if isinstance(cwd, str) else ""
+    if WIN:
+        cwd = disk.full(cwd)
+    else:
+        cwd = os.path.expanduser(cwd) if isinstance(cwd, str) else ""
     if not os.path.isabs(cwd) or not os.path.isdir(cwd):
         raise Fail("目录不存在：" + (cwd or "未选择"))
     sid = str(uuid.uuid4())
@@ -2377,7 +2511,10 @@ def web_new(cwd, text, skip, files=None, model="", kind="claude"):
 def shell(d):
     """网页里的普通终端：open 在某个文件夹里开一个，close 关掉（里面有程序在跑时先问）。"""
     if d.get("do") == "open":
-        cwd = os.path.expanduser(d["cwd"]) if isinstance(d.get("cwd"), str) else ""
+        if WIN:
+            cwd = disk.full(d.get("cwd"))
+        else:
+            cwd = os.path.expanduser(d["cwd"]) if isinstance(d.get("cwd"), str) else ""
         if not os.path.isabs(cwd) or not os.path.isdir(cwd):
             raise Fail("目录不存在：" + (cwd or "未选择"))
         sid = str(uuid.uuid4())
@@ -2408,6 +2545,8 @@ def web_key(d):
     try:
         web_term(d.get("id")).key(data.encode())
     except OSError:
+        if WIN and isinstance(sys.exception(), term.InputError):
+            raise Fail(str(sys.exception()))
         raise Fail("这个对话已经结束")
     return ""
 
@@ -2484,7 +2623,10 @@ def nap_once(now=None):
 
 def theme():
     try:
-        return str(json.loads(SETTINGS.read_text()).get("theme") or "dark")
+        if WIN:
+            return str(json.loads(SETTINGS.read_text(encoding="utf-8")).get("theme") or "dark")
+        else:
+            return str(json.loads(SETTINGS.read_text()).get("theme") or "dark")
     except (OSError, ValueError, AttributeError):
         return "dark"
 
@@ -2496,6 +2638,9 @@ def act(sid, action, skip, model=""):
         raise Fail("对话编号无效")
     t = term.of(sid) if action == "open" else None
     if t:  # 网页里开着的：终端接进同一个画面，网页照常能用
+        if WIN:
+            osapi.open_terminal([sys.executable, "-X", "utf8", "-I", str(Path(term.__file__).resolve()), "attach", sid], t.cwd)
+            return "已在终端打开，两边可以同时用"
         if any(g["tty"] and osa(JUMP, g["tty"]) == "ok" for g in list(t.guests)):
             return "已跳转到终端"
         osa(OPEN, shlex.join([sys.executable, "-I", str(Path(term.__file__).resolve()), "attach", sid]))
@@ -2516,8 +2661,42 @@ def act(sid, action, skip, model=""):
             hit = ("", dict(dsh_cache[sid]))
     if not hit or not hit[1]:
         raise Fail("找不到这个对话，可能已被清理")
-    run = (agy.running() if is_agy else pi.running() if is_pi else dsh.running() if is_dsh else running()).get(sid)
+    if WIN and is_agy:
+        run = _running_strict(agy.running, sid).get(sid)
+    else:
+        run = (agy.running() if is_agy else pi.running() if is_pi else dsh.running() if is_dsh else running()).get(sid)
     kind = "agy" if is_agy else "pi" if is_pi else "dsh" if is_dsh else (claude_agent_of(hit[0]) or "claude")
+    if WIN:
+        if action == "open" and run and run.get("job"):
+            osapi.open_terminal(agents.argv(kind, ["claude", "attach", run["job"]]), str(HOME), env=agents.proxy_env(kind))
+            return "已在新终端打开"
+        if action == "open" and run:
+            raise Fail("这个对话正在外部终端运行，请手动切换窗口")
+        if is_dsh and action == "open" and dsh.is_locked(sid):
+            raise Fail("这个对话正在 DeepSeek Harness 里打开")
+        cwd = project_dir(*hit)
+        if not cwd or not os.path.isdir(cwd):
+            raise Fail("原目录已不存在：" + (cwd or "未知"))
+        if is_agy:
+            cmd = agents.argv("agy", agy.args(sid if action == "open" else None, skip))
+        elif is_pi:
+            use_model = wanted.get(sid, "") if action == "open" else model
+            check_pi_model(use_model)
+            cmd = agents.argv("pi", pi.args(sid if action == "open" else None, skip, "", use_model))
+        elif is_dsh:
+            use_model = wanted.get(sid, "") if action == "open" else model
+            check_dsh_model(use_model)
+            cmd = agents.argv("dsh", dsh.args(sid if action == "open" else None, skip, "", use_model, new=(action != "open")))
+        else:
+            extra = ["--resume", sid] if action == "open" else []
+            if kind == "claude":
+                use_model = wanted.get(sid, "") if action == "open" else model
+                extra += model_args(use_model)
+            cmd = claude_args(skip, *extra, kind=kind)
+        osapi.open_terminal(cmd, cwd, env=agents.proxy_env(kind))
+        if action == "open":
+            wanted.pop(sid, None)
+        return "已在新终端继续对话" if action == "open" else "已新开对话"
     if action == "open" and run and run.get("job"):
         osa(OPEN, shlex.join(agents.argv(kind, ["claude", "attach", run["job"]])))
         return "已在新终端打开"
@@ -2579,6 +2758,26 @@ def new_term(cwd, skip, model, kind="claude", text="", files=None):
     if not os.path.isdir(p):
         raise Fail("目录不存在：" + p)
     fam = agents.family(kind)
+    if WIN:
+        if fam == "claude":
+            extra = model_args(model) if kind == "claude" else []
+            cmd = claude_args(skip, *extra, kind=kind)
+        elif kind == "pi":
+            pi_model = check_pi_model(model)
+            text, images = message(text, files) if files or isinstance(text, str) and text.strip() else ("", [])
+            cmd = agents.argv("pi", pi.args(None, skip, with_paths(text, images), pi_model, new=True))
+        elif kind == "dsh":
+            dsh_model = check_dsh_model(model)
+            text, images = message(text, files) if files or isinstance(text, str) and text.strip() else ("", [])
+            cmd = agents.argv("dsh", dsh.args(None, skip, with_paths(text, images), dsh_model, new=True))
+        else:
+            text, images = message(text, files) if files or isinstance(text, str) and text.strip() else ("", [])
+            if kind == "agy":
+                cmd = agents.argv("agy", agy.args(None, skip, with_paths(text, images)))
+            else:
+                cmd = agents.argv("codex", codex.args(None, skip, text, images))
+        osapi.open_terminal(cmd, p, env=agents.proxy_env(kind))
+        return "已在新终端打开"
     if fam == "claude":
         extra = model_args(model) if kind == "claude" else []
         line = shlex.join(claude_args(skip, *extra, kind=kind))
@@ -2622,6 +2821,13 @@ def forget(sid, path=None):
 def gone(pid, wait):
     """等进程退出，最多等 wait 秒。"""
     end = time.time() + wait
+    if WIN:
+        while True:
+            if not osapi.alive(pid):
+                return True
+            if time.time() > end:
+                return False
+            time.sleep(.1)
     while True:
         try:
             os.kill(pid, 0)
@@ -2641,29 +2847,36 @@ def force_end(sid):
         t.stop()
         _live["at"] = 0
     look = codex.running if is_codex_id(sid) else agy.running if sid in agy_cache else pi.running if is_pi_id(sid) else dsh.running if is_dsh_id(sid) else running
-    live = look()
+    live = _running_strict(look, sid) if WIN else look()
     run = live.get(sid)
     if not run:
         return
     if run.get("app"):
         raise Fail("这个对话在 ChatGPT App 里开着，强行结束会把整个 App 关掉，请在 App 里关掉它再删除")
     if run.get("job"):
-        usage.shell(agents.argv(kind_of(sid), ["claude", "stop", run["job"]]), 30)
+        if WIN:
+            _stop_job(sid, kind_of(sid), run)
+        else:
+            usage.shell(agents.argv(kind_of(sid), ["claude", "stop", run["job"]]), 30)
     else:
         pid = run.get("pid") or 0
         if pid <= 1 or pid == os.getpid() or look is codex.running and run["tty"] == "??" and run["near"] or any(r.get("pid") == pid for k, r in live.items() if k != sid):
             raise Fail("分不清它是哪个进程，怕误关别的对话，没有强制结束。请到终端里退出它再删除")
-        for sig, wait in ((signal.SIGTERM, 4), (signal.SIGHUP, 2), (signal.SIGKILL, 2)):
-            try:
-                os.kill(pid, sig)
-            except ProcessLookupError:
-                break
-            except OSError as e:
-                raise Fail(f"没能结束它：{e}")
-            if gone(pid, wait):
-                break
+        if WIN:
+            # 锁文件也会被杀软、索引服务占用，登记文件和 cwd 也不能证明进程属于此会话。
+            raise Fail("无法确认外部进程归属，请先在终端里退出再删除")
+        else:
+            for sig, wait in ((signal.SIGTERM, 4), (signal.SIGHUP, 2), (signal.SIGKILL, 2)):
+                try:
+                    os.kill(pid, sig)
+                except ProcessLookupError:
+                    break
+                except OSError as e:
+                    raise Fail(f"没能结束它：{e}")
+                if gone(pid, wait):
+                    break
     _live["at"] = 0
-    if sid in look():
+    if sid in (_running_strict(look, sid) if WIN else look()):
         raise Fail("没能结束它，请到终端里退出再删除")
 
 
@@ -2674,7 +2887,7 @@ def delete(sid):
     if not isinstance(sid, str) or not UUID.fullmatch(sid):
         raise Fail("对话编号无效")
     if (TRASH / sid).exists() and not is_codex_id(sid):
-        raise Fail("废纸篓里已有同一个对话，请先处理那一份")
+        raise Fail("回收站里已有同一个对话，请先处理那一份" if WIN else "废纸篓里已有同一个对话，请先处理那一份")
     force_end(sid)
     if isinstance(sid, str) and sid in agy_cache:
         return delete_agy(sid)
@@ -2700,7 +2913,7 @@ def delete(sid):
         raise Fail("这个对话是链接文件，不能删除")
     box, extra = TRASH / sid, path.with_suffix("")
     if box.exists():
-        raise Fail("废纸篓里已有同一个对话，请先处理那一份")
+        raise Fail("回收站里已有同一个对话，请先处理那一份" if WIN else "废纸篓里已有同一个对话，请先处理那一份")
     with lock:
         scan()
         summary = dict(cache.get(str(path)) or blank())
@@ -2710,7 +2923,10 @@ def delete(sid):
     dst = box / path.name
     moved_main = False
     try:
-        (box / "info.json").write_text(json.dumps({"kind": kind, "path": str(path), "deleted": time.time(), "summary": summary}, ensure_ascii=False))
+        if WIN:
+            (box / "info.json").write_text(json.dumps({"kind": kind, "path": str(path), "deleted": time.time(), "summary": summary}, ensure_ascii=False), encoding="utf-8")
+        else:
+            (box / "info.json").write_text(json.dumps({"kind": kind, "path": str(path), "deleted": time.time(), "summary": summary}, ensure_ascii=False))
         shutil.move(str(path), str(dst))
         moved_main = True
         if extra.is_dir() and not extra.is_symlink():
@@ -2726,7 +2942,7 @@ def delete(sid):
             raise Fail(f"删除失败，已放回原位：{e}" if moved_main else f"删除失败：{e}")
         raise Fail(f"删除失败：{e}")
     forget(sid, path)
-    return "已移到废纸篓"
+    return "已移到回收站" if WIN else "已移到废纸篓"
 
 
 def delete_pi(sid):
@@ -2741,7 +2957,7 @@ def delete_pi(sid):
         raise Fail("这个对话是链接文件，不能删除")
     box = TRASH / sid
     if box.exists():
-        raise Fail("废纸篓里已有同一个对话，请先处理那一份")
+        raise Fail("回收站里已有同一个对话，请先处理那一份" if WIN else "废纸篓里已有同一个对话，请先处理那一份")
     with lock:
         scan()
         summary = dict(pi_cache.get(sid) or blank())
@@ -2750,7 +2966,10 @@ def delete_pi(sid):
     dst = box / f"{sid}.jsonl"
     moved = False
     try:
-        (box / "info.json").write_text(json.dumps({"kind": "pi", "path": str(path), "deleted": time.time(), "summary": summary}, ensure_ascii=False))
+        if WIN:
+            (box / "info.json").write_text(json.dumps({"kind": "pi", "path": str(path), "deleted": time.time(), "summary": summary}, ensure_ascii=False), encoding="utf-8")
+        else:
+            (box / "info.json").write_text(json.dumps({"kind": "pi", "path": str(path), "deleted": time.time(), "summary": summary}, ensure_ascii=False))
         shutil.move(str(path), str(dst))
         moved = True
     except OSError as e:
@@ -2762,14 +2981,14 @@ def delete_pi(sid):
         shutil.rmtree(box, ignore_errors=True)
         raise Fail(f"删除失败，已放回原位：{e}")
     forget(sid)
-    return "已移到废纸篓"
+    return "已移到回收站" if WIN else "已移到废纸篓"
 
 
 def restore_pi(sid, info):
     path, box = Path(info["path"]), TRASH / sid
     src = box / f"{sid}.jsonl"
     if not src.exists():
-        raise Fail("废纸篓里找不到这个对话的文件")
+        raise Fail("回收站里找不到这个对话的文件" if WIN else "废纸篓里找不到这个对话的文件")
     if path.exists():
         raise Fail("原位置已有同一个对话，没有恢复")
     try:
@@ -2797,7 +3016,7 @@ def delete_dsh(sid):
         raise Fail("这个对话是链接目录，不能删除")
     box = TRASH / sid
     if box.exists():
-        raise Fail("废纸篓里已有同一个对话，请先处理那一份")
+        raise Fail("回收站里已有同一个对话，请先处理那一份" if WIN else "废纸篓里已有同一个对话，请先处理那一份")
     with lock:
         scan()
         summary = dict(dsh_cache.get(sid) or blank())
@@ -2807,7 +3026,10 @@ def delete_dsh(sid):
     dst_dir = box / "session"
     moved = False
     try:
-        (box / "info.json").write_text(json.dumps({"kind": "dsh", "path": str(src_dir), "deleted": time.time(), "summary": summary}, ensure_ascii=False))
+        if WIN:
+            (box / "info.json").write_text(json.dumps({"kind": "dsh", "path": str(src_dir), "deleted": time.time(), "summary": summary}, ensure_ascii=False), encoding="utf-8")
+        else:
+            (box / "info.json").write_text(json.dumps({"kind": "dsh", "path": str(src_dir), "deleted": time.time(), "summary": summary}, ensure_ascii=False))
         if mirror_p and mirror_p.is_file():
             shutil.copy2(str(mirror_p), str(box / f"{sid}.jsonl"))
         shutil.move(str(src_dir), str(dst_dir))
@@ -2822,14 +3044,14 @@ def delete_dsh(sid):
         raise Fail(f"删除失败，已放回原位：{e}")
     dsh.remove_mirror(sid)
     forget(sid)
-    return "已移到废纸篓"
+    return "已移到回收站" if WIN else "已移到废纸篓"
 
 
 def restore_dsh(sid, info):
     dst_dir, box = Path(info["path"]), TRASH / sid
     src_dir = box / "session"
     if not src_dir.is_dir():
-        raise Fail("废纸篓里找不到这个对话的文件")
+        raise Fail("回收站里找不到这个对话的文件" if WIN else "废纸篓里找不到这个对话的文件")
     if dst_dir.exists():
         raise Fail("原位置已有同一个对话，没有恢复")
     try:
@@ -2850,7 +3072,7 @@ def delete_codex(sid):
     """Codex 用官方归档：内容留在它自己的库里，管理台只记一笔。"""
     if term.of(sid):
         raise Fail("这个对话正在网页里运行，请先点“结束”再删除")
-    if sid in _running_strict(codex.running):
+    if sid in (_running_strict(codex.running, sid) if WIN else _running_strict(codex.running)):
         raise Fail("这个对话正在打开，请先在终端或 ChatGPT App 里关掉再删除")
     try:
         if not codex.sure(sid, False):
@@ -2863,7 +3085,10 @@ def delete_codex(sid):
         raise Fail("这个对话不在列表里，可能已归档")
     box = TRASH / sid
     box.mkdir(mode=0o700, parents=True, exist_ok=True)
-    (box / "info.json").write_text(json.dumps({"kind": "codex", "path": "", "deleted": time.time(), "summary": summary}, ensure_ascii=False))
+    if WIN:
+        (box / "info.json").write_text(json.dumps({"kind": "codex", "path": "", "deleted": time.time(), "summary": summary}, ensure_ascii=False), encoding="utf-8")
+    else:
+        (box / "info.json").write_text(json.dumps({"kind": "codex", "path": "", "deleted": time.time(), "summary": summary}, ensure_ascii=False))
     err = codex.official("archive", sid)
     try:
         archived = bool(codex.sure(sid, True))
@@ -2873,7 +3098,7 @@ def delete_codex(sid):
         shutil.rmtree(box, ignore_errors=True)
         raise Fail("删除失败：" + err)
     forget(sid)
-    return "已移到废纸篓"
+    return "已移到回收站" if WIN else "已移到废纸篓"
 
 
 def restore_codex(sid):
@@ -2896,11 +3121,11 @@ def restore_codex(sid):
 def delete_agy(sid):
     if term.of(sid):
         raise Fail("这个对话正在网页里运行，请先点“结束”再删除")
-    if sid in _running_strict(agy.running):
+    if sid in (_running_strict(agy.running, sid) if WIN else _running_strict(agy.running)):
         raise Fail("这个对话正在运行，请先在终端里退出再删除")
     box = TRASH / sid
     if box.exists():
-        raise Fail("废纸篓里已有同一个对话，请先处理那一份")
+        raise Fail("回收站里已有同一个对话，请先处理那一份" if WIN else "废纸篓里已有同一个对话，请先处理那一份")
     with lock:
         scan()
         summary = agy.finish(sid, agy_cache.get(sid) or blank(), agy.index().get(sid) or {})
@@ -2910,7 +3135,10 @@ def delete_agy(sid):
     box.mkdir(mode=0o700)
     done = []
     try:
-        (box / "info.json").write_text(json.dumps({"kind": "agy", "path": "", "deleted": time.time(), "summary": summary}, ensure_ascii=False))
+        if WIN:
+            (box / "info.json").write_text(json.dumps({"kind": "agy", "path": "", "deleted": time.time(), "summary": summary}, ensure_ascii=False), encoding="utf-8")
+        else:
+            (box / "info.json").write_text(json.dumps({"kind": "agy", "path": "", "deleted": time.time(), "summary": summary}, ensure_ascii=False))
         for src, name in agy.files(sid):
             if src.exists():
                 shutil.move(str(src), str(box / name))
@@ -2923,7 +3151,7 @@ def delete_agy(sid):
     with lock:
         agy_cache.pop(sid, None)
     forget(sid)
-    return "已移到废纸篓"
+    return "已移到回收站" if WIN else "已移到废纸篓"
 
 
 def restore_agy(sid):
@@ -2974,7 +3202,7 @@ def purge(sids):
     """彻底删除：Claude 和 agy 的文件移到系统废纸篓；Codex 只有官方的永久删除。"""
     kinds = {sid: trash_info(sid).get("kind") for sid in sids}
     if not sids:
-        raise Fail("废纸篓是空的")
+        raise Fail("回收站是空的" if WIN else "废纸篓是空的")
     drop_lost(*sids)
     nap.wake(*sids)
     unread.clear(*sids)
@@ -2999,11 +3227,17 @@ def purge(sids):
                 continue
         shutil.rmtree(TRASH / sid, ignore_errors=True)
     if boxes:
-        try:
-            r = subprocess.run(["/usr/bin/trash", "-s", *map(str, boxes)], capture_output=True, text=True, timeout=60)
-            err = err or (r.stderr or r.stdout if r.returncode else "").strip()[:200]
-        except (OSError, subprocess.TimeoutExpired):
-            err = err or "移到系统废纸篓失败，请重试"
+        if WIN:
+            try:
+                osapi.trash([str(b) for b in boxes])
+            except OSError as e:
+                err = err or str(e)[:640] or "移到回收站失败，请重试"
+        else:
+            try:
+                r = subprocess.run(["/usr/bin/trash", "-s", *map(str, boxes)], capture_output=True, text=True, timeout=60)
+                err = err or (r.stderr or r.stdout if r.returncode else "").strip()[:200]
+            except (OSError, subprocess.TimeoutExpired):
+                err = err or "移到系统废纸篓失败，请重试"
     for s in sids:
         if (TRASH / s).exists():
             continue
@@ -3260,7 +3494,29 @@ class Handler(BaseHTTPRequestHandler):
     def stream_alive(self):
         return True
 
+    def _drain_post(self):
+        # Winsock 在还有请求正文时关闭可能发 RST。拒绝请求时也限时、限量读完。
+        old = self.connection.gettimeout()
+        try:
+            body_left = getattr(self.rfile, "left", None)
+            if body_left is not None and body_left > 0:
+                self._may_keep = False
+            left = body_left if body_left is not None else int(self.headers.get("Content-Length") or 0) - getattr(self, "_read_bytes", 0)
+            end = time.monotonic() + 1
+            while 0 < left <= 20_000_000 and time.monotonic() < end:
+                self.connection.settimeout(max(.01, end - time.monotonic()))
+                chunk = self.rfile.read1(min(left, 65536)) if hasattr(self.rfile, "read1") else self.rfile.read(min(left, 65536))
+                if not chunk:
+                    break
+                left -= len(chunk)
+        except (OSError, ValueError):
+            pass
+        finally:
+            self.connection.settimeout(old)
+
     def send(self, code, body, kind="application/json"):
+        if WIN and self.command == "POST" and hasattr(self, "headers"):
+            self._drain_post()
         data = body if isinstance(body, bytes) else body.encode() if isinstance(body, str) else json.dumps(body, ensure_ascii=False).encode()
         self.send_response(code)
         self.send_header("Content-Type", kind if isinstance(body, bytes) else kind + "; charset=utf-8")
@@ -3285,6 +3541,9 @@ class Handler(BaseHTTPRequestHandler):
         if u.path == "/ping" and self.allowed(False):
             return self.send(200, "claude-sessions", "text/plain")
         if u.path == "/" and self.allowed(False):
+            if WIN:
+                html = (HERE / "index.html").read_text(encoding="utf-8")
+                return self.send(200, html.replace("__TOKEN__", self.page_token()).replace("__THUMB__", self.thumb_token()).replace("__PHONE__", "1" if self.is_phone else "").replace("__PAIR_V2__", "1"), "text/html")
             return self.send(200, (HERE / "index.html").read_text().replace("__TOKEN__", self.page_token()).replace("__THUMB__", self.thumb_token()).replace("__PHONE__", "1" if self.is_phone else "").replace("__PAIR_V2__", "1"), "text/html")
         if u.path in VENDOR and self.allowed(False):
             return self.send(200, (HERE / u.path[1:]).read_bytes(), VENDOR[u.path])
@@ -3448,6 +3707,8 @@ class Handler(BaseHTTPRequestHandler):
         to = None
         try:
             left = int(self.headers.get("Content-Length") or 0)
+            if WIN and left < 0:
+                raise Fail("请求无效")
             if left > 1 << 30:
                 raise Fail("文件超过 1 GB，请直接把文件路径发给 Claude")
             name, for_doc = unquote(self.headers.get("X-Name") or ""), bool(self.headers.get("X-Doc"))
@@ -3457,6 +3718,8 @@ class Handler(BaseHTTPRequestHandler):
                     data = self.rfile.read(min(left, 1 << 20))
                     if not data:
                         raise Fail("上传中断了")
+                    if WIN:
+                        self._read_bytes = getattr(self, "_read_bytes", 0) + len(data)
                     f.write(data)
                     left -= len(data)
             return self.send(200, {"path": str(to), "ref": "images/" + to.name})
@@ -3476,6 +3739,8 @@ class Handler(BaseHTTPRequestHandler):
         if self.path == "/api/quit":
             clear_webopen()
             self.send(200, {"message": "已停止"})
+            if WIN:
+                self.wfile.flush()
             def bye():
                 phone.stop()
                 term.stop_all(quit_keeper=True)
@@ -3487,7 +3752,15 @@ class Handler(BaseHTTPRequestHandler):
                              "/api/say", "/api/start", "/api/key", "/api/size", "/api/stop", "/api/model", "/api/origin", "/api/doc", "/api/doc-delete", "/api/dirs", "/api/disk", "/api/place", "/api/paths", "/api/agents", "/api/lib", "/api/worktree", "/api/shell", "/api/lost", "/api/seen", "/api/nap", "/api/prefs", "/api/phone", "/api/answer"):
             return self.send(404, {"error": "不可用"})
         try:
-            d = json.loads(self.rfile.read(min(int(self.headers.get("Content-Length") or 0), 20_000_000)))
+            if WIN:
+                n = int(self.headers.get("Content-Length") or 0)
+                if not 0 <= n <= 20_000_000:
+                    raise Fail("请求大小无效")
+                body = self.rfile.read(n)
+                self._read_bytes = len(body)
+                d = json.loads(body)
+            else:
+                d = json.loads(self.rfile.read(min(int(self.headers.get("Content-Length") or 0), 20_000_000)))
             if self.path in ("/api/file", "/api/disk") and phone.protected(d.get("path")):
                 return self.send(403, {"error": "不能修改连接资料"})
             if self.path == "/api/agents":
@@ -3601,7 +3874,7 @@ phone.configure(Handler, PORT)
 if __name__ == "__main__":
     clean_env()
     try:
-        saved = json.loads(CACHE.read_text())
+        saved = json.loads(CACHE.read_text(encoding="utf-8") if WIN else CACHE.read_text())
         if saved.get("version") in (3, CACHE_VERSION):
             cache.update(saved["files"])
             agy_cache.update(saved["agy"])
@@ -3610,7 +3883,7 @@ if __name__ == "__main__":
     except (OSError, ValueError, KeyError):
         pass
     try:
-        server = ThreadingHTTPServer(("127.0.0.1", PORT), Handler)
+        server = osapi.make_http_server(("127.0.0.1", PORT), Handler) if WIN else ThreadingHTTPServer(("127.0.0.1", PORT), Handler)
     except OSError as e:
         sys.exit(f"端口 {PORT} 无法使用：{e}")
     term.tools.update(codex=codex, agy=agy, pi=pi, dsh=dsh)

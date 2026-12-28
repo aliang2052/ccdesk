@@ -11,10 +11,16 @@ import hashlib
 from collections import deque
 import select
 import socket
+import sys
 import tempfile
 import threading
 import time
 from contextlib import contextmanager
+from pathlib import Path
+
+import osapi
+
+WIN = sys.platform == "win32"
 
 MAX_PAIRS = 32
 PING = 25
@@ -65,7 +71,18 @@ def _config(d):
 
 
 def read(folder):
+    folder = Path(folder)
     path = folder / "relay.json"
+    if WIN:
+        if not path.exists():
+            return {}
+        try:
+            import phone
+            if not phone._check_private_dir(folder, ("relay.json",)):
+                return {}
+            return _config(json.loads(path.read_text(encoding="utf-8")))
+        except (OSError, ValueError, TypeError, KeyError, Problem, RecursionError):
+            return {}
     try:
         if not path.stat().st_mode & 0o177:
             return _config(json.loads(path.read_text(encoding="utf-8")))
@@ -75,6 +92,24 @@ def read(folder):
 
 
 def atomic(path, data):
+    if WIN:
+        p = Path(path)
+        if not osapi.win_plain(p, fixed=True):
+            raise Problem("文件路径无效")
+        fd, tmp = tempfile.mkstemp(prefix=".new.", dir=p.parent)
+        try:
+            with os.fdopen(fd, "wb") as f:
+                f.write(data)
+                f.flush()
+                os.fsync(f.fileno())
+            osapi.replace_retry(tmp, p)
+        finally:
+            if os.path.exists(tmp):
+                try:
+                    os.unlink(tmp)
+                except OSError:
+                    pass
+        return
     fd, tmp = tempfile.mkstemp(prefix=".new.", dir=path.parent)
     try:
         with os.fdopen(fd, "wb") as f:
@@ -114,6 +149,15 @@ def save(folder, body):
         if not d:
             raise Problem("请先设置转发服务器")
     d["on"] = body.get("on", d["on"])
+    if WIN:
+        import phone
+        try:
+            phone._private_dir(folder)
+            atomic(path, json.dumps(_config(d)).encode())
+            phone._private_dir(folder)
+        except phone.Problem as e:
+            raise Problem(str(e)) from None
+        return d
     atomic(path, json.dumps(_config(d)).encode())
     return d
 
@@ -145,7 +189,7 @@ def _bridge(peer, local):
         reads = [s for s, dst in ((peer, local), (local, peer)) if not buf[dst]]
         writes = [s for s in buf if buf[s]]
         pending = peer in reads and peer.pending()
-        ready, writable, _ = select.select(reads, writes, [], 0 if pending else None)
+        ready, writable, _ = select.select(reads, writes, [], 0 if pending else (1.0 if WIN else None))
         if pending and peer not in ready:
             ready.append(peer)
         for s in writable:
@@ -216,6 +260,11 @@ class Client:
             self.sockets = set()
         for sock in sockets:
             _close(sock)
+        if WIN:
+            try:
+                self.notify.send(b"x")
+            except OSError:
+                pass
 
     @contextmanager
     def connect(self, group, cid=None):
@@ -228,9 +277,15 @@ class Client:
             try:
                 self.track(group, sock)
                 sock.setsockopt(socket.SOL_SOCKET, socket.SO_KEEPALIVE, 1)
-                for name, value in (("TCP_KEEPALIVE", 20), ("TCP_KEEPINTVL", 5), ("TCP_KEEPCNT", 3)):
-                    if hasattr(socket, name):
-                        sock.setsockopt(socket.IPPROTO_TCP, getattr(socket, name), value)
+                if WIN:
+                    try:
+                        sock.ioctl(socket.SIO_KEEPALIVE_VALS, (1, 20000, 5000))
+                    except (AttributeError, OSError):
+                        pass
+                else:
+                    for name, value in (("TCP_KEEPALIVE", 20), ("TCP_KEEPINTVL", 5), ("TCP_KEEPCNT", 3)):
+                        if hasattr(socket, name):
+                            sock.setsockopt(socket.IPPROTO_TCP, getattr(socket, name), value)
                 sock.do_handshake()
                 if not hmac.compare_digest(hashlib.sha256(sock.getpeercert(True)).digest(), self.pin):
                     raise Problem("服务器证书与连接串不符")

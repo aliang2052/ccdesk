@@ -5,14 +5,18 @@
 import hashlib
 import os
 import re
+import shutil
 import subprocess
+import sys
 import tempfile
 import threading
 import time
 
 import disk
+import osapi
 
-GIT = "/usr/bin/git"
+WIN = sys.platform == "win32"
+GIT = "git" if WIN else "/usr/bin/git"
 TIMEOUT = 15
 TREE_TIMEOUT = 300  # 新建、删除 worktree 要写整份文件，大仓库会久一些
 MAX_FILES = 500
@@ -40,12 +44,23 @@ class Problem(Exception):
 
 
 def _inside(path, root):
+    if WIN:
+        return osapi.win_inside(path, root)
     r = root.rstrip("/")
     return path == r or path.startswith(r + "/")
 
 
 def _allowed_real(real):
     """realpath 是否落在现有 disk.py 允许的范围（个人目录、临时目录、外置卷）内。"""
+    if WIN:
+        if not osapi.win_plain(real):
+            return False
+        home_real = os.path.realpath(disk.HOME)
+        tmp_real = os.path.realpath(tempfile.gettempdir())
+        for base in (disk.HOME, home_real, tmp_real):
+            if base and osapi.win_below(real, base):
+                return True
+        return osapi.win_drive(real) != (os.environ.get("SystemDrive") or "C:").upper() + "\\"
     home_real = os.path.realpath(disk.HOME)
     tmp_real = os.path.realpath(tempfile.gettempdir())
     for base in (disk.HOME, home_real, "/private/tmp", tmp_real):
@@ -60,12 +75,17 @@ def _validate_dir(raw, must_exist=True):
     """校验目录路径：必须是绝对路径或 ~ 开头，realpath 落在允许范围内。"""
     if not isinstance(raw, str) or not raw or "\0" in raw:
         raise Problem("路径无效")
-    if not (raw == "~" or raw.startswith("~/") or os.path.isabs(raw)):
+    if WIN:
+        if not (raw == "~" or raw.startswith(("~/", "~\\")) or osapi.win_isabs(raw)):
+            raise Problem("路径无效")
+    elif not (raw == "~" or raw.startswith("~/") or os.path.isabs(raw)):
         raise Problem("路径无效")
     try:
         full_p = disk.full(raw)
     except disk.Problem as e:
         raise Problem(str(e))
+    if WIN and not osapi.win_plain(full_p):
+        raise Problem("目录路径无效")
     if must_exist and not os.path.isdir(full_p):
         raise Problem("文件夹不存在：" + disk.short(full_p))
     real = os.path.realpath(full_p)
@@ -78,12 +98,21 @@ def _validate_rel_path(root_real, rel):
     """校验仓库内相对路径，防止 .. 和符号链接逃逸。"""
     if not isinstance(rel, str) or not rel or "\0" in rel:
         raise Problem("文件路径无效")
-    if rel.startswith("/") or rel.endswith("/") or "//" in rel:
-        raise Problem("文件路径无效")
-    parts = rel.split("/")
-    if any(p in ("", ".", "..") for p in parts) or parts[0] == ".git":
-        raise Problem("路径超出仓库范围")
+    if WIN:
+        if "\\" in rel or ":" in rel or rel.startswith("/") or rel.endswith("/") or "//" in rel:
+            raise Problem("文件路径无效")
+        parts = rel.split("/")
+        if any(p in ("", ".", "..") or bool(osapi.win_valid_name(p)) for p in parts) or any(p.lower() == ".git" for p in parts):
+            raise Problem("路径超出仓库范围")
+    else:
+        if rel.startswith("/") or rel.endswith("/") or "//" in rel:
+            raise Problem("文件路径无效")
+        parts = rel.split("/")
+        if any(p in ("", ".", "..") for p in parts) or parts[0] == ".git":
+            raise Problem("路径超出仓库范围")
     joined = os.path.join(root_real, rel)
+    if WIN and (not osapi.win_below(joined, root_real) or ".git" in osapi.win_long(joined).lower().split("\\")):
+        raise Problem("路径超出仓库范围")
     # 沿祖先目录向上找最近存在的目录，确保没有符号链接跳出仓库根
     cur = os.path.dirname(joined)
     while cur and not os.path.lexists(cur):
@@ -123,7 +152,7 @@ def _git_env():
 
 def _git_cmd(args):
     return [
-        GIT,
+        osapi._resolve_argv(["git.exe"])[0] if WIN else GIT,
         "-c", "core.quotepath=off",
         "-c", "core.fsmonitor=false",
         "--literal-pathspecs",
@@ -133,6 +162,16 @@ def _git_cmd(args):
 
 def _run_git(cwd, args, timeout=TIMEOUT):
     try:
+        if WIN:
+            return subprocess.run(
+                _git_cmd(args),
+                cwd=cwd,
+                env=_git_env(),
+                stdin=subprocess.DEVNULL,
+                capture_output=True,
+                timeout=timeout,
+                **osapi.nowindow_kw(),
+            )
         return subprocess.run(
             _git_cmd(args),
             cwd=cwd,
@@ -149,16 +188,33 @@ def _run_git(cwd, args, timeout=TIMEOUT):
 
 def _run_git_limited(cwd, args, max_bytes, timeout=TIMEOUT):
     """读取有限字节数的 git stdout，超过上限提前结束进程，避免超大 diff 占内存。"""
-    cmd = _git_cmd(args)
+    if WIN:
+        try:
+            cmd = _git_cmd(args)
+        except OSError as e:
+            raise Problem(f"无法执行 Git：{e}")
+    else:
+        cmd = _git_cmd(args)
     try:
-        proc = subprocess.Popen(
-            cmd,
-            cwd=cwd,
-            env=_git_env(),
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-        )
+        if WIN:
+            proc = subprocess.Popen(
+                cmd,
+                cwd=cwd,
+                env=_git_env(),
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                **osapi.nowindow_kw(),
+            )
+        else:
+            proc = subprocess.Popen(
+                cmd,
+                cwd=cwd,
+                env=_git_env(),
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+            )
     except OSError as e:
         raise Problem(f"无法执行 Git：{e.strerror or e}")
 
@@ -244,6 +300,8 @@ def _toplevel(real_dir):
 
 
 def _empty_tree_hash(root_real):
+    if WIN:
+        return EMPTY_TREE
     r = _run_git(root_real, ["hash-object", "-t", "tree", "/dev/null"])
     if r.returncode == 0:
         h = r.stdout.decode("ascii", "ignore").strip()
@@ -299,7 +357,7 @@ def _parse_worktrees(root_real):
             "name": os.path.basename(wt_real) or wt_real,
             "branch": b_name,
             "main": idx == 0,
-            "here": wt_real == root_real,
+            "here": osapi.win_eq(wt_real, root_real) if WIN else wt_real == root_real,
             "missing": bool(e.get("prunable")) or not exists,
             "_raw": wt_raw,
             "_real": wt_real,
@@ -795,6 +853,8 @@ def _worktree_add(root_real, main_root_real, trees, branch):
 
     container = main_root_real + "-worktrees"
     target = os.path.join(container, safe)
+    if WIN and (osapi.win_valid_name(safe) or not osapi.win_plain(target, fixed=True)):
+        raise Problem("目标路径无效")
     if not _allowed_real(os.path.realpath(os.path.dirname(container))):
         raise Problem("目标路径不在允许范围内")
 
@@ -860,11 +920,20 @@ def _worktree_remove(main_root_real, trees, raw_path, force, running_dirs_fn):
         norm_p = disk.full(raw_path)
     except disk.Problem as e:
         raise Problem(str(e))
+    if WIN and not osapi.win_plain(norm_p, fixed=True):
+        raise Problem("路径无效")
     real_p = os.path.realpath(norm_p) if os.path.exists(norm_p) else norm_p
 
     hit = None
     for t in trees:
-        if t["_real"] == real_p or os.path.normpath(t["_raw"]) == norm_p or t["path"] == disk.short(real_p):
+        if WIN:
+            if osapi.win_eq(t["_real"], real_p) and osapi.win_eq(t["_raw"], norm_p):
+                if (not _allowed_real(t["_raw"]) or not osapi.win_plain(t["_real"]) or
+                        os.path.exists(norm_p) and not os.path.samefile(norm_p, t["_raw"])):
+                    raise Problem("路径不在允许范围内")
+                hit = t
+                break
+        elif t["_real"] == real_p or os.path.normpath(t["_raw"]) == norm_p or t["path"] == disk.short(real_p):
             hit = t
             break
     if not hit:
@@ -1043,7 +1112,7 @@ def repo_info(raw_dir):
         "root": disk.short(wt_root),
         "main": disk.short(main_root),
         "branch": branch,
-        "is_wt": wt_root != main_root,
+        "is_wt": (not osapi.win_eq(wt_root, main_root)) if WIN else (wt_root != main_root),
         "main_missing": not os.path.isdir(main_root),
     }
     with _meta_lock:

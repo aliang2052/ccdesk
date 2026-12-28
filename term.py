@@ -1,6 +1,13 @@
 """网页里的各个 Agent 终端：每个对话在后台开一个真正的终端（pty），网页负责打字和显示；“终端”App 也可以同时接进来。"""
-import codecs, fcntl, json, os, re, select, signal, socket, struct, subprocess, sys, termios, threading, time, tty, types, zlib
+import codecs, json, os, re, select, signal, socket, struct, subprocess, sys, threading, time, types, zlib
 from pathlib import Path
+
+WIN = sys.platform == "win32"
+if WIN:
+    if __name__ == "__main__": sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import conpty, ipc, plat, queue
+else:
+    import fcntl, termios, tty
 
 if __name__ != "__main__":
     import agents
@@ -19,6 +26,7 @@ KEEPER_SCRIPT = HERE / "keeper.py"
 
 
 def _sock_path(ext):
+    if WIN: return ipc.path(HERE, ext)
     base = Path(os.confstr(65537) or "/tmp")
     name = f"ccdesk-{zlib.crc32(str(HERE).encode()):08x}.{ext}"
     p = base / name
@@ -40,6 +48,14 @@ def environment():
     env = {k: v for k, v in os.environ.items() if not k.startswith("CLAUDE") and k not in ("NO_COLOR", "TMUX", "STY")}
     env.update(TERM="xterm-256color", COLORTERM="truecolor", DISABLE_AUTO_UPDATE="true")
     env.setdefault("LANG", "zh_CN.UTF-8")
+    if WIN: return plat.environment(env)
+    return env
+
+
+def agent_env(kind):
+    env = environment()
+    if kind != "shell":
+        env.update(agents.proxy_env(kind))
     return env
 
 
@@ -99,10 +115,14 @@ class _KeeperClient:
         self.pid = 0
 
     def _connect(self, timeout=5.0):
-        s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-        s.settimeout(timeout)
+        if WIN:
+            s = ipc.connect(KEEP_SOCK, timeout)
+        else:
+            s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+            s.settimeout(timeout)
         try:
-            s.connect(str(KEEP_SOCK))
+            if not WIN:
+                s.connect(str(KEEP_SOCK))
             r = _rpc_on(s, {"op": "hello"})
             if not isinstance(r, dict) or not r.get("ok"):
                 raise OSError("bad hello")
@@ -123,6 +143,16 @@ class _KeeperClient:
     def _spawn_daemon(self):
         if not Path(KEEPER_SCRIPT).is_file():
             raise OSError(f"找不到 {KEEPER_SCRIPT}")
+        if WIN:
+            flags = 8 | subprocess.CREATE_NEW_PROCESS_GROUP  # DETACHED_PROCESS 本身就没有窗口
+            cmd = [sys.executable, "-I", "-X", "utf8", str(KEEPER_SCRIPT), str(KEEP_SOCK)]
+            for extra in (subprocess.CREATE_BREAKAWAY_FROM_JOB, 0):
+                try:
+                    subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                     creationflags=flags | extra, close_fds=True)
+                    return
+                except OSError:
+                    if not extra: raise
         subprocess.Popen(
             [sys.executable, "-I", str(KEEPER_SCRIPT), str(KEEP_SOCK)],
             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
@@ -160,11 +190,12 @@ class _KeeperClient:
                 except OSError as e:
                     err = e
                     break
-                deadline = time.monotonic() + 1.5
+                deadline = time.monotonic() + (5 if WIN else 1.5)
                 while time.monotonic() < deadline:
                     time.sleep(0.04)
                     try:
-                        self._sock = self._connect(2.0)
+                        self._sock = self._connect(.3 if WIN else 2.0)
+                        if WIN: self._sock.settimeout(5)
                         return True
                     except (OSError, ValueError) as e:
                         err = e
@@ -188,10 +219,14 @@ class _KeeperClient:
         raise OSError("keeper unavailable")
 
     def open_stream(self, kid, from_pos=0):
-        s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-        s.settimeout(5.0)
+        if WIN:
+            s = ipc.connect(KEEP_SOCK, 5.0)
+        else:
+            s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+            s.settimeout(5.0)
         try:
-            s.connect(str(KEEP_SOCK))
+            if not WIN:
+                s.connect(str(KEEP_SOCK))
             r = _rpc_on(s, {"op": "attach", "id": kid, "from": int(from_pos)})
             if not r.get("ok"):
                 raise OSError(r.get("err") or "attach failed")
@@ -201,10 +236,14 @@ class _KeeperClient:
             raise
 
     def open_writer(self):
-        s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-        s.settimeout(15.0)
+        if WIN:
+            s = ipc.connect(KEEP_SOCK, 60.0)
+        else:
+            s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+            s.settimeout(15.0)
         try:
-            s.connect(str(KEEP_SOCK))
+            if not WIN:
+                s.connect(str(KEEP_SOCK))
             return s
         except BaseException:
             s.close()
@@ -222,6 +261,19 @@ def stop_keeper():
     """让 keeper 退出，并短暂等待 socket 关闭。"""
     if not _keeper.connect_existing():
         return
+    if WIN:
+        # 等已认证的进程退出，避免反复打开即将删除的地址文件。
+        k = plat.kernel
+        h = k.OpenProcess(0x100000, False, _keeper.pid)
+        try:
+            try:
+                _keeper.call({"op": "quit"})
+            except OSError:
+                pass
+            _keeper.close()
+            return bool(h and k.WaitForSingleObject(h, 4000) == 0)
+        finally:
+            if h: k.CloseHandle(h)
     try:
         _keeper.call({"op": "quit"})
     except OSError:
@@ -237,6 +289,10 @@ def stop_keeper():
             time.sleep(0.04)
         except OSError:
             break
+
+
+class InputError(OSError):
+    pass
 
 
 class Term:
@@ -261,13 +317,17 @@ class Term:
             self._init_restored(*_restore)
             return
 
-        # 走登录 shell，和平时开终端一样加载 PATH、代理等设置；exec 之后进程号就是 claude 的
-        run = args if kind == "shell" else ["/bin/zsh", "-lic", 'cd -- "$1" && shift && exec "$@"', "zsh", cwd, *args]
-        cmd = [sys.executable, "-I", str(Path(__file__).resolve()), *run]
+        if WIN:
+            cmd = list(args)
+            if cmd[0] == sys.executable and "-I" in cmd and "-X" not in cmd: cmd[1:1] = ["-X", "utf8"]
+        else:
+            # 走登录 shell，和平时开终端一样加载 PATH、代理等设置；exec 之后进程号就是 claude 的
+            run = args if kind == "shell" else ["/bin/zsh", "-lic", 'cd -- "$1" && shift && exec "$@"', "zsh", cwd, *args]
+            cmd = [sys.executable, "-I", str(Path(__file__).resolve()), *run]
         if _keeper.ensure():
             try:
                 res = _keeper.call({
-                    "op": "spawn", "cmd": cmd, "cwd": cwd, "env": environment(),
+                    "op": "spawn", "cmd": cmd, "cwd": cwd, "env": agent_env(kind) if WIN else environment(),
                     "cols": self.size[0], "rows": self.size[1], "meta": self._meta_json(), "shell": kind == "shell",
                 }, retry=True)
             except OSError as e:
@@ -290,6 +350,12 @@ class Term:
                 threading.Thread(target=self._read_keeper, daemon=True).start()
                 return
 
+        if WIN:
+            self.proc = conpty.Process(cmd, cwd, agent_env(kind), *self.size)
+            self.proc.sock.settimeout(60)
+            self.fd = self.proc.sock.fileno()
+            threading.Thread(target=self._read_win, daemon=True).start()
+            return
         self.fd, slave = os.openpty()
         try:
             fcntl.ioctl(slave, termios.TIOCSWINSZ, size_bytes(*self.size))
@@ -304,6 +370,7 @@ class Term:
         threading.Thread(target=self.read, daemon=True).start()
 
     def _init_restored(self, item, meta):
+        if WIN: self._owner = meta.get("owner")
         self.sid = str(meta.get("sid") or self.sid)
         self.cwd = str(meta.get("cwd") or self.cwd)
         self.kind = str(meta.get("kind") or self.kind)
@@ -363,6 +430,7 @@ class Term:
 
     def _meta_json(self):
         return json.dumps({
+            **({"owner": getattr(self, "_owner", None)} if WIN else {}),
             "sid": self.sid, "cwd": self.cwd, "kind": self.kind, "known": self.known,
             "old": sorted(self.old), "had": sorted(self.had), "skip": self.skip,
             "at": self.at, "first": self.first, "ready": self.ready,
@@ -446,6 +514,20 @@ class Term:
         if got_exit:
             self._drop_in_keeper()
 
+    def _read_win(self):
+        while True:
+            try: data = self.proc.sock.recv(65536)
+            except TimeoutError: continue
+            except OSError: break
+            if not data: break
+            self._append(data)
+        self.code = self.proc.wait()
+        self.proc.close()
+        self.fd = -1
+        with self.more:
+            self.alive = False
+            self.more.notify_all()
+
     def read(self):
         while True:
             try:
@@ -474,6 +556,37 @@ class Term:
             self.view.feed(self.half.decode(data))
             return self.view.text()
 
+    def _job_pids(self):
+        if not self.kid:
+            return self.proc.job.pids()
+        try:
+            r = _keeper.call({"op": "pids", "id": self.kid})
+            return r.get("pids", []) if r and r.get("ok") else []
+        except OSError:
+            return []
+
+    def _registration(self, read):
+        # 包装器可能启动多个 Agent。认过的进程可切换会话，其他候选不能抢走它。
+        pids = self._job_pids()
+        owner = getattr(self, "_owner", None)
+        hits = {}
+        for pid in ([owner] if owner in pids else pids):
+            try:
+                d = read(pid)
+            except (OSError, ValueError):
+                continue
+            if isinstance(d, dict) and d.get("pid") == pid and (d.get("sessionId") or self.kind == "dsh"):
+                hits[pid] = d
+        match = [p for p, d in hits.items() if d.get("sessionId") == self.sid]
+        if len(match) == 1:
+            owner = match[0]
+        elif len(hits) == 1 and (not self.known or owner in hits):
+            owner = next(iter(hits))
+        else:
+            return {}
+        self._owner = owner
+        return hits[owner]
+
     def info(self):
         """Claude（含套壳）自己登记的状态：当前对话编号（/clear 之后会变）、空闲还是忙。"""
         if self.kind == "shell":
@@ -483,7 +596,17 @@ class Term:
         a = agents.get(self.kind)
         run_dir = (Path(a["dir"]) / "sessions") if a else RUNNING
         try:
-            d = json.loads((run_dir / f"{self.proc.pid}.json").read_text())
+            if WIN:
+                def read(pid):
+                    p = run_dir / f"{pid}.json"
+                    if p.stat().st_mtime < self.at - 1:
+                        return {}
+                    return json.loads(p.read_text(encoding="utf-8"))
+                d = self._registration(read)
+                if not d:
+                    return {}
+            else:
+                d = json.loads((run_dir / f"{self.proc.pid}.json").read_text())
         except (OSError, ValueError):
             return {}
         changed = not self.ready
@@ -505,7 +628,7 @@ class Term:
         self.seen = (time.time(), self.seen[1])
         tool, d = tools[self.kind], {}
         if self.kind == "dsh":
-            reg = tool.run_info(self.proc.pid)
+            reg = self._registration(tool.run_info) if WIN else tool.run_info(self.proc.pid)
             if reg:
                 now = str(reg.get("sessionId") or "").lower()
                 if not self.known and now:
@@ -546,7 +669,10 @@ class Term:
                                 t.sid, t.known = now, True
                                 t._save_meta()
                     else:
-                        now = tool.opened_by(self.proc.pid) if self.kind == "agy" else tool.born(self.cwd, self.at - 1, {t.sid for t in terms})
+                        if WIN and self.kind == "agy":
+                            now = tool.opened_by(self._job_pids())
+                        else:
+                            now = tool.opened_by(self.proc.pid) if self.kind == "agy" else tool.born(self.cwd, self.at - 1, {t.sid for t in terms})
                         if now and now not in self.had:
                             self.old.add(self.sid)
                             self.sid, self.known = now, True
@@ -605,7 +731,49 @@ class Term:
                     self._save_meta()
         return self.write(data)
 
+    def _put_win(self, data):
+        if not self.alive:
+            raise OSError("已结束")
+        if not data:
+            return
+        if self.kid:
+            kid = self.kid.encode()
+            head = struct.pack(">H", len(kid)) + kid
+        try:
+            if self.kid is None:
+                for i in range(0, len(data), 16384):
+                    self.proc.sock.sendall(data[i:i+16384])
+                return
+            if self._wsock is None:
+                self._wsock = _keeper.open_writer()
+            s = self._wsock
+            for i in range(0, len(data), 16384):
+                _send_frame(s, T_WRITE, head + data[i:i+16384])
+                kind, payload = _recv_frame(s)
+                r = json.loads(payload) if kind == T_JSON else {}
+                if not r.get("ok"):
+                    raise InputError("输入过多" if r.get("err") == "输入过多" else "终端输入已关闭")
+        except (OSError, ValueError) as e:
+            if self._wsock:
+                self._wsock.close()
+                self._wsock = None
+            # 不重发已写入的正文，避免重复执行命令。
+            if self._in_paste or b"\x1b[200~" in data or b"\x1b[201~" in data:
+                self._in_paste = False
+                try:
+                    if self.kid is None:
+                        self.proc.sock.send(b"\x1b[201~")
+                    else:
+                        with _keeper.open_writer() as reset:
+                            _send_frame(reset, T_WRITE, head + b"\x1b[201~")
+                except OSError:
+                    pass
+            if isinstance(e, InputError): raise
+            if isinstance(e, TimeoutError): raise InputError("输入超时，请检查终端画面") from None
+            raise InputError("终端连接已断开") from None
+
     def put(self, data):
+        if WIN: return self._put_win(data)
         if self.kid is not None:
             if not self.alive:
                 raise OSError("已结束")
@@ -766,6 +934,7 @@ class Term:
             self.size = struct.unpack("HHHH", size_bytes(cols, rows))[1::-1]
             with self.eye:
                 self.view.resize(*self.size)
+            if WIN: return self.proc.resize(*self.size)
             fcntl.ioctl(self.fd, termios.TIOCSWINSZ, size_bytes(cols, rows))
 
     def stop(self):
@@ -777,6 +946,19 @@ class Term:
                 time.sleep(0.6 if self.kind == "codex" else 0.3)
             except OSError:
                 pass
+        if WIN:
+            for sig, wait in ((1 if self.kind == "shell" else 15, 2), (9, 2)):
+                if not self.alive: return
+                try:
+                    if self.kid is not None:
+                        _keeper.call({"op": "signal", "id": self.kid, "sig": sig})
+                    else:
+                        self.proc.signal(sig)
+                except OSError:
+                    pass
+                with self.more:
+                    self.more.wait_for(lambda: not self.alive, wait)
+            return
         # 交互式 shell 不理 SIGTERM，关终端窗口发的是 SIGHUP，它会把里面跑的程序一起带走
         for sig, wait in ((signal.SIGHUP, 2), (signal.SIGKILL, 2)) if self.kind == "shell" else ((signal.SIGTERM, 4), (signal.SIGHUP, 2), (signal.SIGKILL, 2)):
             if not self.alive:
@@ -801,6 +983,7 @@ class Term:
                 return bool(r and r.get("ok") and r.get("pgrp") not in (0, self.proc.pid))
             except OSError:
                 return False
+        if WIN: return self.alive and self.proc.job.busy()
         with self.typing:
             try:
                 return self.fd >= 0 and os.tcgetpgrp(self.fd) not in (0, self.proc.pid)
@@ -867,7 +1050,15 @@ def start_shell(sid, cwd):
         shells[:] = open_shells()
         if len(shells) >= MOST_SHELLS:
             return None
-        t = Term(sid, cwd, [os.environ.get("SHELL") or "/bin/zsh", "-il"], "shell")
+        if WIN:
+            for name in ("pwsh.exe", "powershell.exe", os.environ.get("COMSPEC") or "cmd.exe"):
+                try: args = plat.resolve([name])
+                except FileNotFoundError: continue
+                t = Term(sid, cwd, args, "shell")
+                break
+            else: raise OSError("找不到可用的终端")
+        else:
+            t = Term(sid, cwd, [os.environ.get("SHELL") or "/bin/zsh", "-il"], "shell")
         shells.append(t)
         return t
 
@@ -952,24 +1143,55 @@ GUEST_RETRY = 60.0
 
 
 def serve_guests():
-    try:
-        DOOR.unlink()
-    except FileNotFoundError:
-        pass
-    s = socket.socket(socket.AF_UNIX)
-    old = os.umask(0o177)
-    try:
-        s.bind(str(DOOR))
-    finally:
-        os.umask(old)
-    s.listen(8)
+    if WIN:
+        try: s, key = ipc.listen(DOOR)
+        except OSError: return None
+
+        s.settimeout(1)
+        pending = threading.BoundedSemaphore(32)
+        def accept(c):
+            try: ok = ipc.authenticate(c, key)
+            finally: pending.release()
+            if ok: guest(c)
+
+    else:
+        try:
+            DOOR.unlink()
+        except FileNotFoundError:
+            pass
+        s = socket.socket(socket.AF_UNIX)
+        old = os.umask(0o177)
+        try:
+            s.bind(str(DOOR))
+        finally:
+            os.umask(old)
+        s.listen(8)
 
     def loop():
+        if WIN: check = time.monotonic() + 1
         while True:
             try:
-                c, _ = s.accept()
+                if WIN:
+                    if time.monotonic() >= check:
+                        check = time.monotonic() + 1
+                        port = s.getsockname()[1]
+                        try: addr = ipc.address(DOOR)
+                        except OSError: addr = None
+                        if addr != (port, key):
+                            try: ipc.publish(DOOR, port, key)
+                            except OSError: pass
+                    try: c, _ = s.accept()
+                    except TimeoutError: continue
+                else:
+                    c, _ = s.accept()
             except OSError:
                 break
+            if WIN:
+                if not pending.acquire(False):
+                    c.close()
+                    continue
+                threading.Thread(target=accept, args=(c,), daemon=True).start()
+                continue
             threading.Thread(target=guest, args=(c,), daemon=True).start()
     threading.Thread(target=loop, daemon=True).start()
     return s
@@ -1030,9 +1252,13 @@ def guest(c):
 
 
 def _guest_connect(door, sid, tty_name, cols, rows):
-    c = socket.socket(socket.AF_UNIX)
+    if WIN:
+        c = ipc.connect(door)
+    else:
+        c = socket.socket(socket.AF_UNIX)
     try:
-        c.connect(str(door))
+        if not WIN:
+            c.connect(str(door))
         c.sendall(json.dumps({"id": sid, "tty": tty_name, "cols": cols, "rows": rows, "v": 2}).encode() + b"\n")
         return c
     except OSError:
@@ -1040,10 +1266,71 @@ def _guest_connect(door, sid, tty_name, cols, rows):
         raise
 
 
+def _visit_win(console, sid, door, retry):
+    keys = queue.Queue(128)
+    size = os.get_terminal_size(1)
+    try: c = _guest_connect(door, sid, "Windows", *size)
+    except OSError: return "对话管理没有在运行，接不上。"
+    console.listen(keys.put)
+    try:
+        while True:
+            buf = bytearray()
+            try:
+                with c:
+                    while True:
+                        now = os.get_terminal_size(1)
+                        if size != now:
+                            size = now
+                            c.sendall(b"s" + struct.pack(">IHH", 4, *size))
+                        if not keys.empty():
+                            data = keys.get()
+                            if not data: return "已断开。"
+                            c.sendall(b"k" + struct.pack(">I", len(data)) + data)
+                        if not select.select([c], [], [], 0 if not keys.empty() else 0.04)[0]: continue
+                        chunk = c.recv(65536)
+                        if not chunk: break
+                        buf += chunk
+                        while len(buf) >= 5:
+                            k, n = struct.unpack_from(">cI", buf)
+                            if n > MAX_FRAME: raise OSError("终端消息过长")
+                            if len(buf) < n + 5: break
+                            body = bytes(buf[5:n+5])
+                            del buf[:n+5]
+                            if k == b"d": console.write(body)
+                            elif k == b"e": return "\n对话已结束，记录都在。"
+                            elif k == b"n": return "\n" + body.decode("utf-8", "replace")
+            except OSError:
+                pass
+            console.write("\r\n对话管理在重启，正在重新接上…\r\n".encode())
+            deadline = time.monotonic() + retry
+            while time.monotonic() < deadline:
+                try:
+                    ch = keys.get(timeout=0.3)
+                    if not ch or b"\x03" in ch: return "\n已断开。"
+                except queue.Empty:
+                    pass
+                try: c = _guest_connect(door, sid, "Windows", *size)
+                except OSError: continue
+                console.write(b"\x1b[2J\x1b[H")
+                break
+            else: return "\n对话管理没有恢复，已断开。"
+    finally:
+        c.close()
+        console.write(b"\x1b[?1049l\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?1006l\x1b[?1004l\x1b[?2004l\x1b[?2026l\x1b[<u\x1b[>4;0m\x1b[?25h\x1b[0m")
+
+
 def visit(sid, door=None, retry_seconds=None):
     """在“终端”App 里运行的这一头；server 重启断开后最多重试 60 秒自动接回。"""
     door = door or DOOR
     retry_seconds = GUEST_RETRY if retry_seconds is None else retry_seconds
+    if WIN:
+        try:
+            with conpty.Console() as console:
+                bye = _visit_win(console, sid, door, retry_seconds)
+            print(bye)
+        except OSError:
+            sys.exit("无法接入，请在 Windows 终端里重试。")
+        return
     size = lambda: os.get_terminal_size(0)
     tty_name = os.ttyname(0)
     try:
@@ -1146,6 +1433,8 @@ def visit(sid, door=None, retry_seconds=None):
 
 if __name__ == "__main__" and sys.argv[1] == "attach":
     visit(sys.argv[2])
+elif __name__ == "__main__" and WIN:
+    sys.exit("请从网页打开终端。")
 elif __name__ == "__main__":
     # 子进程入口：恢复被 nohup 屏蔽的信号，把这个 pty 设成控制终端，再换成真正要跑的程序
     for s in (signal.SIGHUP, signal.SIGINT, signal.SIGQUIT, signal.SIGTERM):

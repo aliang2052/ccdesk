@@ -1,5 +1,5 @@
 """每个对话实际占用的磁盘空间。文件很多，放后台线程统计，只重算有变化的。"""
-import os, re, threading, time
+import os, re, sys, threading, time
 from pathlib import Path
 
 import agents
@@ -15,7 +15,15 @@ _state = {"at": 0, "busy": False}
 _lock = threading.Lock()
 
 
+WIN = sys.platform == "win32"
+
+
 def used(p):
+    if WIN:
+        try:
+            return os.lstat(p).st_size
+        except OSError:
+            return 0
     try:
         return os.lstat(p).st_blocks * 512
     except OSError:

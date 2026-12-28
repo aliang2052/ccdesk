@@ -1,8 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- 不信任任何系统证书：App 只连自己配对的电脑和转发，每条连接都必须走指纹核对。 -->
 <network-security-config>
     <base-config cleartextTrafficPermitted="false">
-        <trust-anchors>
-            <certificates src="system" />
-        </trust-anchors>
+        <trust-anchors />
     </base-config>
 </network-security-config>

@@ -2,10 +2,13 @@
 
 只动两个标记之间的那一段，文件里其他内容原样保留；每次改之前先留一份备份。
 """
-import json, os, re, shutil, threading, time
+import json, os, re, shutil, sys, threading, time
 from pathlib import Path
 
 import agents
+import osapi
+
+WIN = sys.platform == "win32"
 
 HERE = Path(__file__).resolve().parent
 _INIT_HOME = Path(os.environ.get("CS_RULES_HOME") or Path.home())
@@ -71,6 +74,12 @@ def _targets():
 
 
 def _short(p):
+    if WIN:
+        for base in (str(Path.home()), str(Path(agents.HOME))):
+            got = osapi.win_short(str(p), base)
+            if got.startswith("~"):
+                return got
+        return str(p)
     s = str(p)
     for base in (str(Path.home()), str(Path(agents.HOME))):
         if s == base:
@@ -97,6 +106,8 @@ def saved(ids=None):
 
 
 def read(p):
+    if WIN and not osapi.win_plain(p):
+        raise Problem("规则文件路径无效")
     try:
         with open(p, encoding="utf-8", newline="") as f:  # 不改动原来的换行方式
             return f.read()
@@ -134,6 +145,20 @@ def listing():
     return {"rules": d, "files": out}
 
 
+def _write_win(p, text):
+    import tempfile
+    if not osapi.win_plain(p, fixed=True):
+        raise Problem("规则文件路径无效")
+    p.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(dir=p.parent)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="") as f:
+            f.write(text)
+        osapi.replace_retry(tmp, p)
+    finally:
+        Path(tmp).unlink(missing_ok=True)
+
+
 def save(d):
     if not isinstance(d, dict) or not isinstance(d.get("all"), str):
         raise Problem("请求无效")
@@ -164,7 +189,15 @@ def save(d):
                 text = (rest.rstrip("\n") + "\n\n" if rest.strip() else "") + f"{HEAD}\n{body}\n{TAIL}\n"
             if text != old:
                 jobs.append((k, p, old, text))
+        if WIN:
+            if not osapi.win_plain(SAVED) or not osapi.win_plain(OLD):
+                raise Problem("规则保存路径无效")
         for k, p, old, text in jobs:
+            if WIN:
+                if old:
+                    _write_win(OLD / f"{k}-{time.strftime('%Y%m%d-%H%M%S')}-{time.time_ns()}-{p.name}", old)
+                _write_win(p, text)
+                continue
             real = Path(os.path.realpath(p))  # 是链接的话，改它指向的文件，不把链接换掉
             real.parent.mkdir(parents=True, exist_ok=True)
             if old:
@@ -178,8 +211,11 @@ def save(d):
             tmp.replace(real)
         merged = {k: v for k, v in prev.items() if isinstance(v, str)}
         merged.update(new)
-        SAVED.parent.mkdir(parents=True, exist_ok=True)
-        tmp = SAVED.with_suffix(".tmp")
-        tmp.write_text(json.dumps(merged, ensure_ascii=False), encoding="utf-8")
-        tmp.replace(SAVED)
+        if WIN:
+            _write_win(SAVED, json.dumps(merged, ensure_ascii=False))
+        else:
+            SAVED.parent.mkdir(parents=True, exist_ok=True)
+            tmp = SAVED.with_suffix(".tmp")
+            tmp.write_text(json.dumps(merged, ensure_ascii=False), encoding="utf-8")
+            tmp.replace(SAVED)
     return "已保存，新开的对话都会照着做" if any(new.values()) else "已清空"
