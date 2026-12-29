@@ -24,6 +24,42 @@ DSH_BUILTIN = {
     "exit": "退出对话",
     "help": "查看帮助",
 }
+CODEX_BUILTIN = {
+    "compact": "压缩前面的对话，腾出上下文",
+    "model": "切换模型与推理强度",
+    "review": "审查当前代码改动",
+    "new": "开始一个新的对话",
+    "init": "分析项目，生成 AGENTS.md",
+    "status": "查看当前会话状态与用量",
+    "diff": "查看当前工作区改动",
+    "approvals": "查看或调整执行审批策略",
+    "mcp": "管理 MCP 服务",
+    "mention": "引用文件到上下文",
+    "quit": "退出当前会话",
+}
+AGY_BUILTIN = {
+    "compact": "压缩前面的对话，腾出上下文",
+    "plan": "进入规划模式，先制定方案再执行",
+    "model": "切换模型",
+    "effort": "调整思考力度",
+    "goal": "设定目标，持续执行直到完成",
+    "schedule": "定时或周期执行指令",
+    "tasks": "查看后台任务",
+    "clear": "清空当前上下文",
+    "mcp": "管理 MCP 服务",
+    "agents": "查看子代理",
+    "usage": "查看额度与用量",
+    "help": "查看帮助与命令列表",
+}
+PI_BUILTIN = {
+    "compact": "压缩前面的对话，腾出上下文",
+    "model": "切换模型",
+    "tree": "浏览对话分支树",
+    "fork": "从当前节点分出新分支",
+    "share": "分享或导出对话",
+    "clear": "清空，重新开始对话",
+    "help": "查看帮助",
+}
 _files = {}   # 文件 -> (修改时间, 说明, 是否可用)
 _plugins = {"at": 0, "map": {}}
 _lock = threading.Lock()
@@ -49,12 +85,36 @@ def front(path):
 
 
 def folder(base):
-    """一个 .claude 目录下的技能和命令：名字 -> 文件。"""
+    """一个工具目录下的技能和命令：名字 -> 文件。"""
     out = {}
-    for p in sorted((base / "commands").rglob("*.md")):
-        out[p.stem] = p
-    for p in sorted((base / "skills").glob("*/SKILL.md")):
-        out[p.parent.name] = p
+    if not base or not base.exists():
+        return out
+    cmd_dir = base / "commands"
+    if cmd_dir.is_dir():
+        for p in sorted(cmd_dir.rglob("*.md")):
+            out[p.stem] = p
+    skill_dir = base / "skills"
+    if skill_dir.is_dir():
+        for p in sorted(skill_dir.glob("*/[Ss][Kk][Ii][Ll][Ll].md")):
+            out[p.parent.name] = p
+    return out
+
+
+def _merge_folders(*bases):
+    out = {}
+    for base in bases:
+        for k, v in folder(base).items():
+            out.setdefault(k, v)
+    return out
+
+
+def packs(top, pattern):
+    """插件带的技能，写作 插件名:技能名。pattern 里第一段是插件目录。"""
+    out = {}
+    if not top or not top.exists():
+        return out
+    for p in sorted(top.glob(pattern)):
+        out[f"{p.relative_to(top).parts[0]}:{p.parent.name}"] = p
     return out
 
 
@@ -95,23 +155,59 @@ def used():
 def listing(cwd, kind="claude"):
     with _lock:
         a = agents.get(kind) if kind else None
-        is_official = not a or a["id"] == "claude"
-        is_dsh = bool(a and a["id"] == "dsh")
-        base = CLAUDE if is_official else Path(a["dir"])
-        mine = folder(base)
-        extra = plugins() if is_official else {}
-        known = set(usage.commands()) if is_official else set()
-        proj_sub = ".dsh" if is_dsh else ".claude"
-        here = {} if not cwd or Path(cwd) == HOME else folder(Path(cwd) / proj_sub)
+        aid = a["id"] if a else (kind or "claude")
+        fam = agents.family(aid)
+        is_official = aid == "claude"
+        shared_agents = HOME / ".agents"
+        if fam == "claude":
+            mine = folder(CLAUDE if is_official else Path(a["dir"]))
+            extra = plugins() if is_official else {}
+            known = set(usage.commands()) if is_official else set()
+            proj_dirs = (".claude",)
+            builtin_map = BUILTIN
+        elif aid == "codex":
+            codex_root = Path(a["dir"]) if a else HOME / ".codex"
+            mine = _merge_folders(codex_root, shared_agents)
+            sys_skills = codex_root / "skills" / ".system"
+            if sys_skills.is_dir():
+                for p in sorted(sys_skills.glob("*/[Ss][Kk][Ii][Ll][Ll].md")):
+                    mine.setdefault(p.parent.name, p)
+            extra, known = {}, set()
+            proj_dirs = (".codex", ".agents")
+            builtin_map = CODEX_BUILTIN
+        elif aid == "agy":
+            agy_dir = Path(a["dir"]) if a else HOME / ".gemini/antigravity-cli"
+            mine = _merge_folders(agy_dir, agy_dir / "builtin", HOME / ".gemini/config", shared_agents)
+            extra = packs(HOME / ".gemini/config/plugins", "*/skills/*/SKILL.md")
+            known = set()
+            proj_dirs = (".agents", ".gemini")
+            builtin_map = AGY_BUILTIN
+        elif aid == "pi":
+            mine = _merge_folders(Path(a["dir"]) if a else HOME / ".pi/agent", shared_agents)
+            extra, known = {}, set()
+            proj_dirs = (".pi", ".agents")
+            builtin_map = PI_BUILTIN
+        elif aid == "dsh":
+            mine = folder(Path(a["dir"]) if a else HOME / ".dsh")
+            extra, known = {}, set()
+            proj_dirs = (".dsh",)
+            builtin_map = DSH_BUILTIN
+        else:
+            mine = _merge_folders(Path(a["dir"]) if a else CLAUDE, shared_agents)
+            extra, known = {}, set()
+            proj_dirs = (".agents", ".claude")
+            builtin_map = BUILTIN
+        here = {} if not cwd or Path(cwd) == HOME else _merge_folders(*(Path(cwd) / d for d in proj_dirs))
         count, out = used() if is_official else {}, []
-        builtin_map = DSH_BUILTIN if is_dsh else BUILTIN
-        names = known or set(mine) | set(builtin_map)
+        names = (known | set(mine) | set(extra) | set(builtin_map)) if known else (set(mine) | set(extra) | set(builtin_map))
         for name in sorted(names | set(here), key=str.lower):
             if name.startswith("_"):
                 continue
             file = here.get(name) or mine.get(name) or extra.get(name)
             desc, ok = front(file) if file else (builtin_map.get(name, ""), True)
             if ok:
-                out.append({"name": name, "desc": desc, "from": "项目" if name in here else "我的" if name in mine else "插件" if ":" in name else "内置",
+                src_from = "项目" if name in here else "我的" if name in mine else "插件" if ":" in name else "内置"
+                sign = "$" if (aid == "codex" and src_from != "内置") else "/"
+                out.append({"name": name, "desc": desc, "from": src_from, "sign": sign,
                             "used": count.get(name, (0, 0))[0], "last": count.get(name, (0, 0))[1]})
         return out

@@ -3,6 +3,7 @@ import base64, ctypes, ctypes.util, json, os, re, secrets, struct, subprocess, s
 from datetime import datetime, timezone
 from pathlib import Path
 
+import docs
 import osapi
 
 WIN = sys.platform == "win32"
@@ -17,7 +18,7 @@ MIRROR_DIR = HERE / "dshlog"
 _INIT_RUN_DIR = Path(os.environ["CCDESK_DSH_RUN"]) if os.environ.get("CCDESK_DSH_RUN") else MIRROR_DIR / "run"
 RUN_DIR = _INIT_RUN_DIR
 
-MIRROR_VERSION = 1
+MIRROR_VERSION = 2
 MAX_FRAME_OUT = 256 * 1024 * 1024  # 单帧解压上限 256MB，防止内存撑爆
 MAX_TOOL_RESULT_BYTES = 200 * 1024  # tool/result 单段文字超过 200KB 截断
 
@@ -58,6 +59,7 @@ _zstd_lib = None
 _sid_locks_guard = threading.Lock()
 _sid_locks = {}
 _stat_cache = {}       # sid -> (str(src), ino, size, mtime_ns, mirror_ver, subagent)
+_parents = {}          # 子 Agent -> 派它的对话
 _source_map = {}       # sid -> (real_id, dir_path, file_path)
 _models_cache = {"stamp": None, "models": [], "default": "", "windows": {}, "names": {}, "efforts": []}
 
@@ -568,8 +570,9 @@ def _sync_one(sid, real_id_str, src_file, max_out=MAX_FRAME_OUT):
                     _atomic_write_json(state_p, {
                         "src": str(src_file), "ino": st.st_ino, "off": off, "out": 0,
                         "v": MIRROR_VERSION, "size": st.st_size, "realId": real_id_str,
-                        "subagent": True, "broken": False,
+                        "subagent": True, "broken": False, "parent": _parent_in(lines_out),
                     })
+                    _parents[sid] = _parent_in(lines_out)
                     _stat_cache[sid] = (*key, True)
                     return None
                 tmp_m = mdir / f".{sid}.{os.getpid()}.{threading.get_ident()}.jsonl.tmp"
@@ -626,6 +629,46 @@ def _sync_one(sid, real_id_str, src_file, max_out=MAX_FRAME_OUT):
                 return mirror_p
         except OSError:
             return mirror_p if mirror_p.is_file() else None
+
+
+def _parent_in(lines):
+    """子 Agent 开头那一条里写着是谁派的。"""
+    for ln in lines[:20]:
+        try:
+            d = json.loads(ln)
+        except (ValueError, TypeError):
+            continue
+        if d.get("type") == "session":
+            m = UUID_RE.search(str(d.get("parentSession") or d.get("parentSessionId") or ""))
+            return m[0].lower() if m else ""
+    return ""
+
+
+def subagent_counts_cached():
+    """{父对话: [它自己派出的子 Agent 编号]}，从镜像状态里读，不碰原文件。"""
+    out = {}
+    for sid, hit in list(_stat_cache.items()):
+        if not hit[5]:
+            continue
+        if sid not in _parents:
+            try:
+                _parents[sid] = str(json.loads((_mirror_dir() / f"{sid}.json").read_text(encoding="utf-8")).get("parent") or "")
+            except (OSError, ValueError, AttributeError):
+                _parents[sid] = ""
+        parent = _parents.get(sid) or ""
+        if parent and parent != sid:
+            out.setdefault(parent, []).append(sid)
+    return out
+
+
+def subagents(parent_sid):
+    """返回指定父对话的 dsh 子 Agent 列表（简略元数据）。"""
+    ids = subagent_counts_cached().get(parent_sid) or []
+    out = []
+    for sid in ids:
+        src = _source_map.get(sid)
+        out.append({"id": sid, "path": str(_mirror_dir() / f"{sid}.jsonl"), "src": str(src[2]) if src else ""})
+    return out
 
 
 def _cleanup_orphans(alive_sids):
@@ -872,6 +915,7 @@ def feed(s, d):
             s["first"] = s["first"] or t[:600]
             s["prompt"] = t[:600]
             s["search"] = (s["search"] + "\n" + t[:2000].lower())[-40000:]
+            docs.note(s, t)
     elif kind == "assistant/message":
         msg = data.get("message")
         if isinstance(msg, dict):
@@ -1293,14 +1337,18 @@ def context_window(model_spec, recorded_max=0):
     return w.get(short, 0)
 
 
-def args(sid, skip, text="", model="", new=False):
+def args(sid, skip, text="", model="", new=False, effort="", look=False):
     """返回用 python3 -I 启动 dshcli.py 的参数列表。"""
     cmd = [sys.executable, "-X", "utf8", "-I", str(HERE / "dshcli.py")] if WIN else [sys.executable, "-I", str(HERE / "dshcli.py")]
     if sid and not new:
         cmd += ["--resume", real_id(sid)]
     if model:
         cmd += ["--model", model]
-    if skip:
+    if effort:
+        cmd += ["--effort", effort]
+    if look:
+        cmd.append("--look")
+    elif skip:
         cmd.append("--skip")
     if text:
         cmd += ["--", text]

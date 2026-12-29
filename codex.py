@@ -1,9 +1,9 @@
 """Codex 对话适配：只读查询它的索引库和内容库；归档、恢复、删除一律走官方命令。"""
-import base64, contextlib, json, os, re, secrets, shlex, shutil, sqlite3, subprocess, sys, threading, time, tomllib
+import base64, contextlib, json, os, re, secrets, shlex, shutil, socket, sqlite3, struct, subprocess, sys, threading, time, tomllib, uuid
 from datetime import datetime, timezone
 from pathlib import Path
 
-import agents
+import agents, docs
 import osapi
 
 WIN = sys.platform == "win32"
@@ -149,9 +149,18 @@ def pictures(content):
 def scan(blank):
     """返回 {编号: 摘要}；只重算有更新的对话。读库失败时沿用上次结果。"""
     try:
-        found = query("state", "select id, coalesce(updated_at_ms, updated_at*1000), nullif(recency_at_ms,0), coalesce(created_at_ms, created_at*1000),"
-                               f" cwd, name, title, source, thread_source, rollout_path from threads where {LIVE}")
-        stale = [r for r in found if r[0] not in _rows or _rows[r[0]]["upd"] != (r[1], r[5])]
+        c = db("state")
+        try:
+            cols = {r[1] for r in c.execute("pragma table_info(threads)").fetchall()}
+            m_col = "model" if "model" in cols else "''"
+            e_col = "reasoning_effort" if "reasoning_effort" in cols else "''"
+            found = c.execute(
+                "select id, coalesce(updated_at_ms, updated_at*1000), nullif(recency_at_ms,0), coalesce(created_at_ms, created_at*1000),"
+                f" cwd, name, title, source, thread_source, rollout_path, {m_col}, {e_col} from threads where {LIVE}"
+            ).fetchall()
+        finally:
+            c.close()
+        stale = [r for r in found if r[0] not in _rows or _rows[r[0]]["upd"] != (r[1], r[5], r[10], r[11])]
         if stale:
             h = db("thread_history")
             try:
@@ -224,7 +233,7 @@ def old_context(sid):
 
 
 def summary(h, r, s):
-    sid, upd, recent, created, cwd, name, title, source, origin, rollout = r
+    sid, upd, recent, created, cwd, name, title, source, origin, rollout, mod, eff = r
     for (j,) in h.execute("select item_json from thread_items where thread_id=? and item_type='userMessage' order by rollout_ordinal", (sid,)):
         content = json.loads(j).get("content")
         t = user_text(content) or ("[图]" if pictures(content) else "")
@@ -233,11 +242,13 @@ def summary(h, r, s):
             s["first"] = s["first"] or t[:600]
             s["prompt"] = t[:600]
             s["search"] = (s["search"] + "\n" + t[:2000].lower())[-40000:]
+            docs.note(s, t)
     last = h.execute("select substr(json_extract(item_json,'$.text'),1,1500) from thread_items where thread_id=? and item_type='agentMessage'"
                      " order by rollout_ordinal desc limit 1", (sid,)).fetchone()
     s["ctx"], s["max"] = context(rollout)
-    s.update(upd=(upd, name), title=name or "", reply=reply_text(last and last[0]), ts=iso(recent or upd), start=iso(created), cwds=[cwd],
-             first=s["first"] or (title or "")[:600], auto=source == "exec" or origin == "automation")
+    s.update(upd=(upd, name, mod, eff), title=name or "", reply=reply_text(last and last[0]), ts=iso(recent or upd), start=iso(created), cwds=[cwd],
+             first=s["first"] or (title or "")[:600], auto=source == "exec" or origin == "automation",
+             model=mod or "", effort=eff or "")
     return s
 
 
@@ -821,14 +832,132 @@ def running(strict=False, *, sid=None, cached=False):
         return {}
 
 
-def command(sid, skip, first="", images=()):
+def command(sid, skip, first="", images=(), model="", effort=""):
     """first 是已经写好引号的第一句话（shell 片段）。"""
-    return shlex.join(args(sid, skip, "", images)) + (" -- " + first if first else "")
+    return shlex.join(args(sid, skip, "", images, model=model, effort=effort)) + (" -- " + first if first else "")
 
 
-def args(sid, skip, text="", images=()):
+def args(sid, skip, text="", images=(), model="", effort="", look=False):
+    """look：只看不改（侧聊用），放进只读沙箱，也不逐个来问。"""
     pics = [x for p in images for x in ("-i", p)]
-    return ["codex", *(["resume", sid] if sid else []), *(["--dangerously-bypass-approvals-and-sandbox"] if skip else []), *pics, *(["--", text] if text else [])]
+    extra = []
+    if model:
+        extra += ["-m", model]
+    if effort:
+        extra += ["-c", f'model_reasoning_effort="{effort}"']
+    perm = ["-s", "read-only", "-a", "never"] if look else (["--dangerously-bypass-approvals-and-sandbox"] if skip else [])
+    return ["codex", *(["resume", sid] if sid else []), *extra, *perm, *pics, *(["--", text] if text else [])]
+
+
+def daemon():
+    """Codex 命令行平时会接到本机的后台服务上跑，真正干活的是后台那个版本，往往比命令行新。返回它的程序路径，没有就是空的。"""
+    exe = ROOT / "packages/app-server-daemon/current/bin/codex"
+    if WIN or not exe.exists():
+        return ""
+    s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    try:
+        s.settimeout(1)
+        s.connect(os.path.realpath(ROOT / "app-server-control/app-server-control.sock"))
+        return str(exe)
+    except OSError:
+        return ""
+    finally:
+        s.close()
+
+
+def wake_daemon():
+    """后台服务没开就先开好：平时直接运行 codex 时它也会自己开。"""
+    if WIN or daemon() or not (ROOT / "packages/app-server-daemon/current/bin/codex").exists():
+        return daemon()
+    try:
+        subprocess.run(agents.argv("codex", ["codex", "app-server", "daemon", "start"]), stdin=subprocess.DEVNULL, capture_output=True, timeout=15)
+    except (OSError, subprocess.TimeoutExpired):
+        pass
+    return daemon()
+
+
+def ask_daemon(method, params, limit=5):
+    """向后台服务发一个请求（本机套接字上的 WebSocket + JSON-RPC），返回结果；不成功抛 OSError。"""
+    s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    s.settimeout(limit)
+    end = time.time() + limit
+
+    def send(d):
+        b, mask = json.dumps(d).encode(), os.urandom(4)
+        size = bytes([0x80 | len(b)]) if len(b) < 126 else b"\xfe" + struct.pack(">H", len(b)) if len(b) < 65536 else b"\xff" + struct.pack(">Q", len(b))
+        s.sendall(b"\x81" + size + mask + bytes(c ^ mask[i % 4] for i, c in enumerate(b)))
+
+    def read(f, n):
+        b = f.read(n)
+        if len(b or b"") < n:
+            raise OSError("后台服务断开了")
+        return b
+
+    def message(f):
+        out = b""
+        while True:
+            a, n = read(f, 2)
+            n &= 127
+            n = struct.unpack(">H", read(f, 2))[0] if n == 126 else struct.unpack(">Q", read(f, 8))[0] if n == 127 else n
+            body = read(f, n)
+            op = a & 15
+            if op == 8:
+                raise OSError("后台服务关掉了连接")
+            if op == 9:
+                mask = os.urandom(4)
+                sz = bytes([0x80 | len(body)]) if len(body) < 126 else b"\xfe" + struct.pack(">H", len(body))
+                s.sendall(b"\x8a" + sz + mask + bytes(c ^ mask[i % 4] for i, c in enumerate(body)))
+                continue
+            if op == 10:
+                continue
+            out += body
+            if a & 0x80:
+                return json.loads(out.decode("utf-8"))
+
+    try:
+        s.connect(os.path.realpath(ROOT / "app-server-control/app-server-control.sock"))
+        s.sendall(b"GET / HTTP/1.1\r\nHost: localhost\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: "
+                  + base64.b64encode(os.urandom(16)) + b"\r\n\r\n")
+        with s.makefile("rb") as f:
+            if b" 101 " not in f.readline():
+                raise OSError("后台服务不接受连接")
+            while f.readline() not in (b"\r\n", b""):
+                pass
+            send({"id": 0, "method": "initialize", "params": {"clientInfo": {"name": "ccdesk", "version": "1"}, "capabilities": {"experimentalApi": True}}})
+            while time.time() < end:
+                d = message(f)
+                if "method" in d:
+                    continue
+                if d.get("error"):
+                    raise OSError(str(d["error"].get("message") or "出错了"))
+                if d.get("id") == 1:
+                    return d.get("result") or {}
+                send({"method": "initialized"})
+                send({"id": 1, "method": method, "params": params})
+        raise OSError("后台服务没有回应")
+    except (ValueError, struct.error) as e:
+        raise OSError(str(e)) from e
+    finally:
+        s.close()
+
+
+def set_live(sid, model="", effort=""):
+    """直接改后台服务里这个对话的模型和等级：正在做的不受影响，下一句起生效，不用重开。"""
+    if not daemon():
+        return False
+    try:
+        ask_daemon("thread/settings/update", {"threadId": sid, **({"model": model} if model else {}), **({"effort": effort} if effort else {})})
+        return True
+    except OSError:
+        return False
+
+
+def keep_daemon(args):
+    """带 -c 启动时 Codex 会撇开后台服务、用命令行自己的旧版本跑，新模型就用不了；明说接到后台才和平时一样。"""
+    end = args.index("--") if "--" in args else len(args)
+    if "-c" not in args[:end] or "--remote" in args[:end] or not wake_daemon():
+        return args
+    return [*args[:end], "--remote", "unix://", *args[end:]]
 
 
 def _flat(s):
@@ -907,12 +1036,57 @@ def status(sid):
     return "busy" if hit and hit[0][0] == "inProgress" else "idle"
 
 
+_models_cache = {"stamp": None, "list": []}
+
+
+def models():
+    """读取 ~/.codex/models_cache.json 中的可选模型及推理强度列表。"""
+    p = ROOT / "models_cache.json"
+    try:
+        st = p.stat()
+        stamp = (st.st_mtime_ns, st.st_size)
+        if _models_cache["stamp"] == stamp:
+            return _models_cache["list"]
+        raw = json.loads(p.read_text(encoding="utf-8"))
+        out, seen = [], set()
+        for m in raw.get("models") or ():
+            if not isinstance(m, dict) or m.get("visibility") != "list":
+                continue
+            slug = str(m.get("slug") or "").strip()
+            if not slug or slug in seen:
+                continue
+            seen.add(slug)
+            efforts = [str(r.get("effort")) for r in (m.get("supported_reasoning_levels") or ()) if isinstance(r, dict) and r.get("effort")]
+            out.append({
+                "id": slug,
+                "name": str(m.get("display_name") or slug),
+                "default_effort": str(m.get("default_reasoning_level") or ""),
+                "efforts": efforts,
+            })
+        cur = model()
+        if cur and cur not in seen:
+            out.insert(0, {"id": cur, "name": cur, "default_effort": effort(), "efforts": ["low", "medium", "high", "xhigh", "max"]})
+        _models_cache.update(stamp=stamp, list=out)
+        return out
+    except (OSError, ValueError, TypeError):
+        cur = model()
+        return [{"id": cur, "name": cur, "default_effort": effort(), "efforts": ["low", "medium", "high", "xhigh", "max"]}] if cur else []
+
+
 def model():
     """Codex 自己记着的模型：在哪里切换过，新对话就接着用哪个。"""
     try:
         if WIN:
             return str(tomllib.loads((ROOT / "config.toml").read_text(encoding="utf-8")).get("model") or "")
         return str(tomllib.loads((ROOT / "config.toml").read_text()).get("model") or "")
+    except (OSError, ValueError):
+        return ""
+
+
+def effort():
+    """Codex config.toml 里记着的推理强度。"""
+    try:
+        return str(tomllib.loads((ROOT / "config.toml").read_text()).get("model_reasoning_effort") or "")
     except (OSError, ValueError):
         return ""
 

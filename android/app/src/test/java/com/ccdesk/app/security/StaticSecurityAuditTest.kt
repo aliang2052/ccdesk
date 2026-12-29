@@ -158,6 +158,17 @@ class StaticSecurityAuditTest {
                 "Exported component must be MainActivity, was ${exportedNames[0]}",
                 exportedNames[0].endsWith(".ui.MainActivity")
             )
+
+            // Verify ccdesk:// scheme is NEVER registered in Manifest intent-filters
+            val dataNodes = doc.getElementsByTagName("data")
+            for (i in 0 until dataNodes.length) {
+                val el = dataNodes.item(i) as org.w3c.dom.Element
+                val scheme = el.getAttributeNS(androidNs, "scheme")
+                assertFalse(
+                    "ccdesk scheme must not be registered in ${manifestFile.path}",
+                    "ccdesk".equals(scheme, ignoreCase = true)
+                )
+            }
         }
     }
 

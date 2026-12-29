@@ -12,6 +12,7 @@ import socket
 import ssl
 import sys
 import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -67,8 +68,9 @@ _addr_cache = {"at": 0.0, "ips": [], "local": "", "name": ""}
 _data_cache = {"path": "", "sig": None, "data": None}
 _pair = {"code": "", "exp": 0.0, "fails": 0}
 _online = {}  # dev_id -> monotonic timestamp
-_visits = {}  # (dev_id, 来源, ip) -> [设备名, 最近一次请求]
+_visits = {}  # (dev_id, 来源, ip) -> (设备名, 最近一次请求的单调时间和系统时间)
 _refused = {}
+_proofs = {}
 
 _server = None
 _thread = None
@@ -305,10 +307,7 @@ def _same_text(a, b):
 
 
 def _copy_data(data):
-    return {
-        "on": bool(data["on"]),
-        "devices": [dict(d) for d in data["devices"]],
-    }
+    return dict(data, devices=[dict(d) for d in data["devices"]])
 
 
 def _normalize_data(raw):
@@ -349,9 +348,16 @@ def _normalize_data(raw):
                     "added": int(added),
                     "seen": int(seen),
                     "level": level,
-                    **{k: d[k] for k in ("cert", "relay_hash", "source", "ip") if isinstance(d.get(k), str)},
+                    **({"notified": d["notified"]} if type(d.get("notified")) is int else {}),
+                    **{k: d[k] for k in ("cert", "relay_hash", "source", "ip", "verify_key") if isinstance(d.get(k), str)},
                 })
-    return {"on": on, "devices": devs}
+    data = {"on": on, "devices": devs}
+    if type(raw.get("notify")) is bool:
+        data["notify"] = raw["notify"]
+    for k in ("days", "closed_days", "last_remote"):
+        if type(raw.get(k)) is int and (k == "last_remote" or raw[k] in (0, 7, 30)):
+            data[k] = raw[k]
+    return data
 
 
 def _clear_data_cache():
@@ -889,9 +895,21 @@ def authenticate_cookie(cookie_header, now=None, cert="", source=None, ip=""):
         _online[dev_id] = time.monotonic()
         refresh = None
         new_day = time.localtime(hit["seen"])[:3] != time.localtime(now_ts)[:3]
-        if new_day or (source and (source, ip) != (hit.get("source"), hit.get("ip"))):
+        joined = source and _visit(dev_id, hit["name"], source, ip, now_ts)
+        if (joined and source == "外网" and sys.platform == "darwin" and data.get("notify", True)
+                and now_ts - hit.get("notified", 0) >= 600):
+            try:
+                threading.Thread(target=_notify, args=(hit["name"], ip), daemon=True).start()
+                hit["notified"] = int(now_ts)
+            except RuntimeError:
+                pass
+        # 同一台手机会频繁轮询，外网使用时间每分钟最多单独写一次。
+        changed = source and (source, ip) != (hit.get("source"), hit.get("ip"))
+        if new_day or changed or (source == "外网" and (joined or now_ts - data.get("last_remote", 0) >= 60)):
             if source:
                 hit.update(source=source, ip=ip)
+            if source == "外网":
+                data["last_remote"] = int(now_ts)
             hit["seen"] = int(now_ts)
             if WIN:
                 try:
@@ -906,6 +924,16 @@ def authenticate_cookie(cookie_header, now=None, cert="", source=None, ip=""):
             if new_day and not cert:
                 refresh = _cookie_header(dev_id, secret)
         return dev_id, refresh
+
+
+def authenticate_cert(cert):
+    """只凭手机证书认设备（私钥出不了那台手机，握手时已验过）；返回 device_id 或 None。"""
+    now_ts = time.time()
+    with _state_lock:
+        for dev in _read()["devices"]:
+            if cert and _same_text(dev.get("cert", ""), cert) and now_ts - dev["seen"] < EXPIRE:
+                return dev["id"]
+    return None
 
 
 def _cookie_header(dev_id, secret):
@@ -1049,21 +1077,45 @@ _log_lock = threading.Lock()
 _log_size = {}
 
 
-def _visit(dev_id, name, source, ip):
+def _notify(name, ip):
+    script = """on run argv
+    display notification (item 2 of argv) with title (item 1 of argv)
+end run"""
+    try:
+        subprocess.run(["/usr/bin/osascript", "-", _clean_name(name) + " 从外网连上了", "来源 IP：" + ip],
+                       input=script, text=True, capture_output=True, timeout=5)
+    except (OSError, ValueError, subprocess.SubprocessError):
+        pass
+
+
+def _visit(dev_id, name, source, ip, now):
     """网页隔几秒就来问一次，只在开始用和不用了的时候各记一条。"""
-    with _state_lock:
-        key = (dev_id, source, ip)
-        if key not in _visits:
-            record("连上", name, ip, source)
-        _visits[key] = [name, time.monotonic()]
+    key = (dev_id, source, ip)
+    joined = key not in _visits
+    if joined:
+        record("连上", name, ip, source)
+    _visits[key] = (name, time.monotonic(), int(now))
+    return joined
 
 
 def _leave(which=lambda dev_id, last: True):
     with _state_lock:
-        for key, (name, last) in list(_visits.items()):
+        latest = 0
+        for key, (name, last, at) in list(_visits.items()):
             if which(key[0], last):
                 del _visits[key]
                 record("断开", name, key[2], key[1])
+                if key[1] == "外网":
+                    latest = max(latest, at)
+        # 断开或后台停止时，补记最后一分钟的使用时间。
+        if latest:
+            data = _read()
+            if latest > data.get("last_remote", 0):
+                data["last_remote"] = latest
+                try:
+                    _write(data)
+                except ((OSError, Problem) if WIN else OSError):
+                    pass
 
 
 def _live(dev_id):
@@ -1172,6 +1224,7 @@ def _unpaired_html():
     return (
         "<!doctype html><html lang='zh-CN'><head><meta charset='utf-8'>"
         "<meta name='viewport' content='width=device-width,initial-scale=1'>"
+        "<script>try{localStorage.removeItem('ccdeskList')}catch{}</script>"
         "<title>请先扫码连接</title><style>"
         ":root{--bg:#f5f5f7;--card:#fff;--ink:#1d1d1f;--mid:#6e6e73;--line:rgba(0,0,0,.1)}"
         "@media(prefers-color-scheme:dark){:root{--bg:#111214;--card:#1c1d21;--ink:#f2f2f7;--mid:#98989f;--line:rgba(255,255,255,.12)}}"
@@ -1496,6 +1549,75 @@ def _lan_source(ip):
     return _is_private_v4(ip)
 
 
+def stamp(data):
+    return hashlib.md5(json.dumps(data, ensure_ascii=False, sort_keys=True).encode()).hexdigest()[:16]
+
+
+class _Proof:
+    def __init__(self):
+        self.checking = None
+        self.nonce = ""
+        self.expires = self.until = self.limit = 0
+        self.attempts = {}
+
+    def valid(self, touch=False):
+        now = time.monotonic()
+        if now >= min(self.until, self.limit):
+            return False
+        if touch:
+            self.until = min(now + 1800, self.limit)
+        return True
+
+
+def _verify(did, source, body):
+    with _state_lock:
+        dev = next((d for d in _read()["devices"] if d["id"] == did), None)
+        if not dev or dev["level"] != "full" or not dev.get("cert"):
+            return 403, {}
+        state = _proofs.setdefault(did, _Proof())
+        now = time.monotonic()
+        if body is None:
+            state.checking = None
+            state.nonce = secrets.token_urlsafe(32)
+            state.expires = now + 60
+            return 200, dict(id=did, nonce=state.nonce, enrolled=bool(dev.get("verify_key")), ok=state.valid())
+        enroll = "enroll" in body
+        if enroll and source != "局域网":
+            return 403, {}
+        # 正在验的也先占一个名额，成功再退回，免得并发请求绕过限制。
+        state.attempts = {k: t for k, t in state.attempts.items() if now - t < 60}
+        if len(state.attempts) >= 10:
+            return 429, {"error": "失败次数太多，请稍后再试"}
+        attempt = object()
+        state.attempts[attempt] = now
+        nonce = state.nonce
+        if not nonce or now >= state.expires or not _same_text(nonce, body.get("nonce")):
+            return 403, {"error": "请重新验证"}
+        state.nonce = ""
+        key = body.get("enroll") if enroll else dev.get("verify_key")
+        state.checking = attempt
+    try:
+        purpose = "enroll" if enroll else "verify"
+        appgate.verify(key, body.get("sig"), f"ccdesk-{purpose}|{did}|{nonce}")
+    except (ValueError, OSError, subprocess.SubprocessError):
+        return 403, {"error": "验证失败"}
+    with _state_lock:
+        # 验签期间可能已取消配对、改权限或换了新的验证请求。
+        if _proofs.get(did) is not state or state.checking is not attempt:
+            return 403, {}
+        state.attempts.pop(attempt, None)
+        if enroll:
+            data = _read()
+            dev = next(d for d in data["devices"] if d["id"] == did)
+            dev["verify_key"] = key
+            _write(data)
+            state.until = 0
+            return 200, {"ok": True, "enrolled": True}
+        now = time.monotonic()
+        state.until, state.limit = now + 1800, now + 8 * 3600
+        return 200, {"ok": True, "until": int(time.time()) + 1800}
+
+
 def make_handler(base_handler):
     """基于 server.Handler 生成手机端 Handler 子类，避免循环 import。"""
 
@@ -1538,7 +1660,8 @@ def make_handler(base_handler):
             if self.rfile is not self._raw:
                 self.rfile = self._raw
                 self.connection.settimeout(KEEP_IDLE)
-            self._may_keep, self._device_id = False, None
+            self._may_keep, self._device_id, self._etag = False, None, None
+            self._operation = None
             if WIN:
                 self._read_bytes = 0
             super().handle_one_request()
@@ -1549,6 +1672,21 @@ def make_handler(base_handler):
 
         def send(self, code, body, kind="application/json"):
             self._sends += 1
+            path = urlparse(self.path).path if code == 200 and self._device_id else ""
+            if path == "/" or path.startswith("/vendor/"):
+                # 走到这里已经验过身份，首页也已经换好了这台设备的令牌。
+                raw = body.encode() if isinstance(body, str) else body
+                self._etag = 'W/"' + hashlib.sha256(raw).hexdigest() + '"'
+                tags = self.headers.get("If-None-Match", "").split(",")
+                if any(t.strip().removeprefix("W/") in ("*", self._etag[2:]) for t in tags):
+                    self.send_response(304)
+                    self.send_header("Cache-Control", "private, no-cache")
+                    return self.end_headers()
+            # 目录查询用 POST，其他轮询都是 GET。
+            if "X-Poll" in (self.headers or {}) and (path == "/api/dirs" or self.command == "GET" and
+                    path in ("/api/usage", "/api/git", "/api/tasks", "/api/lib", "/api/spend")):
+                v = stamp(body)
+                body = {"same": True} if self.headers["X-Poll"] == v else dict(body, stamp=v)
             if self.is_app and re.search(r"\bgzip\b", self.headers.get("Accept-Encoding", "") if self.headers else ""):
                 if not isinstance(body, bytes):
                     body = (body if isinstance(body, str) else json.dumps(body, ensure_ascii=False)).encode()
@@ -1562,7 +1700,7 @@ def make_handler(base_handler):
             super().setup()
             ip, port = self.client_address[:2]
             origin = self.server.sources.get(port) if ip == "127.0.0.1" else None
-            self._source = "外网" if origin else "局域网"
+            self._source = "外网" if origin or not _lan_source(ip) else "局域网"
             self._ip = origin or ip
             self._name = self._level = ""
             self._device_id = None
@@ -1580,11 +1718,20 @@ def make_handler(base_handler):
             self._code = code
             if code == 403:
                 record("被拒", self._name, self._ip, self._source)
+            if 200 <= code < 300 and self._operation:
+                with _state_lock:
+                    self._operation.valid(touch=True)
             super().send_response(code, message)
-            if code == 403 and getattr(self, "_level", "") == "view":
-                self.send_header("X-Access", "view")
+            if self._device_id:
+                self.send_header("X-Remote", "1" if self._source == "外网" else "0")
+            if code == 403 and self._level in ("view", "verify", "enroll"):
+                self.send_header("X-Access", self._level)
 
         def send_header(self, keyword, value):
+            if keyword.lower() == "cache-control" and getattr(self, "_etag", None):
+                value = "private, no-cache"
+                super().send_header("ETag", self._etag)
+                super().send_header("Vary", "Accept-Encoding")
             self._sent_hdrs.add(keyword.lower())
             super().send_header(keyword, value)
 
@@ -1601,7 +1748,7 @@ def make_handler(base_handler):
                 self._gzip = False
             # 正文读完、回复由 send 一次写完，下一个请求才不会和这一个混在一起。
             keep = (self._may_keep and self._device_id and self._sends == 1 and self._code not in (401, 403)
-                    and "content-length" in self._sent_hdrs and not self.rfile.left)
+                    and (self._code == 304 or "content-length" in self._sent_hdrs) and not self.rfile.left)
             self.close_connection = not keep
             if self.is_app:
                 super().send_header("Connection", "keep-alive" if keep else "close")
@@ -1628,7 +1775,7 @@ def make_handler(base_handler):
             host = (self.headers.get("Host") or "").lower()
             return bool(host) and origin.lower() == f"https://{host}"
 
-        def _ensure_device(self):
+        def _ensure_device(self, by_cert=False):
             if not self._auth_checked:
                 self._auth_checked = True
                 with _state_lock:
@@ -1636,33 +1783,61 @@ def make_handler(base_handler):
                     devices = _read()["devices"]
                     if self.is_app and not any(d.get("cert") == cert for d in devices):
                         return None
-                    did, refresh = authenticate_cookie(self.headers.get("Cookie"), cert=cert,
-                                                       source=self._source, ip=self._ip)
+                    if by_cert:
+                        did, refresh = authenticate_cert(cert), None
+                    else:
+                        did, refresh = authenticate_cookie(self.headers.get("Cookie"), cert=cert,
+                                                           source=self._source, ip=self._ip)
                     if did:
                         dev = next(d for d in devices if d["id"] == did)
                         self._name = dev["name"]
                         self._level = dev["level"]
+                        self._enrolled = bool(dev.get("verify_key"))
                         self._device_id = did
                         self._refresh_cookie = refresh
                         self.server.mark_authed(self.connection, did)
-                        _visit(did, self._name, self._source, self._ip)
             return self._device_id
 
-        def allowed(self, need_token=True):
+        def allowed(self, need_token=True, by_cert=False):
             if not self._host_ok():
                 return False
             if not self._origin_ok(required=False):
                 return False
-            dev_id = self._ensure_device()
+            dev_id = self._ensure_device(by_cert)
             if not dev_id:
                 return False
             path = urlparse(self.path).path
-            if self._level == "view" and (self.command != "GET" or path not in VIEW):
-                return False
-            if not need_token:
-                return True
-            tok = self.headers.get("X-Token") or ""
-            return _same_text(tok, device_token(dev_id))
+            if self.command != "GET" or path not in VIEW:
+                if self._level == "view":
+                    return False
+                if self._source == "外网":
+                    with _state_lock:
+                        self._operation = _proofs.get(dev_id)
+                        if not self._operation or not self._operation.valid():
+                            self._level = "verify" if self._enrolled else "enroll"
+                            return False
+            return not need_token or _same_text(self.headers.get("X-Token"), device_token(dev_id))
+
+        def _app_verify(self):
+            if (not self.is_app or not self._host_ok() or not self._origin_ok()
+                    or not self._ensure_device() or self._level == "view"):
+                return self.send(403, {})
+            try:
+                n = self.rfile.left
+                body = None
+                if self.command == "POST":
+                    if not 0 < n <= 2048:
+                        raise ValueError
+                    raw = self.rfile.read(n)
+                    body = json.loads(raw.decode(), object_pairs_hook=remote._unique)
+                    if not isinstance(body, dict) or len(raw) != n:
+                        raise ValueError
+                elif n:
+                    raise ValueError
+                code, result = _verify(self._device_id, self._source, body)
+            except (ValueError, RecursionError, OSError):
+                return self.send(400, {"error": "验证请求无效"})
+            return self.send(code, result)
 
         def page_token(self):
             return device_token(self._device_id) if self._device_id else ""
@@ -1685,6 +1860,8 @@ def make_handler(base_handler):
 
         def do_GET(self):
             u = urlparse(self.path)
+            if u.path == "/api/app/verify":
+                return self._app_verify()
             if not self._host_ok():
                 return self.send(403, "", "text/plain")
             if u.path == "/pair" and not self.is_app:
@@ -1695,12 +1872,15 @@ def make_handler(base_handler):
             if u.path.startswith("/file/"):
                 raw_path = unquote(u.path)
                 k = raw_path[len("/file/"):].partition("/")[0]
-                if not self.is_app and not self.headers.get("Cookie") and look.is_web_ticket(k):
+                bare = not self.headers.get("Cookie")
+                if not self.is_app and bare and look.is_web_ticket(k):
                     try:
                         return look.send(self, raw_path)
                     except Exception:
                         return self.send(404, "not found", "text/plain")
-                if not self.allowed(False):
+                # 预览关在沙箱里，它要的图片、样式、脚本带不上 Cookie。App 这边改认手机证书，
+                # 权限和外网验指纹照查不误。
+                if not self.allowed(False, by_cert=self.is_app and bare):
                     return self.send(403, "", "text/plain")
                 return super().do_GET()
             if u.path == "/":
@@ -1708,7 +1888,7 @@ def make_handler(base_handler):
                     return self.send(403, "", "text/plain")
                 if not self.allowed(False):
                     if self.is_app:
-                        return self.send(403, "", "text/plain")
+                        return self.send(403, _unpaired_html(), "text/html")
                     return self.send(200, _unpaired_html(), "text/html")
                 return super().do_GET()
             if not self.allowed(False):
@@ -1752,9 +1932,11 @@ def make_handler(base_handler):
 
         def do_POST(self):
             u = urlparse(self.path)
-            if u.path in ("/pair", "/pair/wait", "/pair/app", "/pair/app/wait"):
+            if u.path == "/api/app/verify":
+                return self._app_verify()
+            if not self.is_app and u.path in ("/pair", "/pair/wait", "/pair/app", "/pair/app/wait"):
                 return self._do_pair_post(u.path)
-            if not self._origin_ok(required=True) or not self.allowed(True):
+            if not self._origin_ok(required=True) or not self.allowed(True) or u.path.startswith("/pair"):
                 return self.send(403, {"error": "请刷新页面"})
             if u.path in ("/api/quit", "/api/phone", "/api/agents"):
                 return self.send(400, {"error": "这项操作只能在电脑上进行"})
@@ -1882,6 +2064,7 @@ def _relay_info(dev_id, need):
 
 
 def _disconnect(dev):
+    _proofs.pop(dev["id"], None)
     _online.pop(dev["id"], None)
     _leave(lambda did, last: did == dev["id"])
     for srv in (_server, _gate):
@@ -1889,10 +2072,27 @@ def _disconnect(dev):
             srv.disconnect_device(dev["id"])
 
 
+def _check_relay(data):
+    cfg = remote.read(DIR)
+    if cfg.get("on"):
+        now, days = int(time.time()), data.get("days", 7)
+        if not data.get("last_remote"):
+            # 旧版没记外网使用时间，从升级时开始算。
+            data["last_remote"] = now
+            _write(data)
+        elif days and now - data["last_remote"] >= days * 86400:
+            cfg = remote.save(DIR, dict(do="relay", on=False))
+            remote.restart()
+            data["closed_days"] = days
+            _write(data)
+    return cfg
+
+
 def _expire():
     with _state_lock:
         _pending_now()
         data = _read()
+        _check_relay(data)
         expired = [d for d in data["devices"] if time.time() - d["seen"] >= EXPIRE]
         if expired:
             for d in expired:
@@ -1921,6 +2121,7 @@ def stop():
     global _server, _thread
     with _state_lock:
         _pending.clear()
+        _proofs.clear()
         _leave()
         _stop_gate()
         srv, th = _server, _thread
@@ -1978,11 +2179,11 @@ def status():
         if local:
             urls.append(f"https://{local}:{p}")
         primary = f"https://{ips[0]}:{p}" if ips else ""
-        cfg = remote.read(DIR)
+        data = _read()
+        cfg = _check_relay(data)
         err = _last_error or _gate_error
         if is_on and not primary and not err:
             err = "当前没有连上 Wi‑Fi 或局域网，手机暂时连不上"
-        data = _read()
         now_m = time.monotonic()
         devices = []
         for dev in data["devices"]:
@@ -2001,6 +2202,8 @@ def status():
                 "seen": dev["seen"],
                 "online": online,
                 "level": dev["level"],
+                "enrolled": bool(dev.get("verify_key")),
+                "verified": did in _proofs and _proofs[did].valid(),
                 "kind": "App" if dev.get("cert") else "浏览器",
                 "source": dev.get("source", ""),
                 "ip": dev.get("ip", ""),
@@ -2030,7 +2233,8 @@ def status():
             "code": code,
             "qr": qr_mat,
             "link": link,
-            "relay": remote.public(cfg),
+            "relay": dict(remote.public(cfg), notify=data.get("notify", True), days=data.get("days", 7),
+                          closed_days=data.get("closed_days", 0)),
             "pending": _pending_now(),
             "left": left,
         }
@@ -2053,7 +2257,7 @@ def action(body):
             stop()
             _online.clear()
             data = _read()
-            _write({"on": False, "devices": []})
+            _write(dict(data, on=False, devices=[], closed_days=0))
             for d in data["devices"]:
                 record("取消", d["name"], d.get("ip", ""), d.get("source", "局域网"))
             if remote.read(DIR):
@@ -2061,11 +2265,26 @@ def action(body):
         return status()
     if do in ("relay", "relayclear"):
         with _state_lock:
-            try:
-                cfg = remote.save(_ensure_dir(), body)
-            except remote.Problem as e:
-                raise Problem(str(e)) from None
-            _sync_relay(cfg)
+            data = _read()
+            if "notify" in body:
+                if type(body["notify"]) is not bool:
+                    raise Problem("请选择是否提醒")
+                data["notify"] = body["notify"]
+            if "days" in body:
+                if type(body["days"]) is not int or body["days"] not in (0, 7, 30):
+                    raise Problem("请选择自动关闭的天数")
+                data["days"] = body["days"]
+            if do == "relayclear" or "on" in body or "line" in body:
+                was_on = remote.read(DIR).get("on")
+                try:
+                    cfg = remote.save(_ensure_dir(), body)
+                except remote.Problem as e:
+                    raise Problem(str(e)) from None
+                if cfg.get("on") and (not was_on or "line" in body):
+                    data["last_remote"] = int(time.time())
+                data.pop("closed_days", None)
+                _sync_relay(cfg)
+            _write(data)
         return status()
     if WIN and do in ("on", "off"):
         try:

@@ -2,6 +2,7 @@
 import base64, json, os, re, secrets, subprocess, sys, time
 from pathlib import Path
 
+import docs
 import osapi
 
 WIN = sys.platform == "win32"
@@ -126,6 +127,7 @@ def feed(s, d):
                 s["first"] = s["first"] or t[:600]
                 s["prompt"] = t[:600]
                 s["search"] = (s["search"] + "\n" + t[:2000].lower())[-40000:]
+                docs.note(s, t)
         elif role == "assistant":
             sr = msg.get("stopReason") or ""
             if sr not in ("error", "aborted"):
@@ -524,12 +526,14 @@ def default_model():
     return val
 
 
-def args(sid, skip, text="", model="", new=False):
-    """新开和继续都用 pi --session-id <编号>；skip 时加 --approve。"""
+def args(sid, skip, text="", model="", new=False, look=False):
+    """新开和继续都用 pi --session-id <编号>；look 为侧聊只读，skip 时加 --approve。"""
     cmd = ["pi"]
     if sid:
         cmd += ["--session-id", sid]
-    if skip:
+    if look:
+        cmd += ["--tools", "read,grep,find,ls"]
+    elif skip:
         cmd.append("--approve")
     if model:
         cmd += ["--model", model]

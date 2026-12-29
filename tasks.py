@@ -360,13 +360,13 @@ def observe(live_maps, claude_ids, excluded_ids=(), claude_kind_fn=None):
     return to_save
 
 
-def list_info(live_ids, claude_ids, codex_ids, excluded_ids=(), existing_ids=None, codex_subs_cached=None):
+def list_info(live_ids, claude_ids, codex_ids, excluded_ids=(), existing_ids=None, codex_subs_cached=None, agy_ids=None, agy_subs_cached=None, dsh_ids=None, dsh_subs_cached=None):
     """供 /api/list 使用：纯内存 + mtime 缓存的 tasks.json，绝不扫描对话文件。
     返回 (by_map: {子编号: 父编号}, counts: {父编号: [总数, 运行中数]})。
     """
     with _web_lock:
         excluded = set(excluded_ids) | set(_web_ids)
-    valid_parents = set(claude_ids) | set(codex_ids)
+    valid_parents = set(claude_ids) | set(codex_ids) | set(agy_ids or ())
     saved = load()
     by_map = {}
     per_parent = {}  # parent -> {child_id: is_running}
@@ -411,6 +411,24 @@ def list_info(live_ids, claude_ids, codex_ids, excluded_ids=(), existing_ids=Non
     if isinstance(codex_subs_cached, dict):
         for parent, sub_ids in codex_subs_cached.items():
             if parent not in codex_ids:
+                continue
+            bucket = per_parent.setdefault(parent, {})
+            for sid in sub_ids:
+                if sid not in bucket:
+                    bucket[sid] = sid in live_ids
+
+    if isinstance(agy_subs_cached, dict) and agy_ids:
+        for parent, sub_ids in agy_subs_cached.items():
+            if parent not in agy_ids:
+                continue
+            bucket = per_parent.setdefault(parent, {})
+            for sid in sub_ids:
+                if sid not in bucket:
+                    bucket[sid] = sid in live_ids
+
+    if isinstance(dsh_subs_cached, dict) and dsh_ids:
+        for parent, sub_ids in dsh_subs_cached.items():
+            if parent not in dsh_ids:
                 continue
             bucket = per_parent.setdefault(parent, {})
             for sid in sub_ids:
@@ -521,9 +539,78 @@ def _parent_tool_result_ids(parent_path):
     return done
 
 
-def match_history(parent_sid, parent_path, candidates, existing_parents, excluded_ids=()):
-    """历史补认：Bash 命令含目标 CLI、开始时间在调用后 180 秒内、第一句前 24 字（去空白）出现在命令里。"""
-    calls = _scan_parent_bash(parent_path)
+def _scan_codex_cmds(parent_sid):
+    """扫描 Codex 父对话里的 commandExecution 命令，用于匹配外部 CLI 子任务。"""
+    calls = []
+    try:
+        rows = codex.query(
+            "thread_history",
+            "select created_at_ms, json_extract(item_json,'$.command') from thread_items where thread_id=? and item_type='commandExecution'",
+            (parent_sid,),
+        )
+    except Exception:
+        return []
+    for ts_ms, cmd in rows:
+        if not isinstance(cmd, str) or not cmd:
+            continue
+        kinds = _bash_command_kinds(cmd)
+        if not kinds:
+            continue
+        ts = (ts_ms or 0) / 1000.0
+        c1 = _compact(cmd)
+        c2 = _compact(cmd.replace('\\"', '"').replace("\\'", "'"))
+        calls.append((ts, kinds, c1, c2))
+    return calls
+
+
+def _scan_agy_cmds(parent_path):
+    """扫描 agy 父对话 transcript 里的 run_command 命令，按 (size, ino) 缓存。"""
+    p = Path(parent_path)
+    try:
+        st = p.stat()
+    except OSError:
+        return []
+    key = "agy:" + str(p)
+    with _bash_lock:
+        hit = _bash_cache.get(key)
+        if hit and hit[0] == st.st_size and hit[1] == st.st_ino:
+            return hit[2]
+    calls = []
+    try:
+        with p.open("rb") as f:
+            for line in f:
+                if b'"run_command"' not in line:
+                    continue
+                if b"agy" not in line and b"codex" not in line and b"-p" not in line and b"dsh" not in line:
+                    continue
+                try:
+                    d = json.loads(line)
+                except ValueError:
+                    continue
+                if not isinstance(d, dict) or d.get("type") != "PLANNER_RESPONSE":
+                    continue
+                ts = parse_iso(d.get("created_at") or "")
+                for c in d.get("tool_calls") or ():
+                    if not isinstance(c, dict) or c.get("name") != "run_command":
+                        continue
+                    a = c.get("args") if isinstance(c.get("args"), dict) else {}
+                    cmd = a.get("CommandLine") or ""
+                    if not isinstance(cmd, str) or not cmd:
+                        continue
+                    kinds = _bash_command_kinds(cmd)
+                    if not kinds:
+                        continue
+                    c1 = _compact(cmd)
+                    c2 = _compact(cmd.replace('\\"', '"').replace("\\'", "'"))
+                    calls.append((ts, kinds, c1, c2))
+    except OSError:
+        return []
+    with _bash_lock:
+        _bash_cache[key] = (st.st_size, st.st_ino, calls)
+    return calls
+
+
+def _match_calls(parent_sid, calls, candidates, existing_parents, excluded_ids=()):
     if not calls:
         return {}
     with _web_lock:
@@ -552,6 +639,12 @@ def match_history(parent_sid, parent_path, candidates, existing_parents, exclude
                 matched[cand_sid] = kind
                 break
     return matched
+
+
+def match_history(parent_sid, parent_path, candidates, existing_parents, excluded_ids=()):
+    """历史补认：Bash 命令含目标 CLI、开始时间在调用后 180 秒内、第一句前 24 字（去空白）出现在命令里。"""
+    calls = _scan_parent_bash(parent_path)
+    return _match_calls(parent_sid, calls, candidates, existing_parents, excluded_ids)
 
 
 def _get_cached_chat(task_id, kind, path, chat_cls, agy_chat_cls, sidechain=False):
@@ -823,8 +916,60 @@ def _codex_subagent_items(parent_sid, parent_running, live_codex, chat_cls, agy_
     return items
 
 
+def _agy_subagent_items(parent_sid, parent_running, live_agy, chat_cls, agy_chat_cls, now_ts, agy_glance=None):
+    """枚举 agy 父对话在 conversation_summaries.db 里的子对话。"""
+    subs = agy.subagents(parent_sid)
+    if not subs:
+        return []
+    items = []
+    for s in subs:
+        cid = s["id"]
+        tp = agy.transcript(cid)
+        path = str(tp) if tp.exists() else None
+        c = _get_cached_chat(cid, "agy", path, chat_cls, agy_chat_cls, sidechain=False) if path else None
+        info = _extract_from_chat(c)
+        in_live = cid in live_agy
+        running_st = "RUNNING" in (s.get("status") or "")
+        if in_live or (parent_running and running_st):
+            state = "run"
+        elif s.get("killed") or running_st or info["interrupted"]:
+            state = "stop"
+        else:
+            state = "done"
+
+        title = s.get("title") or s.get("agent_name") or info["first"][:40] or _flat(s.get("preview") or "", 40) or "反重力子任务"
+        title = _flat(title, 60)
+        mtime = _file_mtime(path) if path else 0.0
+        start = info["start"] or s.get("at") or _iso_from_ts(mtime)
+        at = max(info["at"], s.get("at") or "") or _iso_from_ts(mtime) or start
+        now_text = ""
+        if state == "run":
+            now_text = info["now"]
+            if not now_text and agy_glance:
+                now_text = _flat(agy_glance(cid) or "", 120)
+            now_text = now_text or "正在思考"
+        item = {
+            "id": cid,
+            "kind": "agy",
+            "sub": True,
+            "title": title,
+            "state": state,
+            "start": start,
+            "end": "" if state == "run" else (at or start),
+            "at": at or start,
+            "now": now_text,
+            "last": info["last"],
+            "lines": info["lines"],
+        }
+        if state == "run":
+            last_ts = max(parse_iso(item["at"]), mtime)
+            item["quiet"] = max(0, int(now_ts - last_ts)) if last_ts > 0 else 0
+        items.append(item)
+    return items
+
+
 def of(parent_sid, ctx=None):
-    """返回指定父对话的全部子任务列表（统一 4 种来源），并更新内存计数供 /api/list 使用。"""
+    """返回指定父对话的全部子任务列表（统一各来源），并更新内存计数供 /api/list 使用。"""
     if ctx is None:
         if _provider is None:
             return []
@@ -847,11 +992,11 @@ def of(parent_sid, ctx=None):
         "pi": live_pi,
         "dsh": live_dsh,
     }
-    parent_running = (parent_sid in web_sids) or (parent_sid in live_claude) or (parent_sid in live_codex)
+    parent_running = (parent_sid in web_sids) or (parent_sid in live_claude) or (parent_sid in live_codex) or (parent_sid in live_agy) or (parent_sid in live_dsh)
     items = []
     seen_ids = set()
 
-    if parent_fam == "claude":
+    if parent_fam in ("claude", "codex", "agy", "dsh"):
         saved = load()
         existing_parents = {cid: v["parent"] for cid, v in saved.items()}
         cli_children = {}  # cid -> kind
@@ -860,21 +1005,27 @@ def of(parent_sid, ctx=None):
                 cli_children[cid] = v.get("kind") or ctx["kind_of"](cid)
 
         parent_path = ctx["parent_path"]
-        if parent_path and os.path.exists(parent_path):
+        hist = {}
+        if parent_fam == "claude" and parent_path and os.path.exists(parent_path):
             hist = match_history(parent_sid, parent_path, ctx["candidates"], existing_parents, excluded)
-            if hist:
-                with _mem_lock:
-                    for cid in hist:
-                        _hist_parent.setdefault(cid, parent_sid)
-                for cid, k in hist.items():
-                    cli_children.setdefault(cid, k)
+        elif parent_fam == "codex":
+            hist = _match_calls(parent_sid, _scan_codex_cmds(parent_sid), ctx["candidates"], existing_parents, excluded)
+        elif parent_fam == "agy":
+            ap = str(agy.transcript(parent_sid))
+            if os.path.exists(ap):
+                hist = _match_calls(parent_sid, _scan_agy_cmds(ap), ctx["candidates"], existing_parents, excluded)
+        if hist:
+            with _mem_lock:
+                for cid in hist:
+                    _hist_parent.setdefault(cid, parent_sid)
+            for cid, k in hist.items():
+                cli_children.setdefault(cid, k)
 
         marks_map = ctx.get("marks") or {}
         summaries = ctx.get("summaries") or {}
         for cid, kind in cli_children.items():
             fam = agents.family(kind) or kind
             live_dict = live_by_fam.get(fam, {})
-            # agy -p / codex exec / pi -p / claude -p 这类一次性进程只要还活着就是 run
             alive = cid in live_dict
             path = None if fam == "codex" else ctx["child_path"](cid, kind)
             summ = summaries.get(cid) or {}
@@ -934,17 +1085,36 @@ def of(parent_sid, ctx=None):
                 item["quiet"] = max(0, int(now_ts - last_ts)) if last_ts > 0 else 0
             items.append(item)
 
-        if parent_path and os.path.exists(parent_path):
+        if parent_fam == "claude" and parent_path and os.path.exists(parent_path):
             for sub_item in _subagent_items(parent_sid, parent_path, parent_kind, parent_running, ctx["Chat"], ctx["AgyChat"], now_ts):
                 if sub_item["id"] not in seen_ids:
                     seen_ids.add(sub_item["id"])
                     items.append(sub_item)
-
-    elif parent_fam == "codex":
-        for sub_item in _codex_subagent_items(parent_sid, parent_running, live_codex, ctx["Chat"], ctx["AgyChat"], now_ts):
-            if sub_item["id"] not in seen_ids:
-                seen_ids.add(sub_item["id"])
-                items.append(sub_item)
+        elif parent_fam == "codex":
+            for sub_item in _codex_subagent_items(parent_sid, parent_running, live_codex, ctx["Chat"], ctx["AgyChat"], now_ts):
+                if sub_item["id"] not in seen_ids:
+                    seen_ids.add(sub_item["id"])
+                    items.append(sub_item)
+        elif parent_fam == "agy":
+            for sub_item in _agy_subagent_items(parent_sid, parent_running, live_agy, ctx["Chat"], ctx["AgyChat"], now_ts, ctx.get("agy_glance")):
+                if sub_item["id"] not in seen_ids:
+                    seen_ids.add(sub_item["id"])
+                    items.append(sub_item)
+        elif parent_fam == "dsh":
+            for s in dsh.subagents(parent_sid):
+                cid = s["id"]
+                if cid in seen_ids:
+                    continue
+                seen_ids.add(cid)
+                alive = cid in live_dsh
+                st = "run" if alive else "done"
+                mtime = _file_mtime(s.get("src") or s.get("path") or "")
+                at = _iso_from_ts(mtime)
+                items.append({
+                    "id": cid, "kind": "dsh", "sub": True, "title": f"DSH 子任务 {cid[:8]}",
+                    "state": st, "start": at, "end": "" if alive else at, "at": at,
+                    "now": "正在运行" if alive else "", "last": "", "lines": [],
+                })
 
     running_list = sorted([t for t in items if t["state"] == "run"], key=lambda t: (t["start"], t["at"]), reverse=True)
     other_list = sorted([t for t in items if t["state"] != "run"], key=lambda t: (t["end"] or t["at"] or t["start"], t["start"]), reverse=True)

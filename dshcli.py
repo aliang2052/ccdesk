@@ -182,7 +182,9 @@ def find_dsh_cmd():
 def parse_args(argv):
     resume = ""
     model = ""
+    effort = ""
     skip = False
+    look = False
     first = ""
     i = 0
     while i < len(argv):
@@ -202,25 +204,36 @@ def parse_args(argv):
         elif a.startswith("--model="):
             model = a.split("=", 1)[1]
             i += 1
+        elif a == "--effort" and i + 1 < len(argv):
+            effort = argv[i + 1]
+            i += 2
+        elif a.startswith("--effort="):
+            effort = a.split("=", 1)[1]
+            i += 1
         elif a == "--skip":
             skip = True
             i += 1
+        elif a == "--look":
+            look = True
+            i += 1
         elif a in ("-h", "--help"):
-            print("用法：dshcli.py [--resume <编号>] [--model <模型>] [--skip] [-- 第一句话]")
+            print("用法：dshcli.py [--resume <编号>] [--model <模型>] [--effort <等级>] [--skip|--look] [-- 第一句话]")
             sys.exit(0)
         else:
             # 未带 -- 的剩余参数视为第一句话
             first = " ".join(argv[i:]).strip()
             break
-    return resume, model, skip, first
+    return resume, model, skip, first, effort, look
 
 
 class DshClient:
-    def __init__(self, resume="", model="", skip=False, first=""):
+    def __init__(self, resume="", model="", skip=False, first="", effort="", look=False):
         self.cwd = os.getcwd()
         self.resume_target = resume
         self.want_model = model
+        self.want_effort = effort
         self.skip = skip
+        self.look = look
         self.first_prompt = first
 
         self.pid = os.getpid()
@@ -516,7 +529,9 @@ class DshClient:
             self.running = False
             return False
         env = dict(os.environ)
-        if self.skip:
+        if self.look:
+            env["DSH_PERMISSION_MODE"] = "read-only"
+        elif self.skip:
             env["DSH_PERMISSION_MODE"] = "danger-full-access"
         try:
             if WIN:
@@ -814,6 +829,8 @@ class DshClient:
             elif tag == "prompt":
                 self._finish_prompt(cancelled=False)
             elif tag == "init_model":
+                self._init_effort()
+            elif tag == "init_effort":
                 self._on_session_ready()
             else:
                 self._draw_prompt()
@@ -843,9 +860,13 @@ class DshClient:
                     "sessionId": self.real_id, "configId": "model", "value": target_model
                 }, tag="init_model")
                 return
-            self._on_session_ready()
+            self._init_effort()
         elif tag == "init_model":
             self.model = self.want_model
+            self._apply_config_options(res.get("configOptions"))
+            self._init_effort()
+        elif tag == "init_effort":
+            self.effort = self.want_effort
             self._apply_config_options(res.get("configOptions"))
             self._on_session_ready()
         elif tag == "set_model":
@@ -860,6 +881,16 @@ class DshClient:
         elif tag == "prompt":
             stop_reason = str(res.get("stopReason") or "")
             self._finish_prompt(cancelled=(stop_reason == "cancelled"))
+
+    def _init_effort(self):
+        target_effort = self._resolve_option(self.want_effort, self.efforts) or self.want_effort if self.want_effort else ""
+        if target_effort and target_effort != self.effort:
+            self.want_effort = target_effort
+            self._send_req("session/set_config_option", {
+                "sessionId": self.real_id, "configId": "reasoning_effort", "value": target_effort
+            }, tag="init_effort")
+            return
+        self._on_session_ready()
 
     def _on_session_ready(self):
         self.status = "idle"
@@ -1559,8 +1590,8 @@ class DshClient:
 
 
 def main():
-    resume, model, skip, first = parse_args(sys.argv[1:])
-    client = DshClient(resume=resume, model=model, skip=skip, first=first)
+    resume, model, skip, first, effort, look = parse_args(sys.argv[1:])
+    client = DshClient(resume=resume, model=model, skip=skip, first=first, effort=effort, look=look)
     sys.exit(client.run())
 
 

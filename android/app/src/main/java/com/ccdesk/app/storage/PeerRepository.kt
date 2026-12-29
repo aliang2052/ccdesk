@@ -11,7 +11,12 @@ import com.ccdesk.app.tunnel.RelayConfig
  * Stores paired Mac profiles encrypted with Android Keystore AES-256-GCM.
  * Data schema already supports multiple computers while current UI manages a single active peer.
  */
-class PeerRepository(context: Context) {
+class PeerRepository(
+    context: Context,
+    private val verifyKeyStore: VerifyKeyStore = VerifyKeyStore(context),
+    private val onPeerRemoved: (String) -> Unit = {},
+    private val onAllPeersCleared: () -> Unit = {}
+) {
     private val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
     private val cipher = KeystoreCipher()
     private val lock = Any()
@@ -58,6 +63,12 @@ class PeerRepository(context: Context) {
             for (old in previous) {
                 if (old.keyAlias != profile.keyAlias) {
                     DeviceIdentityStore.deleteKey(old.keyAlias)
+                }
+                if (old.id != profile.id || old.keyAlias != profile.keyAlias) {
+                    verifyKeyStore.deleteKeyForPeer(old)
+                }
+                if (old.id != profile.id) {
+                    onPeerRemoved(old.id)
                 }
             }
             val next = PeerStoreData(
@@ -110,7 +121,10 @@ class PeerRepository(context: Context) {
             val existing = loadStore().peers
             for (peer in existing) {
                 DeviceIdentityStore.deleteKey(peer.keyAlias)
+                verifyKeyStore.deleteKeyForPeer(peer)
             }
+            verifyKeyStore.clearAllSyncedState()
+            onAllPeersCleared()
             cachedStore = PeerStoreData()
             prefs.edit()
                 .remove(KEY_PEERS_V2_ENC)

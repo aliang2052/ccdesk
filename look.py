@@ -419,6 +419,41 @@ def save(path, words, known, force=False):
         raise disk.Problem("没有保存：" + ("没有权限改这个文件" if isinstance(e, PermissionError) else e.strerror or str(e)))
 
 
+def _raw_mime(real, ext):
+    return IMAGE.get(ext) or VIDEO.get(ext) or AUDIO.get(ext) or mimetypes.guess_type(real)[0] or "application/octet-stream"
+
+
+def download_url(real, name, ext=""):
+    ext = (ext or Path(name or real).suffix).lower()
+    return ticket(real, _raw_mime(real, ext)) + quote(name or os.path.basename(real)) + "?download=1"
+
+
+def download_info(path):
+    """快速生成原文件下载链接（不触发 Office/图片预览转换）。"""
+    import phone
+    p = disk.exists(path)
+    if phone.protected(p):
+        raise disk.Problem("不能下载连接资料")
+    try:
+        real = os.path.realpath(p)
+        if phone.protected(real):
+            raise disk.Problem("不能下载连接资料")
+        st = os.stat(real)
+        if stat.S_ISDIR(st.st_mode):
+            raise disk.Problem("文件夹暂不支持直接下载")
+        if not stat.S_ISREG(st.st_mode):
+            raise disk.Problem("这不是普通文件，不能下载")
+        name = os.path.basename(p)
+        ext = Path(p).suffix.lower()
+        return {"path": p, "name": name, "size": st.st_size, "download": download_url(real, name, ext)}
+    except disk.Problem:
+        raise
+    except PermissionError:
+        raise disk.Problem("macOS 没允许读取这个文件")
+    except OSError as e:
+        raise disk.Problem("已经不在了：" + disk.short(p) if isinstance(e, FileNotFoundError) else f"读取失败：{e.strerror or e}")
+
+
 def describe(path, tail=False, known=""):
     """网页要显示这个文件所需的一切。known 是上次看到的版本，没变就只回一句没变。"""
     p = disk.exists(path)
@@ -435,7 +470,9 @@ def describe(path, tail=False, known=""):
         if known == ver:
             return {"same": True}
         ext = Path(p).suffix.lower()
-        out = {"path": p, "short": disk.short(p), "name": os.path.basename(p), "ext": ext[1:], "size": st.st_size, "v": ver, "type": "none",
+        name = os.path.basename(p)
+        out = {"path": p, "short": disk.short(p), "name": name, "ext": ext[1:], "size": st.st_size, "v": ver, "type": "none",
+               "download": download_url(real, name, ext),
                "ts": datetime.fromtimestamp(st.st_mtime, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")}
         with open(real, "rb") as f:
             magic = f.read(16)
@@ -508,8 +545,8 @@ def is_web_ticket(k):
         return tickets.get(k, ("", ""))[1] == "web"
 
 
-def send(handler, path):
-    """把文件发给网页，支持只取一段：视频拖动进度要用。"""
+def send(handler, path, download=False):
+    """把文件发给网页，支持只取一段：视频拖动进度要用；download=True 时强制作为附件下载。"""
     import phone
     real, mime = fetch(path)
     if phone.protected(real):
@@ -517,7 +554,7 @@ def send(handler, path):
     k = path[len("/file/"):].partition("/")[0]
     web = is_web_ticket(k)
     rules = WEB.format(f"{getattr(handler, 'scheme', 'http')}://{handler.headers.get('Host')}/file/{k}/") if web else CAGE
-    if web and mime == "text/html":
+    if web and mime == "text/html" and not download:
         return send_page(handler, real, rules)
     try:
         f = open(real, "rb")
@@ -532,6 +569,10 @@ def send(handler, path):
             code = 206 if a <= b else 416
         handler.send_response(code)
         handler.send_header("Content-Type", mime + ("; charset=utf-8" if mime == "text/html" else ""))
+        if download:
+            fname = os.path.basename(real)
+            ascii_name = re.sub(r'[^A-Za-z0-9._ -]+', '_', fname).strip(' .') or 'download'
+            handler.send_header("Content-Disposition", f'attachment; filename="{ascii_name}"; filename*=UTF-8\'\'{quote(fname)}')
         handler.send_header("Accept-Ranges", "bytes")
         handler.send_header("Cache-Control", "private, no-cache")
         handler.send_header("X-Content-Type-Options", "nosniff")

@@ -523,6 +523,20 @@ class FakeMacServer(
     @Volatile
     var appStreamHandler: ((SSLSocket) -> Unit)? = null
 
+    @Volatile
+    var verifyTreatRequestAsLan: Boolean = true
+
+    @Volatile
+    var verifyDeviceId: String = "dev-123"
+
+    @Volatile
+    var verifyEnrolledPubKey: PublicKey? = null
+
+    @Volatile
+    var verifyOk: Boolean = false
+
+    private val activeVerifyNonce = AtomicReference<String?>(null)
+
     val lastComputedSas = AtomicReference<String?>(null)
 
     private val activePairCodes = ConcurrentHashMap<String, Boolean>()
@@ -730,6 +744,7 @@ class FakeMacServer(
                     val body = MiniJson.stringify(linkedMapOf("relay" to out))
                     writeHttpJson(sock.outputStream, 200, body)
                 }
+                "/api/app/verify" -> handleAppVerify(req, sock.outputStream)
                 else -> {
                     writeHttpJson(sock.outputStream, 200, """{"ok":true}""")
                 }
@@ -740,6 +755,87 @@ class FakeMacServer(
                 sock.close()
             } catch (_: Exception) {
             }
+        }
+    }
+
+    private fun handleAppVerify(req: SimpleHttpReq, out: java.io.OutputStream) {
+        if (req.method == "GET") {
+            val nonce = TestCertUtil.randomToken32()
+            activeVerifyNonce.set(nonce)
+            val body = MiniJson.stringify(
+                linkedMapOf(
+                    "id" to verifyDeviceId,
+                    "enrolled" to (verifyEnrolledPubKey != null),
+                    "ok" to verifyOk,
+                    "nonce" to nonce
+                )
+            )
+            writeHttpJson(out, 200, body)
+            return
+        }
+        if (req.method != "POST") {
+            writeHttpJson(out, 405, """{"error":"method not allowed"}""")
+            return
+        }
+        val obj = try {
+            MiniJson.parseObject(req.body)
+        } catch (_: Exception) {
+            writeHttpJson(out, 400, """{"error":"bad json"}""")
+            return
+        }
+        val nonce = obj["nonce"] as? String ?: ""
+        val sigB64 = obj["sig"] as? String ?: ""
+        val expectedNonce = activeVerifyNonce.getAndSet(null)
+        if (expectedNonce == null || !ProtocolCrypto.constantTimeEquals(expectedNonce, nonce)) {
+            writeHttpJson(out, 400, """{"error":"验证挑战已失效，请重试"}""")
+            return
+        }
+        val sigBytes = try {
+            ProtocolCrypto.base64UrlDecode(sigB64)
+        } catch (_: Exception) {
+            writeHttpJson(out, 400, """{"error":"签名格式错误"}""")
+            return
+        }
+        val enrollB64 = obj["enroll"] as? String
+        if (enrollB64 != null) {
+            if (!verifyTreatRequestAsLan) {
+                writeHttpJson(out, 403, """{"error":"只能在局域网内登记"}""")
+                return
+            }
+            val pubKey = try {
+                val spki = ProtocolCrypto.base64UrlDecode(enrollB64)
+                java.security.KeyFactory.getInstance("EC")
+                    .generatePublic(java.security.spec.X509EncodedKeySpec(spki))
+            } catch (_: Exception) {
+                writeHttpJson(out, 400, """{"error":"公钥格式错误"}""")
+                return
+            }
+            val msg = VerifyProtocol.enrollSigningInput(verifyDeviceId, nonce).toByteArray(StandardCharsets.UTF_8)
+            val v = Signature.getInstance("SHA256withECDSA")
+            v.initVerify(pubKey)
+            v.update(msg)
+            if (!v.verify(sigBytes)) {
+                writeHttpJson(out, 400, """{"error":"登记签名无效"}""")
+                return
+            }
+            verifyEnrolledPubKey = pubKey
+            writeHttpJson(out, 200, """{"ok":true}""")
+        } else {
+            val pubKey = verifyEnrolledPubKey
+            if (pubKey == null) {
+                writeHttpJson(out, 403, """{"error":"尚未登记验证密钥"}""")
+                return
+            }
+            val msg = VerifyProtocol.verifySigningInput(verifyDeviceId, nonce).toByteArray(StandardCharsets.UTF_8)
+            val v = Signature.getInstance("SHA256withECDSA")
+            v.initVerify(pubKey)
+            v.update(msg)
+            if (!v.verify(sigBytes)) {
+                writeHttpJson(out, 403, """{"error":"签名校验失败"}""")
+                return
+            }
+            verifyOk = true
+            writeHttpJson(out, 200, """{"ok":true,"until":1800}""")
         }
     }
 

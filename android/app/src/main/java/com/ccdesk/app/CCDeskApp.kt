@@ -15,19 +15,28 @@ import androidx.appcompat.app.AppCompatDelegate
 import com.ccdesk.app.storage.AppLockManager
 import com.ccdesk.app.storage.DeviceIdentityStore
 import com.ccdesk.app.storage.PeerRepository
+import com.ccdesk.app.storage.VerifyKeyStore
+import com.ccdesk.app.tunnel.LanUpgradeMonitor
 import com.ccdesk.app.tunnel.LocalTunnelServer
 import com.ccdesk.app.tunnel.NetworkChecker
+import com.ccdesk.app.tunnel.NetworkType
 import com.ccdesk.app.tunnel.PairingClient
 import com.ccdesk.app.tunnel.PeerProfile
 import com.ccdesk.app.tunnel.RouteInfo
+import com.ccdesk.app.tunnel.RouteKind
 import com.ccdesk.app.tunnel.RouteSelector
 import com.ccdesk.app.tunnel.TunnelException
+import com.ccdesk.app.web.PageCache
+import java.io.File
 
 /**
  * Holds app-wide tunnel coordinator, encrypted peer repository, App Lock manager,
  * and network change listener.
  */
 class CCDeskApp : Application() {
+
+    lateinit var verifyKeyStore: VerifyKeyStore
+        private set
 
     lateinit var peerRepository: PeerRepository
         private set
@@ -38,8 +47,14 @@ class CCDeskApp : Application() {
     lateinit var routeSelector: RouteSelector
         private set
 
+    lateinit var pageCache: PageCache
+        private set
+
     @Volatile
     private var tunnelServer: LocalTunnelServer? = null
+
+    @Volatile
+    private var lanUpgradeMonitor: LanUpgradeMonitor? = null
 
     @Volatile
     var lastTunnelError: TunnelException? = null
@@ -48,11 +63,25 @@ class CCDeskApp : Application() {
     private var networkCallback: ConnectivityManager.NetworkCallback? = null
     private var startedActivities = 0
 
+    @Volatile
+    private var isAppInForeground = false
+
+    /** Set by the visible screen, so "can't connect" clears itself once the phone is back online. */
+    @Volatile
+    var onNetworkAvailable: (() -> Unit)? = null
+
     override fun onCreate() {
         super.onCreate()
         AppCompatDelegate.setDefaultNightMode(AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM)
 
-        peerRepository = PeerRepository(this)
+        pageCache = PageCache(File(noBackupFilesDir, "page_cache"))
+        verifyKeyStore = VerifyKeyStore(this)
+        peerRepository = PeerRepository(
+            context = this,
+            verifyKeyStore = verifyKeyStore,
+            onPeerRemoved = { peerId -> pageCache.clearPeer(peerId) },
+            onAllPeersCleared = { pageCache.clearAll() }
+        )
         appLockManager = AppLockManager(this)
         routeSelector = RouteSelector(
             peerProvider = { peerRepository.getActivePeer() },
@@ -69,21 +98,37 @@ class CCDeskApp : Application() {
         registerAppLockLifecycleObserver()
     }
 
+    fun currentNetworkType(): NetworkType {
+        val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+            ?: return NetworkType.NONE
+        val active = cm.activeNetwork ?: return NetworkType.NONE
+        return classifyNetworkCapabilities(cm.getNetworkCapabilities(active))
+    }
+
+    private fun classifyNetworkCapabilities(caps: NetworkCapabilities?): NetworkType {
+        if (caps == null || !caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)) {
+            return NetworkType.NONE
+        }
+        return when {
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) -> NetworkType.WIFI
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) -> NetworkType.ETHERNET
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN) -> NetworkType.VPN
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) -> NetworkType.CELLULAR
+            else -> NetworkType.NONE
+        }
+    }
+
     fun isNetworkOnline(): Boolean {
         val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return true
         val active = cm.activeNetwork ?: return false
-        val caps = cm.getNetworkCapabilities(active) ?: return false
-        return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
-            (caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ||
-                caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) ||
-                caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) ||
-                caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN))
+        return classifyNetworkCapabilities(cm.getNetworkCapabilities(active)) != NetworkType.NONE
     }
 
     @Synchronized
     fun ensureTunnelStarted(): Int {
         val existing = tunnelServer
         if (existing != null && existing.isRunning() && existing.boundPort > 0) {
+            ensureLanUpgradeMonitorLocked(existing)
             return existing.boundPort
         }
         val preferred = LocalTunnelServer.DEFAULT_PORT
@@ -95,11 +140,48 @@ class CCDeskApp : Application() {
             },
             onTunnelError = { err ->
                 lastTunnelError = err
+            },
+            onRelayConnectionsChanged = {
+                lanUpgradeMonitor?.onRelayConnectionsChanged()
+            },
+            onStopped = {
+                stopLanUpgradeMonitor()
             }
         )
         val port = server.start()
         tunnelServer = server
+        ensureLanUpgradeMonitorLocked(server)
         return port
+    }
+
+    @Synchronized
+    private fun ensureLanUpgradeMonitorIfTunnelRunning() {
+        val server = tunnelServer ?: return
+        if (server.isRunning()) {
+            ensureLanUpgradeMonitorLocked(server)
+        }
+    }
+
+    @Synchronized
+    private fun ensureLanUpgradeMonitorLocked(server: LocalTunnelServer) {
+        val existing = lanUpgradeMonitor
+        if (existing != null && !existing.isStopped()) return
+        val monitor = LanUpgradeMonitor(
+            routeSelector = routeSelector,
+            tunnelServer = server,
+            networkTypeProvider = { currentNetworkType() },
+            initialForeground = isAppInForeground
+        )
+        lanUpgradeMonitor = monitor
+        if (server.hasActiveRelayConnections()) {
+            monitor.onRelayConnectionsChanged()
+        }
+    }
+
+    @Synchronized
+    fun stopLanUpgradeMonitor() {
+        lanUpgradeMonitor?.stop()
+        lanUpgradeMonitor = null
     }
 
     fun currentTunnelPort(): Int {
@@ -144,11 +226,27 @@ class CCDeskApp : Application() {
     }
 
     fun setPairedPeer(peer: PeerProfile, sessionCookie: String) {
+        pageCache.clearAll()
         peerRepository.saveSinglePeer(peer)
         val port = ensureTunnelStarted()
         writeSessionCookie(sessionCookie, port)
         routeSelector.onNetworkChanged()
         clearLastTunnelError()
+    }
+
+    fun currentTunnelCookie(port: Int = currentTunnelPort()): String? {
+        return try {
+            CookieManager.getInstance().getCookie("https://127.0.0.1:$port/")
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    fun isCurrentlyOnLan(): Boolean {
+        val cached = routeSelector.currentCachedRoute()
+        if (cached != null) return cached.kind == RouteKind.LAN
+        return runCatching { routeSelector.selectRoute(forceRefresh = false).kind == RouteKind.LAN }
+            .getOrDefault(false)
     }
 
     /**
@@ -159,11 +257,7 @@ class CCDeskApp : Application() {
         val peer = peerRepository.getActivePeer() ?: return
         val keyManagers = DeviceIdentityStore.buildKeyManagers(peer) ?: return
         val port = currentTunnelPort()
-        val cookie = try {
-            CookieManager.getInstance().getCookie("https://127.0.0.1:$port/")
-        } catch (_: Exception) {
-            null
-        } ?: return
+        val cookie = currentTunnelCookie(port) ?: return
         if (cookie.isBlank()) return
 
         when (
@@ -185,7 +279,9 @@ class CCDeskApp : Application() {
 
     @Synchronized
     fun disconnectCurrentPeer() {
+        stopLanUpgradeMonitor()
         peerRepository.clearAllPeers()
+        pageCache.clearAll()
         routeSelector.onNetworkChanged()
         clearLastTunnelError()
         tunnelServer?.stop()
@@ -221,22 +317,58 @@ class CCDeskApp : Application() {
     private fun registerNetworkObserver() {
         val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return
         val cb = object : ConnectivityManager.NetworkCallback() {
+            // Signal strength also lands here every few seconds; only a different link matters.
+            private var lastLink: String? = null
+            private var lastWifiNetwork: Network? = null
+
             override fun onAvailable(network: Network) {
                 routeSelector.onNetworkChanged()
+                tunnelServer?.onNetworkChanged()
+                onNetworkAvailable?.invoke()
+                val type = classifyNetworkCapabilities(cm.getNetworkCapabilities(network))
+                if (type == NetworkType.WIFI) {
+                    if (lastWifiNetwork != network) {
+                        lastWifiNetwork = network
+                        lanUpgradeMonitor?.onNetworkChanged(NetworkType.WIFI)
+                    }
+                } else if (type != NetworkType.NONE) {
+                    lastWifiNetwork = null
+                    lanUpgradeMonitor?.onNetworkChanged(type)
+                }
             }
 
             override fun onLost(network: Network) {
                 routeSelector.onNetworkChanged()
+                tunnelServer?.onNetworkChanged()
+                if (lastWifiNetwork == network) {
+                    lastWifiNetwork = null
+                }
+                val active = cm.activeNetwork
+                val type = if (active != null && active != network) {
+                    classifyNetworkCapabilities(cm.getNetworkCapabilities(active))
+                } else {
+                    NetworkType.NONE
+                }
+                lanUpgradeMonitor?.onNetworkChanged(type)
             }
-
-            // Signal strength also lands here every few seconds; only a different link matters.
-            private var lastLink: String? = null
 
             override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
                 val link = "$network/" + (0..8).filter { runCatching { caps.hasTransport(it) }.getOrDefault(false) }
-                if (link != lastLink) {
+                val linkChanged = link != lastLink
+                if (linkChanged) {
                     lastLink = link
                     routeSelector.onNetworkChanged()
+                    tunnelServer?.onNetworkChanged()
+                }
+                val type = classifyNetworkCapabilities(caps)
+                if (type == NetworkType.WIFI) {
+                    if (lastWifiNetwork != network) {
+                        lastWifiNetwork = network
+                        lanUpgradeMonitor?.onNetworkChanged(NetworkType.WIFI)
+                    }
+                } else if (linkChanged) {
+                    lastWifiNetwork = null
+                    lanUpgradeMonitor?.onNetworkChanged(type)
                 }
             }
         }
@@ -251,7 +383,10 @@ class CCDeskApp : Application() {
         registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {
             override fun onActivityStarted(activity: Activity) {
                 if (startedActivities == 0) {
+                    isAppInForeground = true
                     appLockManager.markForegrounded()
+                    ensureLanUpgradeMonitorIfTunnelRunning()
+                    lanUpgradeMonitor?.onForegroundChanged(true)
                 }
                 startedActivities++
             }
@@ -259,7 +394,9 @@ class CCDeskApp : Application() {
             override fun onActivityStopped(activity: Activity) {
                 startedActivities = (startedActivities - 1).coerceAtLeast(0)
                 if (startedActivities == 0 && !activity.isChangingConfigurations) {
+                    isAppInForeground = false
                     appLockManager.markBackgrounded()
+                    lanUpgradeMonitor?.onForegroundChanged(false)
                 }
             }
 
@@ -269,5 +406,21 @@ class CCDeskApp : Application() {
             override fun onActivitySaveInstanceState(activity: Activity, outState: Bundle) {}
             override fun onActivityDestroyed(activity: Activity) {}
         })
+    }
+
+    override fun onTerminate() {
+        stopLanUpgradeMonitor()
+        tunnelServer?.stop()
+        tunnelServer = null
+        networkCallback?.let { cb ->
+            try {
+                (getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager)
+                    ?.unregisterNetworkCallback(cb)
+            } catch (_: Exception) {
+            }
+            networkCallback = null
+        }
+        routeSelector.shutdown()
+        super.onTerminate()
     }
 }

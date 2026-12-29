@@ -7,17 +7,21 @@ case "$root" in /|*..*) exit 1;; ""|/*) ;; *) exit 1;; esac
 name=ccdesk-relay
 dir=$root/opt/$name
 unit=$root/etc/systemd/system/$name.service
+sock=$root/etc/systemd/system/$name.socket
 src=$(dirname "$0")/$name.service
 confdir=$(dirname "$2")
 for file in "$1" "$2" "$confdir/relay.key" "$confdir/relay.crt"; do
     [ -f "$file" ] && [ ! -L "$file" ] || { echo 'missing or invalid source file' >&2; exit 1; }
 done
+addr=$(sed -n 's/.*"listen"[: ]*"\([^"]*\)".*/\1/p' "$2")
+case "$addr" in *[!0-9A-Fa-f.:]*|'') case "$addr" in \[*\]:*) ;; *) echo 'bad listen address' >&2; exit 1;; esac;; esac
+socket() { sed "s/@LISTEN@/$addr/" "$(dirname "$0")/$name.socket"; }
 if [ -n "$root" ]; then
     mkdir -p "$root/opt" "$root/etc/systemd/system"
 else
     [ "$(id -u)" = 0 ] || exit 1
 fi
-if [ -f "$dir/.installed" ] && [ ! -L "$dir" ] && [ ! -L "$unit" ] && cmp -s "$src" "$unit"; then
+if [ -f "$dir/.installed" ] && [ ! -L "$dir" ] && [ ! -L "$unit" ] && [ ! -L "$sock" ] && cmp -s "$src" "$unit" && socket | cmp -s - "$sock"; then
     cmp -s "$confdir/relay.key" "$dir/relay.key" &&
     cmp -s "$confdir/relay.crt" "$dir/relay.crt" &&
     cmp -s "$1" "$dir/relay" && cmp -s "$2" "$dir/config.json" || {
@@ -29,11 +33,10 @@ if [ -f "$dir/.installed" ] && [ ! -L "$dir" ] && [ ! -L "$unit" ] && cmp -s "$s
     else
         [ "$(cat "$dir/.installed")" = staged ] || exit 1
     fi
-    "$dir/relay" check -c "$dir/config.json"
-    if [ -z "$root" ]; then systemctl start "$name.service"; fi
+    if [ -z "$root" ]; then systemctl start "$name.socket" "$name.service"; else "$dir/relay" check -c "$dir/config.json"; fi
     exit 0
 fi
-if [ -e "$dir" ] || [ -L "$dir" ] || [ -e "$unit" ] || [ -L "$unit" ]; then
+if [ -e "$dir" ] || [ -L "$dir" ] || [ -e "$unit" ] || [ -L "$unit" ] || [ -e "$sock" ] || [ -L "$sock" ]; then
     echo 'installation path occupied' >&2; exit 1
 fi
 "$1" check -c "$2"
@@ -48,10 +51,10 @@ unit_created=no
 rollback() {
     if [ "$unit_created" = yes ]; then
         if [ -z "$root" ]; then
-            systemctl stop "$name.service" || :
-            systemctl disable "$name.service" || :
+            systemctl stop "$name.socket" "$name.service" || :
+            systemctl disable "$name.socket" "$name.service" || :
         fi
-        rm -f "$unit"
+        rm -f "$unit" "$sock"
         if [ -z "$root" ]; then systemctl daemon-reload || :; fi
     fi
     rm -f "$dir/relay" "$dir/config.json" "$dir/relay.key" "$dir/relay.crt" "$dir/.installed"
@@ -79,7 +82,8 @@ else
 fi
 (set -C; cat "$src" > "$unit")
 unit_created=yes
-chmod 644 "$unit"
+(set -C; socket > "$sock")
+chmod 644 "$unit" "$sock"
 fail() { echo "$name: $*" >&2; exit 1; }
 
 main_pid() {
@@ -110,20 +114,26 @@ group_dir() {
 }
 
 check_limits() {
-    awk -v uid="$(cat "$dir/.installed")" '
-        $1 == "Uid:" { user = ($2 == uid && $3 == uid) }
+    # 有的 systemd 编译时不带 seccomp，系统调用过滤不会生效；普通用户加零特权仍挡得住那些调用。
+    nosec=0
+    if systemctl --version | grep -q -e '-SECCOMP'; then nosec=1; fi
+    awk -v uid="$(cat "$dir/.installed")" -v nosec="$nosec" '
+        $1 == "Uid:" { user = ($2 == uid && $3 == uid && $4 == uid) }
         $1 == "CapEff:" { caps = ($2 ~ /^0+$/) }
-        $1 == "NoNewPrivs:" { nnp = 1; if ($2 != 1) bad = 1 }
-        $1 == "Seccomp:" { sec = 1; if ($2 != 2) bad = 1 }
+        $1 == "NoNewPrivs:" { nnp = 1; if ($2 != 1) bad = bad " NoNewPrivs" }
+        $1 == "Seccomp:" { sec = 1; if ($2 != 2) { if (nosec) sec = 0; else bad = bad " Seccomp" } }
         END {
-            if (!user || !caps || bad) exit 1
+            if (!user) bad = bad " Uid"
+            if (!caps) bad = bad " CapEff"
+            if (bad) { print "未生效：" bad; exit 1 }
             if (!nnp) print "提示：内核未提供 NoNewPrivs 字段"
-            if (!sec) print "提示：内核未提供 Seccomp 字段"
+            if (!sec) print "提示：这台机器不支持 Seccomp 过滤"
         }
-    ' "$proc/status" >&2 || fail 'Uid、CapEff、NoNewPrivs 或 Seccomp 检查失败'
+    ' "$proc/status" >&2 || fail '权限限制检查失败'
     awk '/^Max open files / { ok = ($4 == 1024 && $5 == 1024) }
          END { exit !ok }' "$proc/limits" || fail 'Max open files 应为 1024'
 
+    [ "$(readlink "$proc/ns/net")" != "$(readlink /proc/1/ns/net)" ] || fail '网络没有隔离'
     mem=$(group_dir memory) || fail '找不到 memory 控制组'
     cpu=$(group_dir cpu) || fail '找不到 cpu 控制组'
     limit=$mem/memory.limit_in_bytes
@@ -145,8 +155,8 @@ check_limits() {
 
 if [ -z "$root" ]; then
     systemctl daemon-reload
-    systemctl enable "$name.service"
-    systemctl start "$name.service"
+    systemctl enable "$name.socket" "$name.service"
+    systemctl start "$name.socket" "$name.service"
     pid=$(main_pid) || fail '服务未运行或 MainPID 无效'
     proc=/proc/$pid
     # systemd 219 没有 NRestarts，用 MainPID 判断重启。

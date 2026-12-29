@@ -1,6 +1,7 @@
 [Unit]
 Description=CCDesk TCP relay
-After=network.target
+Requires=ccdesk-relay.socket
+After=network.target ccdesk-relay.socket
 
 [Service]
 User=ccdesk-relay
@@ -18,6 +19,8 @@ ProtectSystem=full
 ProtectHome=yes
 PrivateTmp=yes
 PrivateDevices=yes
+# 端口由 ccdesk-relay.socket 代开；程序自己没有网络，连不出去，也碰不到本机的数据库。
+PrivateNetwork=yes
 CapabilityBoundingSet=
 RestrictAddressFamilies=AF_INET AF_INET6
 SystemCallFilter=~mount umount2 reboot kexec_load ptrace init_module delete_module swapon swapoff

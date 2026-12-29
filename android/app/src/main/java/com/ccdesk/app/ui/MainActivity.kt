@@ -8,10 +8,13 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.Configuration
+import android.graphics.Color
 import android.net.Uri
 import android.net.http.SslError
 import android.os.Build
 import android.os.Bundle
+import android.os.Looper
+import android.os.SystemClock
 import android.os.Message
 import android.util.Base64
 import android.view.View
@@ -40,16 +43,20 @@ import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.biometric.BiometricPrompt
 import androidx.core.content.ContextCompat
+import androidx.core.graphics.ColorUtils
+import androidx.core.graphics.Insets
 import androidx.core.content.FileProvider
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import androidx.lifecycle.Lifecycle
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import com.ccdesk.app.CCDeskApp
 import com.ccdesk.app.R
 import com.ccdesk.app.storage.DeviceIdentityStore
+import com.ccdesk.app.storage.VerifyKeyStore
 import com.ccdesk.app.tunnel.HostPort
 import com.ccdesk.app.tunnel.MiniJson
 import com.ccdesk.app.tunnel.PairingClient
@@ -60,6 +67,9 @@ import com.ccdesk.app.tunnel.PeerProfile
 import com.ccdesk.app.tunnel.ProtocolCrypto
 import com.ccdesk.app.tunnel.TunnelError
 import com.ccdesk.app.tunnel.TunnelException
+import com.ccdesk.app.tunnel.VerifyClient
+import com.ccdesk.app.tunnel.VerifyProtocol
+import com.ccdesk.app.tunnel.VerifyTriggerController
 import com.ccdesk.app.web.TunnelDownloader
 import com.ccdesk.app.web.WebViewSecurity
 import java.io.File
@@ -81,11 +91,13 @@ class MainActivity : AppCompatActivity() {
     private lateinit var connectingView: View
     private lateinit var connectingText: TextView
     private lateinit var errorView: View
+    private var shownError: TunnelError? = null
     private lateinit var errorTitle: TextView
     private lateinit var errorDetail: TextView
     private lateinit var errorRetryBtn: Button
     private lateinit var lockView: View
     private lateinit var webHost: FrameLayout
+    private var pageBarColor: Int? = null
     private lateinit var previewContainer: View
     private lateinit var previewTitle: TextView
     private lateinit var previewWebHost: FrameLayout
@@ -105,8 +117,15 @@ class MainActivity : AppCompatActivity() {
     private var renderCrashCount = 0
     private var connectAttemptId = 0
     private var relayRefreshedThisSession = false
+    private var relayAskedAt = -10_000L
     private var biometricPromptShowing = false
     private var pendingOpenConnectionInfo = false
+
+    private val verifyTriggerController = VerifyTriggerController()
+    private val enrollInFlight = AtomicBoolean(false)
+    private var enrollPromptShowing = false
+    private var enrollPromptDismissedThisSession = false
+    private var lastLanEnrollCheckAt = -10_000L
 
     private var pairingCancelFlag: AtomicBoolean? = null
     private var pairingInProgress = false
@@ -188,7 +207,6 @@ class MainActivity : AppCompatActivity() {
         }
         WindowCompat.setDecorFitsSystemWindows(window, false)
         setContentView(R.layout.activity_main)
-        applySystemBarStyle()
 
         app = application as CCDeskApp
 
@@ -211,6 +229,7 @@ class MainActivity : AppCompatActivity() {
         previewTitle = findViewById(R.id.preview_title)
         previewWebHost = findViewById(R.id.preview_web_host)
         fullscreenContainer = findViewById(R.id.fullscreen_container)
+        applySystemBarStyle()
 
         // Tapjacking protection on security-sensitive views
         pairingView.filterTouchesWhenObscured = true
@@ -222,7 +241,8 @@ class MainActivity : AppCompatActivity() {
                 WindowInsetsCompat.Type.ime()
             val pad = insets.getInsets(mask)
             view.setPadding(pad.left, pad.top, pad.right, pad.bottom)
-            insets
+            // 已经留好的部分清零再往下传：新版 WebView（M144 起）会把它报给网页，网页按 safe-area 再留一次就多出一条空白
+            WindowInsetsCompat.Builder(insets).setInsets(mask, Insets.NONE).build()
         }
 
         findViewById<Button>(R.id.welcome_scan_btn).setOnClickListener { openScanner() }
@@ -276,12 +296,33 @@ class MainActivity : AppCompatActivity() {
             triggerUnlockPrompt()
         } else if (lockView.visibility == View.VISIBLE) {
             proceedAfterUnlock()
+        } else {
+            retryIfOffline()
         }
+        app.onNetworkAvailable = { runOnUiThread { retryIfOffline() } }
+        fetchMissingRelay()
+        if (!app.appLockManager.needsUnlock()) {
+            maybeSilentEnrollOnLan(forceCheck = false)
+        }
+    }
+
+    /** Paired before remote access was set up: pick up the relay token as soon as the App is reopened. */
+    private fun fetchMissingRelay() {
+        val peer = app.peerRepository.getActivePeer() ?: return
+        val now = SystemClock.elapsedRealtime()
+        if (peer.relay != null || !hasLoadedMainContent || now - relayAskedAt < 10_000L) return
+        relayAskedAt = now
+        ioExecutor.execute { app.refreshRelayConfigQuietly() }
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
         applySystemBarStyle()
+    }
+
+    override fun onPause() {
+        app.onNetworkAvailable = null
+        super.onPause()
     }
 
     override fun onDestroy() {
@@ -291,6 +332,9 @@ class MainActivity : AppCompatActivity() {
         closePreviewOverlay()
         destroyMainWebView()
         ioExecutor.shutdownNow()
+        if (!isChangingConfigurations) {
+            app.stopLanUpgradeMonitor()
+        }
     }
 
     /**
@@ -353,6 +397,7 @@ class MainActivity : AppCompatActivity() {
             }
             hasLoadedMainContent && mainWebView != null -> {
                 showWebViewUi()
+                maybeSilentEnrollOnLan(forceCheck = false)
             }
             app.peerRepository.getActivePeer() != null -> {
                 connectAndLoad()
@@ -549,6 +594,8 @@ class MainActivity : AppCompatActivity() {
                         hasLoadedMainContent = false
                         renderCrashCount = 0
                         relayRefreshedThisSession = false
+                        enrollPromptDismissedThisSession = false
+                        lastLanEnrollCheckAt = -10_000L
                         destroyMainWebView()
                         // WebView remembers the previous certificate choice per host:port.
                         WebView.clearClientCertPreferences { connectAndLoad() }
@@ -702,11 +749,25 @@ class MainActivity : AppCompatActivity() {
                 if (!isMainFrame || sourceOrigin.toString() != allowedOrigin) return@addWebMessageListener
                 handleBlobBridgeMessage(message.data)
             }
+            WebViewCompat.addWebMessageListener(
+                wv,
+                BAR_BRIDGE_NAME,
+                setOf(allowedOrigin)
+            ) { _, message, sourceOrigin, isMainFrame, _ ->
+                if (!isMainFrame || sourceOrigin.toString() != allowedOrigin) return@addWebMessageListener
+                val hex = message.data?.takeIf { BAR_COLOR.matches(it) } ?: return@addWebMessageListener
+                pageBarColor = Color.parseColor(hex)
+                applySystemBarStyle()
+            }
         }
 
         wv.webViewClient = object : WebViewClient() {
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                 val uri = request.url
+                if (VerifyProtocol.isVerifyUrl(uri?.toString())) {
+                    handleVerifyUrlTrigger(view, request, isChildPreview)
+                    return true
+                }
                 if (WebViewSecurity.isAllowedInAppOrigin(uri, app.currentTunnelPort())) {
                     return false
                 }
@@ -756,6 +817,27 @@ class MainActivity : AppCompatActivity() {
                 request.proceed(identity.privateKey, identity.certChain)
             }
 
+            override fun shouldInterceptRequest(
+                view: WebView,
+                request: WebResourceRequest
+            ): WebResourceResponse? {
+                if (isChildPreview) return null
+                if (app.appLockManager.needsUnlock()) return null
+                val peer = app.peerRepository.getActivePeer() ?: return null
+                val port = app.currentTunnelPort()
+                if (!app.pageCache.canIntercept(request, port)) return null
+                val keyManagers = DeviceIdentityStore.buildKeyManagers(peer) ?: return null
+                return app.pageCache.intercept(
+                    request = request,
+                    peerId = peer.id,
+                    tunnelPort = port,
+                    appFingerprint = peer.appFingerprint,
+                    keyManagers = keyManagers,
+                    cookieHeader = app.currentTunnelCookie(port),
+                    onSetCookie = { cookie -> app.writeSessionCookie(cookie, port) }
+                )
+            }
+
             override fun onReceivedHttpError(
                 view: WebView,
                 request: WebResourceRequest,
@@ -765,6 +847,9 @@ class MainActivity : AppCompatActivity() {
                 mainFrameFailed = true
                 hasLoadedMainContent = false
                 val revoked = errorResponse.statusCode == 401 || errorResponse.statusCode == 403
+                if (revoked) {
+                    app.peerRepository.getActivePeer()?.let { app.pageCache.clearPeer(it.id) }
+                }
                 showErrorUi(if (revoked) TunnelError.PAIRING_REVOKED else TunnelError.MAC_OFFLINE)
             }
 
@@ -784,11 +869,13 @@ class MainActivity : AppCompatActivity() {
                         return
                     }
                     if (uri.path == "/") {
+                        view.evaluateJavascript(BAR_COLOR_JS, null)
                         CookieManager.getInstance().flush()
                         if (!relayRefreshedThisSession) {
                             relayRefreshedThisSession = true
                             ioExecutor.execute { app.refreshRelayConfigQuietly() }
                         }
+                        maybeSilentEnrollOnLan(forceCheck = true)
                     }
                     hasLoadedMainContent = true
                     renderCrashCount = 0
@@ -1120,6 +1207,386 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun handleVerifyUrlTrigger(
+        view: WebView,
+        request: WebResourceRequest,
+        isChildPreview: Boolean
+    ) {
+        val accepted = verifyTriggerController.tryStart(
+            targetUrl = request.url?.toString(),
+            isMainWebView = !isChildPreview &&
+                view === mainWebView &&
+                hasLoadedMainContent &&
+                webHost.visibility == View.VISIBLE &&
+                previewContainer.visibility != View.VISIBLE,
+            isForMainFrame = request.isForMainFrame,
+            currentPageUrl = view.url,
+            allowedTunnelPort = app.currentTunnelPort(),
+            isForeground = lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) &&
+                !isFinishing && !isDestroyed,
+            isAppLocked = app.appLockManager.needsUnlock() ||
+                lockView.visibility == View.VISIBLE ||
+                biometricPromptShowing ||
+                enrollPromptShowing
+        )
+        if (!accepted) return
+        startRemoteOperationVerify()
+    }
+
+    private fun startRemoteOperationVerify() {
+        if (!app.appLockManager.isDeviceScreenLockSet()) {
+            finishRemoteVerify(false, MSG_SET_SCREEN_LOCK)
+            return
+        }
+        val peer = app.peerRepository.getActivePeer()
+        if (peer == null) {
+            finishRemoteVerify(false, "尚未连接电脑，请重新配对")
+            return
+        }
+        val alias = VerifyKeyStore.aliasForPeer(peer)
+        when (app.verifyKeyStore.checkKeyState(alias)) {
+            VerifyKeyStore.KeyState.INVALIDATED -> {
+                app.verifyKeyStore.deleteKeyForPeer(peer)
+                finishRemoteVerify(false, MSG_REOPEN_ON_LAN)
+                return
+            }
+            VerifyKeyStore.KeyState.MISSING -> {
+                finishRemoteVerify(false, MSG_REOPEN_ON_LAN)
+                return
+            }
+            VerifyKeyStore.KeyState.READY,
+            VerifyKeyStore.KeyState.LOCKED -> {
+                if (!app.verifyKeyStore.isSyncedForPeer(peer)) {
+                    finishRemoteVerify(false, MSG_REOPEN_ON_LAN)
+                    return
+                }
+            }
+        }
+
+        val prompt = BiometricPrompt(
+            this,
+            ContextCompat.getMainExecutor(this),
+            object : BiometricPrompt.AuthenticationCallback() {
+                override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
+                    submitRemoteVerifyAfterAuth(peer)
+                }
+
+                override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
+                    val reason = when (errorCode) {
+                        BiometricPrompt.ERROR_USER_CANCELED,
+                        BiometricPrompt.ERROR_NEGATIVE_BUTTON,
+                        BiometricPrompt.ERROR_CANCELED -> "已取消验证"
+                        BiometricPrompt.ERROR_LOCKOUT,
+                        BiometricPrompt.ERROR_LOCKOUT_PERMANENT -> "尝试次数过多，请稍后再试"
+                        BiometricPrompt.ERROR_NO_BIOMETRICS,
+                        BiometricPrompt.ERROR_NO_DEVICE_CREDENTIAL -> MSG_SET_SCREEN_LOCK
+                        else -> "验证未通过，请重试"
+                    }
+                    finishRemoteVerify(false, reason)
+                }
+
+                override fun onAuthenticationFailed() {
+                    // System prompt stays open for retry
+                }
+            }
+        )
+        try {
+            prompt.authenticate(app.verifyKeyStore.buildVerifyPromptInfo())
+        } catch (_: Exception) {
+            finishRemoteVerify(false, "无法打开系统验证框，请检查手机锁屏设置")
+        }
+    }
+
+    private fun submitRemoteVerifyAfterAuth(peer: PeerProfile) {
+        try {
+            ioExecutor.execute {
+                try {
+                    val port = app.currentTunnelPort()
+                    val keyManagers = DeviceIdentityStore.buildKeyManagers(peer)
+                    if (keyManagers == null) {
+                        finishRemoteVerify(false, "设备安全证书缺失，请重新扫码配对")
+                        return@execute
+                    }
+                    val cookie = app.currentTunnelCookie(port)
+                    if (cookie.isNullOrBlank()) {
+                        finishRemoteVerify(false, "登录状态已失效，请刷新页面重试")
+                        return@execute
+                    }
+
+                    val status = when (
+                        val res = VerifyClient.fetchStatus(
+                            tunnelPort = port,
+                            appFingerprint = peer.appFingerprint,
+                            keyManagers = keyManagers,
+                            cookieHeader = cookie
+                        )
+                    ) {
+                        is VerifyClient.StatusResult.Ok -> res.status
+                        is VerifyClient.StatusResult.HttpError -> {
+                            val msg = when {
+                                !res.message.isNullOrBlank() -> res.message
+                                res.statusCode == 401 || res.statusCode == 403 -> "配对状态已失效，请重新连接电脑"
+                                res.statusCode == 404 -> "电脑端版本过旧，请先更新电脑端"
+                                else -> "获取验证信息失败，请重试"
+                            }
+                            finishRemoteVerify(false, msg)
+                            return@execute
+                        }
+                        is VerifyClient.StatusResult.NetworkError -> {
+                            finishRemoteVerify(false, res.message)
+                            return@execute
+                        }
+                    }
+
+                    if (!status.enrolled) {
+                        app.verifyKeyStore.clearSyncedForPeer(peer.id)
+                        finishRemoteVerify(false, MSG_REOPEN_ON_LAN)
+                        return@execute
+                    }
+
+                    val alias = VerifyKeyStore.aliasForPeer(peer)
+                    val signInput = VerifyProtocol.verifySigningInput(status.deviceId, status.nonce)
+                    val sig = when (val signed = app.verifyKeyStore.sign(alias, signInput)) {
+                        is VerifyKeyStore.SignResult.Signed -> signed.signatureDer
+                        VerifyKeyStore.SignResult.KeyInvalidated -> {
+                            app.verifyKeyStore.deleteKeyForPeer(peer)
+                            finishRemoteVerify(false, MSG_REOPEN_ON_LAN)
+                            return@execute
+                        }
+                        VerifyKeyStore.SignResult.AuthRequired -> {
+                            finishRemoteVerify(false, "验证已超时或方式不支持，请用指纹或锁屏密码重试")
+                            return@execute
+                        }
+                        is VerifyKeyStore.SignResult.Failed -> {
+                            finishRemoteVerify(false, "本机签名失败，请重试")
+                            return@execute
+                        }
+                    }
+
+                    when (
+                        val submit = VerifyClient.submitVerify(
+                            tunnelPort = port,
+                            appFingerprint = peer.appFingerprint,
+                            keyManagers = keyManagers,
+                            cookieHeader = cookie,
+                            signatureDer = sig,
+                            nonce = status.nonce
+                        )
+                    ) {
+                        is VerifyClient.SubmitResult.Ok -> finishRemoteVerify(true)
+                        is VerifyClient.SubmitResult.HttpError -> {
+                            finishRemoteVerify(false, submit.message ?: "验证未通过，请重试")
+                        }
+                        is VerifyClient.SubmitResult.NetworkError -> {
+                            finishRemoteVerify(false, submit.message)
+                        }
+                    }
+                } catch (_: Exception) {
+                    finishRemoteVerify(false, "验证失败，请重试")
+                }
+            }
+        } catch (_: Exception) {
+            finishRemoteVerify(false, "验证失败，请重试")
+        }
+    }
+
+    private fun finishRemoteVerify(ok: Boolean, reason: String? = null) {
+        val dispatch = {
+            verifyTriggerController.finish()
+            if (!isFinishing && !isDestroyed) {
+                val wv = mainWebView
+                if (wv != null && VerifyProtocol.isAllowedTunnelPageOrigin(wv.url, app.currentTunnelPort())) {
+                    wv.evaluateJavascript(VerifyProtocol.buildVerifiedCallbackJs(ok, reason), null)
+                }
+            }
+        }
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            dispatch()
+        } else {
+            runOnUiThread(dispatch)
+        }
+    }
+
+    /**
+     * Silently enrolls (or re-enrolls after key invalidation) the verification public key
+     * when opening the home page over LAN. Never enrolls over Relay or when no screen lock is set.
+     */
+    private fun maybeSilentEnrollOnLan(forceCheck: Boolean) {
+        if (app.appLockManager.needsUnlock()) return
+        if (!app.appLockManager.isDeviceScreenLockSet()) return
+        val peer = app.peerRepository.getActivePeer() ?: return
+        val alias = VerifyKeyStore.aliasForPeer(peer)
+        if (!forceCheck) {
+            val now = SystemClock.elapsedRealtime()
+            if (!hasLoadedMainContent || now - lastLanEnrollCheckAt < 10_000L) return
+            val state = app.verifyKeyStore.checkKeyState(alias)
+            if ((state == VerifyKeyStore.KeyState.READY || state == VerifyKeyStore.KeyState.LOCKED) &&
+                app.verifyKeyStore.isSyncedForPeer(peer)
+            ) {
+                return
+            }
+            lastLanEnrollCheckAt = now
+        }
+        if (!enrollInFlight.compareAndSet(false, true)) return
+
+        try {
+            ioExecutor.execute {
+                var handedOffToPrompt = false
+                try {
+                    if (!app.isCurrentlyOnLan()) return@execute
+                    val port = app.currentTunnelPort()
+                    val keyManagers = DeviceIdentityStore.buildKeyManagers(peer) ?: return@execute
+                    val cookie = app.currentTunnelCookie(port)?.takeIf { it.isNotBlank() } ?: return@execute
+
+                    val status = (VerifyClient.fetchStatus(
+                        tunnelPort = port,
+                        appFingerprint = peer.appFingerprint,
+                        keyManagers = keyManagers,
+                        cookieHeader = cookie
+                    ) as? VerifyClient.StatusResult.Ok)?.status ?: return@execute
+
+                    val keyState = app.verifyKeyStore.checkKeyState(alias)
+                    val alreadySynced = status.enrolled &&
+                        (keyState == VerifyKeyStore.KeyState.READY || keyState == VerifyKeyStore.KeyState.LOCKED) &&
+                        app.verifyKeyStore.isSyncedForPeer(peer)
+                    if (alreadySynced) return@execute
+
+                    if (keyState == VerifyKeyStore.KeyState.INVALIDATED || keyState == VerifyKeyStore.KeyState.MISSING) {
+                        app.verifyKeyStore.deleteKeyForPeer(peer)
+                        try {
+                            app.verifyKeyStore.generateKeyPair(alias)
+                        } catch (_: Exception) {
+                            return@execute
+                        }
+                    }
+
+                    val signInput = VerifyProtocol.enrollSigningInput(status.deviceId, status.nonce)
+                    when (val sig = app.verifyKeyStore.sign(alias, signInput)) {
+                        is VerifyKeyStore.SignResult.Signed -> {
+                            if (!app.isCurrentlyOnLan()) return@execute
+                            val res = VerifyClient.submitEnroll(
+                                tunnelPort = port,
+                                appFingerprint = peer.appFingerprint,
+                                keyManagers = keyManagers,
+                                cookieHeader = cookie,
+                                spkiDer = sig.spkiDer,
+                                signatureDer = sig.signatureDer,
+                                nonce = status.nonce
+                            )
+                            if (res is VerifyClient.SubmitResult.Ok) {
+                                app.verifyKeyStore.markSyncedForPeer(peer, sig.spkiDer)
+                            }
+                        }
+                        VerifyKeyStore.SignResult.AuthRequired -> {
+                            handedOffToPrompt = true
+                            runOnUiThread { promptForLanEnroll(peer) }
+                        }
+                        VerifyKeyStore.SignResult.KeyInvalidated -> {
+                            app.verifyKeyStore.deleteKeyForPeer(peer)
+                        }
+                        is VerifyKeyStore.SignResult.Failed -> {}
+                    }
+                } catch (_: Exception) {
+                } finally {
+                    if (!handedOffToPrompt) {
+                        enrollInFlight.set(false)
+                    }
+                }
+            }
+        } catch (_: Exception) {
+            enrollInFlight.set(false)
+        }
+    }
+
+    private fun promptForLanEnroll(peer: PeerProfile) {
+        val canShow = !isFinishing && !isDestroyed &&
+            lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) &&
+            !app.appLockManager.needsUnlock() &&
+            lockView.visibility != View.VISIBLE &&
+            !biometricPromptShowing &&
+            !verifyTriggerController.isInFlight() &&
+            !enrollPromptDismissedThisSession &&
+            hasLoadedMainContent &&
+            webHost.visibility == View.VISIBLE &&
+            previewContainer.visibility != View.VISIBLE
+        if (!canShow) {
+            enrollInFlight.set(false)
+            return
+        }
+        enrollPromptShowing = true
+        val prompt = BiometricPrompt(
+            this,
+            ContextCompat.getMainExecutor(this),
+            object : BiometricPrompt.AuthenticationCallback() {
+                override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
+                    enrollPromptShowing = false
+                    submitLanEnrollAfterAuth(peer)
+                }
+
+                override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
+                    enrollPromptShowing = false
+                    enrollPromptDismissedThisSession = true
+                    enrollInFlight.set(false)
+                }
+            }
+        )
+        try {
+            prompt.authenticate(
+                app.verifyKeyStore.buildVerifyPromptInfo(
+                    title = "开启外网操作验证",
+                    subtitle = "在家里验证一次，出门后即可验证操作电脑"
+                )
+            )
+        } catch (_: Exception) {
+            enrollPromptShowing = false
+            enrollInFlight.set(false)
+        }
+    }
+
+    private fun submitLanEnrollAfterAuth(peer: PeerProfile) {
+        try {
+            ioExecutor.execute {
+                try {
+                    if (!app.isCurrentlyOnLan()) return@execute
+                    val port = app.currentTunnelPort()
+                    val keyManagers = DeviceIdentityStore.buildKeyManagers(peer) ?: return@execute
+                    val cookie = app.currentTunnelCookie(port)?.takeIf { it.isNotBlank() } ?: return@execute
+                    val status = (VerifyClient.fetchStatus(
+                        tunnelPort = port,
+                        appFingerprint = peer.appFingerprint,
+                        keyManagers = keyManagers,
+                        cookieHeader = cookie
+                    ) as? VerifyClient.StatusResult.Ok)?.status ?: return@execute
+
+                    val alias = VerifyKeyStore.aliasForPeer(peer)
+                    val signInput = VerifyProtocol.enrollSigningInput(status.deviceId, status.nonce)
+                    val sig = app.verifyKeyStore.sign(alias, signInput)
+                    if (sig is VerifyKeyStore.SignResult.Signed && app.isCurrentlyOnLan()) {
+                        val res = VerifyClient.submitEnroll(
+                            tunnelPort = port,
+                            appFingerprint = peer.appFingerprint,
+                            keyManagers = keyManagers,
+                            cookieHeader = cookie,
+                            spkiDer = sig.spkiDer,
+                            signatureDer = sig.signatureDer,
+                            nonce = status.nonce
+                        )
+                        if (res is VerifyClient.SubmitResult.Ok) {
+                            app.verifyKeyStore.markSyncedForPeer(peer, sig.spkiDer)
+                        }
+                    } else if (sig is VerifyKeyStore.SignResult.KeyInvalidated) {
+                        app.verifyKeyStore.deleteKeyForPeer(peer)
+                    }
+                } catch (_: Exception) {
+                } finally {
+                    enrollInFlight.set(false)
+                }
+            }
+        } catch (_: Exception) {
+            enrollInFlight.set(false)
+        }
+    }
+
     private fun openInSystemBrowser(uri: Uri) {
         val intent = Intent(Intent.ACTION_VIEW, uri).apply {
             addCategory(Intent.CATEGORY_BROWSABLE)
@@ -1146,6 +1613,7 @@ class MainActivity : AppCompatActivity() {
         connectingView.visibility = View.GONE
         errorView.visibility = View.GONE
         webHost.visibility = View.GONE
+        applySystemBarStyle()
         previewContainer.visibility = View.GONE
     }
 
@@ -1157,6 +1625,7 @@ class MainActivity : AppCompatActivity() {
         connectingView.visibility = View.GONE
         errorView.visibility = View.GONE
         webHost.visibility = View.GONE
+        applySystemBarStyle()
         closePreviewOverlay()
     }
 
@@ -1168,6 +1637,7 @@ class MainActivity : AppCompatActivity() {
         connectingView.visibility = View.GONE
         errorView.visibility = View.GONE
         webHost.visibility = View.GONE
+        applySystemBarStyle()
         closePreviewOverlay()
     }
 
@@ -1180,10 +1650,18 @@ class MainActivity : AppCompatActivity() {
         connectingView.visibility = View.VISIBLE
         errorView.visibility = View.GONE
         webHost.visibility = View.GONE
+        applySystemBarStyle()
+    }
+
+    private fun retryIfOffline() {
+        if (isFinishing || isDestroyed || errorView.visibility != View.VISIBLE) return
+        if (shownError == TunnelError.PAIRING_REVOKED || shownError == TunnelError.WRONG_COMPUTER) return
+        connectAndLoad()
     }
 
     private fun showErrorUi(error: TunnelError) {
         if (keepLocked()) return
+        shownError = error
         closePreviewOverlay()
         hideCustomFullscreenView()
         val desc = ErrorUiMapper.describe(error)
@@ -1196,6 +1674,7 @@ class MainActivity : AppCompatActivity() {
         connectingView.visibility = View.GONE
         errorView.visibility = View.VISIBLE
         webHost.visibility = View.GONE
+        applySystemBarStyle()
     }
 
     private fun showWebViewUi() {
@@ -1206,15 +1685,19 @@ class MainActivity : AppCompatActivity() {
         connectingView.visibility = View.GONE
         errorView.visibility = View.GONE
         webHost.visibility = View.VISIBLE
+        applySystemBarStyle()
         if (previewWebView != null) previewContainer.visibility = View.VISIBLE
     }
 
+    /** 状态栏和手势条的底色：网页在前台时跟着网页走，其他画面用 App 自己的底色。 */
     private fun applySystemBarStyle() {
-        val nightMode = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
-            Configuration.UI_MODE_NIGHT_YES
+        val color = pageBarColor?.takeIf { webHost.visibility == View.VISIBLE }
+            ?: ContextCompat.getColor(this, R.color.bg_page)
+        rootContainer.setBackgroundColor(color)
+        val light = ColorUtils.calculateLuminance(color) > 0.5
         val controller = WindowInsetsControllerCompat(window, window.decorView)
-        controller.isAppearanceLightStatusBars = !nightMode
-        controller.isAppearanceLightNavigationBars = !nightMode
+        controller.isAppearanceLightStatusBars = light
+        controller.isAppearanceLightNavigationBars = light
     }
 
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
@@ -1222,5 +1705,15 @@ class MainActivity : AppCompatActivity() {
     companion object {
         const val ACTION_CONNECTION_INFO = "com.ccdesk.app.ACTION_CONNECTION_INFO"
         private const val BLOB_BRIDGE_NAME = "__ccdeskBlobDownload"
+        private const val BAR_BRIDGE_NAME = "__ccdeskBar"
+        private val BAR_COLOR = Regex("#[0-9a-fA-F]{6}")
+
+        /** 网页切换白天、夜间时会改 theme-color，跟着报给 App。 */
+        private const val BAR_COLOR_JS =
+            "(()=>{const m=document.querySelector('meta[name=\"theme-color\"]'),b=window.__ccdeskBar;" +
+                "if(!m||!b||b.on)return;b.on=1;const f=()=>b.postMessage(m.content);" +
+                "new MutationObserver(f).observe(m,{attributes:true});f()})()"
+        private const val MSG_REOPEN_ON_LAN = "请在家里的 Wi‑Fi 重新打开一次 App"
+        private const val MSG_SET_SCREEN_LOCK = "请先在手机系统设置里设置锁屏密码或指纹"
     }
 }
