@@ -182,6 +182,7 @@ def find_dsh_cmd():
 def parse_args(argv):
     resume = ""
     model = ""
+    effort = ""
     skip = False
     first = ""
     i = 0
@@ -202,25 +203,33 @@ def parse_args(argv):
         elif a.startswith("--model="):
             model = a.split("=", 1)[1]
             i += 1
+        elif a == "--effort" and i + 1 < len(argv):
+            effort = argv[i + 1]
+            i += 2
+        elif a.startswith("--effort="):
+            effort = a.split("=", 1)[1]
+            i += 1
         elif a == "--skip":
             skip = True
             i += 1
         elif a in ("-h", "--help"):
-            print("用法：dshcli.py [--resume <编号>] [--model <模型>] [--skip] [-- 第一句话]")
+            print("用法：dshcli.py [--resume <编号>] [--model <模型>] [--effort <等级>] [--skip] [-- 第一句话]")
             sys.exit(0)
         else:
             # 未带 -- 的剩余参数视为第一句话
             first = " ".join(argv[i:]).strip()
             break
-    return resume, model, skip, first
+    return resume, model, skip, first, effort
 
 
 class DshClient:
-    def __init__(self, resume="", model="", skip=False, first=""):
+    def __init__(self, resume="", model="", skip=False, first="", effort=""):
         self.cwd = os.getcwd()
         self.resume_target = resume
         self.want_model = model
+        self.want_effort = effort
         self.skip = skip
+        self.look = False
         self.first_prompt = first
 
         self.pid = os.getpid()
@@ -255,6 +264,7 @@ class DshClient:
         self.started_at = time.time()
 
         self.queue = collections.deque()
+        self.took = None  # 最近一次按“上”取回的排队消息：[时间, [正文…]]，网页撤回时核对用
         self.busy_since = 0.0
         self.spin_idx = 0
         self.last_spin_draw = 0.0
@@ -304,6 +314,8 @@ class DshClient:
             "now": self.now,
             "ask": self.ask,
             "at": self.started_at,
+            "queue": list(self.queue),
+            "took": self.took,
         }
         try:
             atomic_write_json(self.run_file, data)
@@ -516,7 +528,9 @@ class DshClient:
             self.running = False
             return False
         env = dict(os.environ)
-        if self.skip:
+        if self.look:
+            env["DSH_PERMISSION_MODE"] = "read-only"
+        elif self.skip:
             env["DSH_PERMISSION_MODE"] = "danger-full-access"
         try:
             if WIN:
@@ -814,6 +828,8 @@ class DshClient:
             elif tag == "prompt":
                 self._finish_prompt(cancelled=False)
             elif tag == "init_model":
+                self._init_effort()
+            elif tag == "init_effort":
                 self._on_session_ready()
             else:
                 self._draw_prompt()
@@ -843,9 +859,13 @@ class DshClient:
                     "sessionId": self.real_id, "configId": "model", "value": target_model
                 }, tag="init_model")
                 return
-            self._on_session_ready()
+            self._init_effort()
         elif tag == "init_model":
             self.model = self.want_model
+            self._apply_config_options(res.get("configOptions"))
+            self._init_effort()
+        elif tag == "init_effort":
+            self.effort = self.want_effort
             self._apply_config_options(res.get("configOptions"))
             self._on_session_ready()
         elif tag == "set_model":
@@ -860,6 +880,17 @@ class DshClient:
         elif tag == "prompt":
             stop_reason = str(res.get("stopReason") or "")
             self._finish_prompt(cancelled=(stop_reason == "cancelled"))
+
+    def _init_effort(self):
+        """启动时指定了思考强度就先设好，再开始第一句。"""
+        want = self._resolve_option(self.want_effort, self.efforts) if self.want_effort else ""
+        if want and want != self.effort:
+            self.want_effort = want
+            self._send_req("session/set_config_option", {
+                "sessionId": self.real_id, "configId": "reasoning_effort", "value": want
+            }, tag="init_effort")
+            return
+        self._on_session_ready()
 
     def _on_session_ready(self):
         self.status = "idle"
@@ -982,7 +1013,7 @@ class DshClient:
             self._write_reg()
 
     def _handle_permission_req(self, rpc_id, params):
-        if self.ask_req is not None and not self.skip:
+        if self.ask_req is not None and not self.skip and not self.look:
             self.ask_more.append((rpc_id, params))
             return
         tc = params.get("toolCall") if isinstance(params.get("toolCall"), dict) else {}
@@ -1011,8 +1042,8 @@ class DshClient:
             reject_opt = next((o.get("optionId") for o in options if isinstance(o, dict) and o.get("optionId") == "reject-once"), None)
         reject_opt = str(reject_opt or "reject-once")
 
-        if self.skip:
-            self._send_resp(rpc_id, {"outcome": {"outcome": "selected", "optionId": allow_opt}})
+        if self.look or self.skip:  # 侧聊只看不改，要放宽权限的一律不同意
+            self._send_resp(rpc_id, {"outcome": {"outcome": "selected", "optionId": reject_opt if self.look else allow_opt}})
             return
 
         label, detail = tool_display(title, raw_in)
@@ -1182,6 +1213,7 @@ class DshClient:
             return
         if self.status == "busy":
             self.queue.append(text)
+            self._write_reg()
             self._print_line(f"{GRAY}排队 ({len(self.queue)}): {sanitize(text, single_line=True)[:120]}{RESET}")
             self._draw_prompt()
         elif self.status == "starting":
@@ -1309,6 +1341,12 @@ class DshClient:
         elif seq == b"\x1b[3~":  # Delete
             if self.cursor < len(self.buf):
                 del self.buf[self.cursor]
+        elif seq == b"\x1b[A" and self.queue and not self.buf and self.status == "busy":  # 有排队的，先取回来改
+            self.took = [time.time(), list(self.queue)]
+            self.queue.clear()
+            self.buf = list("\n".join(self.took[1]))
+            self.cursor = len(self.buf)
+            self._write_reg()
         elif seq == b"\x1b[A":  # Up
             if self.history and self.hist_idx > 0:
                 if self.hist_idx == len(self.history):
@@ -1559,8 +1597,11 @@ class DshClient:
 
 
 def main():
-    resume, model, skip, first = parse_args(sys.argv[1:])
-    client = DshClient(resume=resume, model=model, skip=skip, first=first)
+    argv = sys.argv[1:]
+    look = argv[:1] == ["--read-only"]  # 侧聊：只看不改
+    resume, model, skip, first, effort = parse_args(argv[1:] if look else argv)
+    client = DshClient(resume=resume, model=model, skip=skip, first=first, effort=effort)
+    client.look = look
     sys.exit(client.run())
 
 

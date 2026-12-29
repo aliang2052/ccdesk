@@ -1489,7 +1489,7 @@ def _force_close(sock):
 VIEW = frozenset(("/", "/vendor/xterm.js", "/vendor/xterm.css", "/vendor/addon-fit.js",
                   "/vendor/addon-unicode11.js", "/api/list", "/api/chat", "/api/tasks",
                   "/api/term", "/api/search", "/api/agents", "/api/doc", "/api/doc-image",
-                  "/api/image", "/api/app/relay"))
+                  "/api/image", "/api/app/relay", "/api/studio"))
 
 
 def _lan_source(ip):
@@ -1657,8 +1657,10 @@ def make_handler(base_handler):
             if not dev_id:
                 return False
             path = urlparse(self.path).path
-            if self._level == "view" and (self.command != "GET" or path not in VIEW):
-                return False
+            if self._level == "view":
+                media = re.fullmatch(r"/studio-media/p[0-9a-f]{8,16}/(?:export|marker|board-img)/.+", path)
+                if self.command != "GET" or (path not in VIEW and not media):
+                    return False
             if not need_token:
                 return True
             tok = self.headers.get("X-Token") or ""
@@ -1755,7 +1757,8 @@ def make_handler(base_handler):
             if u.path in ("/pair", "/pair/wait", "/pair/app", "/pair/app/wait"):
                 return self._do_pair_post(u.path)
             if not self._origin_ok(required=True) or not self.allowed(True):
-                return self.send(403, {"error": "请刷新页面"})
+                error = "手机端仅支持只读查看剪辑工作台" if u.path == "/api/studio" else "请刷新页面"
+                return self.send(403, {"error": error})
             if u.path in ("/api/quit", "/api/phone", "/api/agents"):
                 return self.send(400, {"error": "这项操作只能在电脑上进行"})
             if u.path == "/api/upload":

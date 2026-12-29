@@ -27,6 +27,7 @@ RUNTIME_PY = (
     "appgate.py",
     "asks.py",
     "branch.py",
+    "choices.py",
     "codex.py",
     "conpty.py",
     "disk.py",

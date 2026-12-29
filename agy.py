@@ -1,5 +1,5 @@
 """agy（反重力 CLI）对话适配：只读它的索引和 JSON 记录，不碰它的数据库内容。"""
-import json, re, sqlite3, subprocess, sys
+import json, os, re, sqlite3, subprocess, sys
 from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import unquote, urlparse
@@ -34,12 +34,22 @@ def index():
             _index = {r["conversation_id"]: dict(r) for r in c.execute(
                 "select conversation_id, title, preview, step_count, last_modified_time, workspace_uris, status,"
                 " has_waiting_steps,"
-                " (parent_conversation_id<>'' or spawner_conversation_id<>'') as is_child from conversation_summaries")}
+                " (parent_conversation_id<>'' or spawner_conversation_id<>'') as is_child,"
+                " coalesce(nullif(parent_conversation_id,''), spawner_conversation_id) as parent from conversation_summaries")}
         finally:
             c.close()
     except sqlite3.Error:
         pass
     return _index
+
+
+def subagent_counts_cached():
+    """{父对话: [它自己派出的子 Agent 编号]}，用最近一次读到的索引。"""
+    out = {}
+    for sid, r in list(_index.items()):
+        if r.get("is_child") and r.get("parent") and r["parent"] != sid:
+            out.setdefault(r["parent"], []).append(sid)
+    return out
 
 
 def typed():
@@ -160,6 +170,7 @@ def fields(b):
 
 
 _context = {}
+_models = {}  # 对话 -> 最近一次请求用的完整模型编号，等级写在末尾
 
 
 def context(sid):
@@ -179,6 +190,11 @@ def context(sid):
             c.close()
         out = [0, 0]
         for (b,) in rows:
+            name = model_in(b)
+            if name:
+                _models[sid] = name
+                break
+        for (b,) in rows:
             for want in (1, 9, 10):
                 b = next((v for k, v in fields(b) if k == want and isinstance(v, bytes)), b"")
             d = {k: v for k, v in fields(b) if isinstance(v, int)}
@@ -189,6 +205,22 @@ def context(sid):
         return out
     except (OSError, sqlite3.Error, IndexError, TypeError):
         return _context.get(sid, (0, [0, 0]))[1]
+
+
+def model_in(b):
+    """一次请求的记录里写着用的哪个模型，如 gemini-4-neon-high。"""
+    try:
+        for want in (3, 28):
+            b = next((v for k, v in fields(b) if k == want and isinstance(v, bytes)), b"")
+        name = b.decode("ascii")
+    except (IndexError, UnicodeDecodeError):
+        return ""
+    return name if re.fullmatch(r"[a-z0-9][a-z0-9.\-]{2,60}", name) else ""
+
+
+def model_of(sid):
+    context(sid)
+    return _models.get(sid, "")
 
 
 def _packed_varints(b):
@@ -442,9 +474,9 @@ def model():
         return ""
 
 
-def args(sid, skip, text=""):
-    """标准启动参数；换命令、加代理由 agents.argv 按设置处理。"""
-    return ["agy", *(["--dangerously-skip-permissions"] if skip else []),
+def args(sid, skip, text="", model="", look=False):
+    """标准启动参数；换命令、加代理由 agents.argv 按设置处理。look：侧聊，只看不改；是路径时为主对话的记录，所在文件夹要先放行。"""
+    return ["agy", *(["--mode", "plan", *(["--add-dir", os.path.dirname(look)] if isinstance(look, str) else [])] if look else ["--dangerously-skip-permissions"] if skip else []), *(["--model", model] if model else []),
             *(["--resume", sid] if sid else []), *(["--prompt-interactive=" + text] if text else [])]
 
 

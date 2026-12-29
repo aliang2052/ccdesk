@@ -1,5 +1,5 @@
 """Codex 对话适配：只读查询它的索引库和内容库；归档、恢复、删除一律走官方命令。"""
-import base64, contextlib, json, os, re, secrets, shlex, shutil, sqlite3, subprocess, sys, threading, time, tomllib
+import base64, contextlib, json, os, re, secrets, shlex, shutil, socket, sqlite3, struct, subprocess, sys, threading, time, tomllib, uuid
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -162,6 +162,12 @@ def scan(blank):
         for sid in set(_rows) - {r[0] for r in found}:
             del _rows[sid]
         subagents()
+    except sqlite3.Error:
+        pass
+    try:  # 换模型不算更新，所以每次都看；旧版本的库没有这两列
+        for sid, model, effort in query("state", f"select id, model, reasoning_effort from threads where {LIVE}"):
+            if sid in _rows:
+                _rows[sid].update(model=model or "", effort=effort or "")
     except sqlite3.Error:
         pass
     return _rows
@@ -826,9 +832,152 @@ def command(sid, skip, first="", images=()):
     return shlex.join(args(sid, skip, "", images)) + (" -- " + first if first else "")
 
 
-def args(sid, skip, text="", images=()):
+def args(sid, skip, text="", images=(), model="", effort="", look=False):
+    """look：只看不改（侧聊用），放进只读沙箱，也不逐个来问。"""
     pics = [x for p in images for x in ("-i", p)]
-    return ["codex", *(["resume", sid] if sid else []), *(["--dangerously-bypass-approvals-and-sandbox"] if skip else []), *pics, *(["--", text] if text else [])]
+    pick = [*(["-m", model] if model else []), *(["-c", f'model_reasoning_effort="{effort}"'] if effort else [])]
+    return ["codex", *(["resume", sid] if sid else []), *(["-s", "read-only", "-a", "never"] if look else ["--dangerously-bypass-approvals-and-sandbox"] if skip else []), *pick, *pics, *(["--", text] if text else [])]
+
+
+def daemon():
+    """Codex 命令行平时会接到本机的后台服务上跑，真正干活的是后台那个版本，往往比命令行新。返回它的程序路径，没有就是空的。"""
+    exe = ROOT / "packages/app-server-daemon/current/bin/codex"
+    if WIN or not exe.exists():
+        return ""
+    s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    try:
+        s.settimeout(1)
+        s.connect(os.path.realpath(ROOT / "app-server-control/app-server-control.sock"))
+        return str(exe)
+    except OSError:
+        return ""
+    finally:
+        s.close()
+
+
+def wake_daemon():
+    """后台服务没开就先开好：平时直接运行 codex 时它也会自己开。"""
+    if WIN or daemon() or not (ROOT / "packages/app-server-daemon/current/bin/codex").exists():
+        return daemon()
+    try:
+        subprocess.run(agents.argv("codex", ["codex", "app-server", "daemon", "start"]), stdin=subprocess.DEVNULL, capture_output=True, timeout=15)
+    except (OSError, subprocess.TimeoutExpired):
+        pass
+    return daemon()
+
+
+def ask_daemon(method, params, limit=5):
+    """向后台服务发一个请求（本机套接字上的 WebSocket + JSON-RPC），返回结果；不成功抛 OSError。"""
+    s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    s.settimeout(limit)
+    end = time.time() + limit
+
+    def send(d):
+        b, mask = json.dumps(d).encode(), os.urandom(4)
+        size = bytes([0x80 | len(b)]) if len(b) < 126 else b"\xfe" + struct.pack(">H", len(b)) if len(b) < 65536 else b"\xff" + struct.pack(">Q", len(b))
+        s.sendall(b"\x81" + size + mask + bytes(c ^ mask[i % 4] for i, c in enumerate(b)))
+
+    def read(f, n):
+        b = f.read(n)
+        if len(b or b"") < n:
+            raise OSError("后台服务断开了")
+        return b
+
+    def message(f):
+        out = b""
+        while True:
+            a, n = read(f, 2)
+            n &= 127
+            n = struct.unpack(">H", read(f, 2))[0] if n == 126 else struct.unpack(">Q", read(f, 8))[0] if n == 127 else n
+            if n > 50_000_000:
+                raise OSError("回应太大")
+            data = read(f, n)
+            if a & 15 == 8:
+                raise OSError("后台服务断开了")
+            if a & 15 in (0, 1, 2):
+                out += data
+                if a & 128:
+                    return json.loads(out)
+
+    try:
+        s.connect(os.path.realpath(ROOT / "app-server-control/app-server-control.sock"))
+        s.sendall(b"GET / HTTP/1.1\r\nHost: localhost\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: "
+                  + base64.b64encode(os.urandom(16)) + b"\r\n\r\n")
+        with s.makefile("rb") as f:
+            if b" 101 " not in f.readline():
+                raise OSError("后台服务不接受连接")
+            while f.readline() not in (b"\r\n", b""):
+                pass
+            send({"id": 0, "method": "initialize", "params": {"clientInfo": {"name": "ccdesk", "version": "1"}, "capabilities": {"experimentalApi": True}}})
+            while time.time() < end:
+                d = message(f)
+                if "method" in d:
+                    continue
+                if d.get("error"):
+                    raise OSError(str(d["error"].get("message") or "出错了"))
+                if d.get("id") == 1:
+                    return d.get("result") or {}
+                send({"method": "initialized"})
+                send({"id": 1, "method": method, "params": params})
+        raise OSError("后台服务没有回应")
+    except (ValueError, struct.error) as e:
+        raise OSError(str(e)) from e
+    finally:
+        s.close()
+
+
+def set_live(sid, model="", effort=""):
+    """直接改后台服务里这个对话的模型和等级：正在做的不受影响，下一句起生效，不用重开。
+    后台没在管这个对话时返回 False。（它还记着这个对话时，重新打开所带的新模型会被忽略，所以打开前也要先这样改。）"""
+    if not daemon():
+        return False
+    try:
+        ask_daemon("thread/settings/update", {"threadId": sid, **({"model": model} if model else {}), **({"effort": effort} if effort else {})})
+        return True
+    except OSError:
+        return False
+
+
+def queue_add(sid, text, images=()):
+    """它正忙时，把话放进 Codex 自己的排队里：这一轮做完它会接着做，没轮到之前可以撤回。放不进去返回 False。"""
+    if not daemon():
+        return False
+    items = [*({"type": "localImage", "path": p} for p in images), *([{"type": "text", "text": text, "text_elements": []}] if text else [])]
+    try:
+        ask_daemon("thread/queue/add", {"threadId": sid, "clientUserMessageId": str(uuid.uuid4()), "input": items})
+        return True
+    except OSError:
+        return False
+
+
+def queue_drop(sid, text, images=()):
+    """从排队里撤回一条；已经轮到、不在排队里了返回 False。"""
+    want, cursor, hit = (_flat(text), list(images)), None, None
+    while True:
+        r = ask_daemon("thread/queue/list", {"threadId": sid, **({"cursor": cursor} if cursor else {})})
+        for x in r.get("data") or ():
+            parts = x.get("input") or ()
+            if (_flat("".join(p.get("text") or "" for p in parts if p.get("type") == "text")), [p.get("path") for p in parts if p.get("type") == "localImage"]) == want:
+                hit = x["id"]  # 有一样的就撤最后一条
+        cursor = r.get("nextCursor")
+        if not cursor:
+            break
+    return bool(hit) and bool(ask_daemon("thread/queue/delete", {"threadId": sid, "queuedSubmissionId": hit}).get("deleted"))
+
+
+def last_done_turn(sid):
+    """最近一轮已经做完的编号；侧聊从这里分出去。"""
+    seen = [t for t in dict.fromkeys(str(r[1] or "") for r in user_items(sid)) if t]
+    going = {r[0] for r in query("thread_history", "select turn_id from thread_turns where thread_id=? and status='inProgress'", (sid,))}
+    return next((t for t in reversed(seen) if t not in going), "")
+
+
+def keep_daemon(args):
+    """带 -c 启动时 Codex 会撇开后台服务、用命令行自己的旧版本跑，新模型就用不了；明说接到后台才和平时一样。"""
+    if "-c" not in args[:args.index("--") if "--" in args else len(args)] or not wake_daemon():
+        return args
+    end = args.index("--") if "--" in args else len(args)
+    return [*args[:end], "--remote", "unix://", *args[end:]]
 
 
 def _flat(s):
@@ -913,6 +1062,14 @@ def model():
         if WIN:
             return str(tomllib.loads((ROOT / "config.toml").read_text(encoding="utf-8")).get("model") or "")
         return str(tomllib.loads((ROOT / "config.toml").read_text()).get("model") or "")
+    except (OSError, ValueError):
+        return ""
+
+
+def effort():
+    """Codex 自己记着的推理等级。"""
+    try:
+        return str(tomllib.loads((ROOT / "config.toml").read_text(encoding="utf-8")).get("model_reasoning_effort") or "")
     except (OSError, ValueError):
         return ""
 

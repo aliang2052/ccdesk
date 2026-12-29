@@ -1,0 +1,17 @@
+// 导出 4K 用：网址带 hd=1 才生效。凡是 1920×1080 的二维画布，实际按 3840×2160 画，页面里的代码照旧按 1920 算
+if (new URLSearchParams(location.search).get('hd') === '1') (()=>{const K=2,HD=new WeakSet,CP=HTMLCanvasElement.prototype,XP=CanvasRenderingContext2D.prototype,dw=Object.getOwnPropertyDescriptor(CP,'width'),dh=Object.getOwnPropertyDescriptor(CP,'height'),req=new WeakMap;
+const o={};for(const k of['setTransform','reset','getTransform','resetTransform','drawImage','getImageData','putImageData','createPattern'])o[k]=XP[k];
+const gc=CP.getContext;const phys=c=>[dw.get.call(c),dh.get.call(c)];
+CP.getContext=function(t,...a){const x=gc.call(this,t,...a);if(t==='2d'&&x&&!req.has(this)){req.set(this,1);fit(this)}else if(t!=='2d')req.set(this,0);return x};
+function fit(c){if(req.get(c)!==1||HD.has(c))return;const[w,h]=phys(c);if(w===1920&&h===1080){dw.set.call(c,w*K);dh.set.call(c,h*K);HD.add(c);o.setTransform.call(gc.call(c,'2d'),K,0,0,K,0,0)}}
+function mkd(d,n){Object.defineProperty(CP,n,{configurable:true,get(){const v=d.get.call(this);return HD.has(this)?v/K:v},set(v){if(HD.has(this)){const[w,h]=phys(this);HD.delete(this);dw.set.call(this,n==='width'?v:w/K);dh.set.call(this,n==='height'?v:h/K)}else d.set.call(this,v);fit(this)}})}
+mkd(dw,'width');mkd(dh,'height');const hd=x=>HD.has(x.canvas);
+XP.setTransform=function(a,b,c,d,e,f){if(!hd(this))return a===undefined?o.setTransform.call(this):typeof a==='object'?o.setTransform.call(this,a):o.setTransform.call(this,a,b,c,d,e,f);if(a===undefined){a=1;b=c=e=f=0;d=1}else if(typeof a==='object'){({a,b,c,d,e,f}=a)}o.setTransform.call(this,a*K,b*K,c*K,d*K,e*K,f*K)};
+XP.resetTransform=function(){this.setTransform(1,0,0,1,0,0)};XP.reset=function(){o.reset.call(this);if(hd(this))o.setTransform.call(this,K,0,0,K,0,0)};
+XP.getTransform=function(){const m=o.getTransform.call(this);return hd(this)?new DOMMatrix([m.a/K,m.b/K,m.c/K,m.d/K,m.e/K,m.f/K]):m};
+XP.drawImage=function(i,...a){if(HD.has(i)){if(a.length===2)return o.drawImage.call(this,i,a[0],a[1],1920,1080);if(a.length===8)return o.drawImage.call(this,i,a[0]*K,a[1]*K,a[2]*K,a[3]*K,a[4],a[5],a[6],a[7])}return o.drawImage.call(this,i,...a)};
+XP.createPattern=function(i,r){const p=o.createPattern.call(this,i,r);if(HD.has(i))p.setTransform(new DOMMatrix([1/K,0,0,1/K,0,0]));return p};
+XP.getImageData=function(x,y,w,h,...r){if(!hd(this))return o.getImageData.call(this,x,y,w,h,...r);const t=document.createElement('canvas');dw.set.call(t,w);dh.set.call(t,h);const g=gc.call(t,'2d');o.drawImage.call(g,this.canvas,x*K,y*K,w*K,h*K,0,0,w,h);return o.getImageData.call(g,0,0,w,h,...r)};
+XP.putImageData=function(d,x,y,...r){if(!hd(this))return o.putImageData.call(this,d,x,y,...r);const t=document.createElement('canvas');dw.set.call(t,d.width);dh.set.call(t,d.height);o.putImageData.call(gc.call(t,'2d'),d,0,0);this.save();o.setTransform.call(this,K,0,0,K,0,0);this.globalAlpha=1;this.globalCompositeOperation='copy';o.drawImage.call(this,t,x,y);this.restore()};
+for(const n of['shadowBlur','shadowOffsetX','shadowOffsetY']){const d=Object.getOwnPropertyDescriptor(XP,n);Object.defineProperty(XP,n,{configurable:true,get(){return hd(this)?d.get.call(this)/K:d.get.call(this)},set(v){d.set.call(this,hd(this)?v*K:v)}})}
+const fd=Object.getOwnPropertyDescriptor(XP,'filter');Object.defineProperty(XP,'filter',{configurable:true,get(){const v=fd.get.call(this);return hd(this)?v.replace(/([\d.]+)px/g,(_,q)=>q/K+'px'):v},set(v){fd.set.call(this,hd(this)?String(v).replace(/([\d.]+)px/g,(_,q)=>q*K+'px'):v)}})})();

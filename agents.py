@@ -78,7 +78,7 @@ def _builtins(bmap):
         ("codex", "Codex", "codex", "codex", h / ".codex", "#0d8a72", "X"),
         ("agy", "agy", "agy", "agy", h / ".gemini/antigravity-cli", "#2563eb", "A"),
         ("pi", "pi", "pi", "pi", h / ".pi/agent", "#16181d", "π"),
-        ("dsh", "DS Harness", "dsh", "dsh", dsh_dir, "#1d4ed8", "H"),
+        ("dsh", "DSH", "dsh", "dsh", dsh_dir, "#1d4ed8", "H"),
     )
     out = {}
     for aid, name, fam, cmd, root, color, mark in defs:

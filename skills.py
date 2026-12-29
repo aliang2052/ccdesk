@@ -24,6 +24,18 @@ DSH_BUILTIN = {
     "exit": "退出对话",
     "help": "查看帮助",
 }
+# Codex 和 agy 不报命令清单，照它们自己的 / 菜单列；只放在网页里用得上的，会换掉对话编号、退出、只改终端外观的不放
+CODEX_BUILTIN = {
+    "compact": "压缩前面的对话，腾出上下文", "review": "检查当前改动里的问题", "plan": "先出方案，再动手", "goal": "设定或查看长任务的目标",
+    "init": "分析项目，生成 AGENTS.md", "recap": "总结这个对话做了什么", "diff": "看 Git 改动，包括新文件", "status": "看当前设置和用量", "usage": "看账号用量",
+    "permissions": "设置 Codex 可以做什么", "skills": "看技能", "mcp": "看 MCP 工具", "plugins": "看插件", "hooks": "管理钩子", "memories": "设置记忆", "experimental": "开关实验功能",
+}
+AGY_BUILTIN = {
+    "compact": "压缩前面的对话，腾出上下文", "goal": "一直做到目标完成", "plan": "先想好方案，再动手", "schedule": "定时或按间隔执行一件事", "browser": "让浏览器代理去网页上办事",
+    "grill-me": "反过来问你，把方案问清楚", "teamwork": "让一组代理一起做大项目", "boost": "复杂任务交给多代理协作", "learn": "把这次的经验记成技能或规则", "btw": "插问一句，不打断正在做的事",
+    "context": "看上下文都被什么占用了", "diff": "看还没提交的改动", "tasks": "看后台任务", "agents": "看子代理", "artifact": "看生成的文件", "skills": "看技能", "mcp": "管理 MCP 服务",
+    "permissions": "管理工具权限", "hooks": "管理钩子", "plugin": "管理插件", "usage": "看用量", "credits": "看剩余额度",
+}
 _files = {}   # 文件 -> (修改时间, 说明, 是否可用)
 _plugins = {"at": 0, "map": {}}
 _lock = threading.Lock()
@@ -81,6 +93,38 @@ def plugins():
     return _plugins["map"]
 
 
+def packs(top, pattern):
+    """插件带的技能，写作 插件名:技能名。pattern 里第一段是插件目录。"""
+    out = {}
+    for p in sorted(top.glob(pattern)):
+        out[f"{p.relative_to(top).parts[0]}:{p.parent.name}"] = p
+    return out
+
+
+def others(cwd, kind):
+    """Codex 和 agy 的命令、技能。Codex 的技能要写成 $名字，其余都是 /名字。"""
+    shared, here = HOME / ".agents/skills", Path(cwd) if cwd and Path(cwd) != HOME else None
+    if kind == "codex":
+        root, builtin, sign = HOME / ".codex", CODEX_BUILTIN, "$"
+        mine, extra, local = [root / "skills/.system", root / "skills", shared], {}, (".codex/skills", ".agents/skills")
+    else:
+        root, builtin, sign = HOME / ".gemini", AGY_BUILTIN, "/"
+        mine, local = [shared, root / "skills", root / "config/skills"], (".agents/skills", ".gemini/skills")
+        extra = packs(root / "config/plugins", "*/skills/*/SKILL.md")
+    found = {}
+    for source, dirs in (("我的", mine), ("项目", [here / x for x in local] if here else [])):
+        for d in dirs:
+            for p in d.glob("*/SKILL.md"):
+                found[p.parent.name] = (source, p)
+    found.update({k: ("插件", p) for k, p in extra.items()})
+    out = [{"name": k, "desc": v, "from": "内置", "sign": "/", "used": 0, "last": 0} for k, v in builtin.items()]
+    for name, (source, p) in found.items():
+        desc, ok = front(p)
+        if ok and (sign == "$" or name not in builtin):
+            out.append({"name": name, "desc": desc, "from": source, "sign": sign, "used": 0, "last": 0})
+    return sorted(out, key=lambda x: x["name"].lower())
+
+
 def used():
     try:
         if WIN:
@@ -95,6 +139,8 @@ def used():
 def listing(cwd, kind="claude"):
     with _lock:
         a = agents.get(kind) if kind else None
+        if a and a["id"] in ("codex", "agy"):
+            return others(cwd, a["id"])
         is_official = not a or a["id"] == "claude"
         is_dsh = bool(a and a["id"] == "dsh")
         base = CLAUDE if is_official else Path(a["dir"])

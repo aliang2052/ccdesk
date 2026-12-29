@@ -28,3 +28,9 @@ __pycache__/
 dshlog/
 phone/
 dist/
+studio.json
+studio_srv.json
+studio_srv.log
+.studio_sample/
+session.err
+session.out

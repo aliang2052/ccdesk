@@ -524,12 +524,14 @@ def default_model():
     return val
 
 
-def args(sid, skip, text="", model="", new=False):
+def args(sid, skip, text="", model="", new=False, look=False):
     """新开和继续都用 pi --session-id <编号>；skip 时加 --approve。"""
     cmd = ["pi"]
     if sid:
         cmd += ["--session-id", sid]
-    if skip:
+    if look:
+        cmd += ["--tools", "read,grep,find,ls"]
+    elif skip:
         cmd.append("--approve")
     if model:
         cmd += ["--model", model]

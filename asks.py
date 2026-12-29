@@ -9,6 +9,7 @@ AT = re.compile(r"\s*([❯›>])\s+(\S.*)$")
 PLAIN = re.compile(r"(?:Yes|No|Allow|Deny|Trust|Don't trust)\b")
 MORE = re.compile(r"\s*[↑↓]\s*(\d+) more lines?\s*$")
 ASKS = re.compile(r"\s*(?:Would you like|Do you want|Allow|Do you trust|Trust this)\b.*\?")
+LEFT = re.compile(r"\s*(?:⚠\ufe0f?\s*)?Claude Code will automatically block this request in (\d+:\d\d|\d+\s*\w+)(?:, to avoid holding up an unattended session)?\.?")
 WRITE = re.compile(r"(?:Type something|Tell Claude what|Chat about)", re.I)  # 选了之后还要打字的
 
 
@@ -146,12 +147,17 @@ def parse(text):
                 ask, title = asked, "" if title == asked else title
     if not ask:
         return None
+    left = ""  # 倒计时每秒都在变，单独拿出来，不算进指纹，不然点哪一下都会被当成“提问已经变了”
+    hit = LEFT.search(why)
+    if hit:
+        left, why = hit[1], (why[:hit.start()] + why[hit.end():]).strip()
     for o in opts:
         if WRITE.match(o["label"]):
             o["write"] = True
     out = {"title": title, "note": note, "body": body, "why": why, "ask": ask, "more": more, "options": opts}
     out["sig"] = hashlib.md5(json.dumps(out, ensure_ascii=False).encode()).hexdigest()[:16]
     out["on"] = on
+    out["left"] = left
     return out
 
 

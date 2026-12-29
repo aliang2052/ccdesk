@@ -1,0 +1,6 @@
+{
+  "version": "v1",
+  "apiVersion": 1,
+  "fpsDefault": 30,
+  "description": "剪辑工作台画面渲染核心 v1（按版本锁定，避免升级动效曲线影响已定稿老片）"
+}

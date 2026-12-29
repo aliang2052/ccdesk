@@ -8,10 +8,13 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlparse
 
+import io
+
 import agents
 import agy
 import asks
 import branch
+import choices
 import codex
 import disk
 import docs
@@ -32,6 +35,7 @@ import side
 import sizes
 import skills
 import spend
+import studio
 import tasks
 import term
 import unread
@@ -109,7 +113,7 @@ def claude_file(sid):
 
 def blank():
     return {"offset": 0, "title": "", "custom": "", "first": "", "prompt": "", "reply": "",
-            "ts": "", "start": "", "cwds": [], "auto": False, "turns": 0, "search": "", "ctx": 0, "model": ""}
+            "ts": "", "start": "", "cwds": [], "auto": False, "turns": 0, "search": "", "ctx": 0, "model": "", "effort": ""}
 
 
 def text_of(content):
@@ -205,6 +209,7 @@ def feed(s, line):
             s["auto"] = False
         if kind == "assistant":
             context(s, d.get("message") or {})
+            s["effort"] = d.get("effort") or s.get("effort") or ""
         if kind == "user":
             t = human_text(d)
             if t:
@@ -228,13 +233,15 @@ def context(s, msg):
 
 def old_context(s, p):
     """升级前的缓存里没有这一项，只读文件末尾补上，不用全部重扫。"""
-    s["ctx"], s["model"] = 0, ""
+    s["ctx"], s["model"], s["effort"] = 0, "", ""
     with p.open("rb") as f:
         f.seek(max(0, s["offset"] - 1_000_000))
         for line in f.read(min(s["offset"], 1_000_000)).split(b"\n"):
             if b'"usage"' in line and b'"isSidechain":true' not in line and b'"assistant"' in line:
                 try:
-                    context(s, json.loads(line).get("message") or {})
+                    d = json.loads(line)
+                    context(s, d.get("message") or {})
+                    s["effort"] = d.get("effort") or s["effort"]
                 except (ValueError, AttributeError):
                     continue
 
@@ -260,7 +267,7 @@ def scan():
                 # 旧缓存没有 inode 时补记，不触发全量重扫
                 s["ino"] = ino
                 changed = True
-            if "ctx" not in s:
+            if "ctx" not in s or "effort" not in s:
                 old_context(s, p)
                 changed = True
             if size == s["offset"]:
@@ -734,7 +741,8 @@ def latest(claude, agy_items, codex_items, pi_items, dsh_items=()):
     talks = sorted((t for t in talks if t[0] and not t[3]["auto"]), key=lambda t: t[0], reverse=True)
     # 目录看最近“新开”的，不看最近有动静的：一直在跑的老对话会把它占住
     cwd = next((c for _, _, k, s in sorted(talks, key=lambda t: t[3]["start"] or "", reverse=True) if (c := project_dir(k, s)) and os.path.isdir(c)), "")
-    out = {"cwd": osapi.win_short(cwd, str(HOME)) if WIN else cwd.replace(str(HOME), "~", 1), "codex": codex.model(), "agy": agy.model(),
+    agy_recent = ((k, m) for ts, k in sorted(((s["ts"], k) for k, s in agy_items if s and not s["auto"]), reverse=True)[:5] if (m := agy.model_of(k)))
+    out = {"cwd": osapi.win_short(cwd, str(HOME)) if WIN else cwd.replace(str(HOME), "~", 1), "codex": codex.model(), "agy": choices.agy_default(agy.model(), next((m for _, m in agy_recent), "")), "efforts": {"codex": codex.effort(), "claude": next((s.get("effort") or "" for _, kind, _, s in talks if kind == "claude" and s.get("effort")), "")},
            "pi": pi.default_model() or next((s.get("model") or "" for _, kind, _, s in talks if kind == "pi" and s.get("model")), ""),
            "dsh": dsh.default_model() or next((s.get("model") or "" for _, kind, _, s in talks if kind == "dsh" and s.get("model")), "")}
     for aid, _ in agents.claude_roots():
@@ -904,15 +912,19 @@ def listing(query, auto=False, keep=None, doc_query=""):
                  + [(make_row("", s, live_dsh.get(k), "dsh", k, marked.get(k)), s) for k, s in dsh_items if s["ts"] and (s["turns"] or s["reply"]) and want(k, s, live_dsh)])
     if keep:
         codex.old_context(keep)
-    known, have = side.load(), {Path(k).stem for k, s in items if s["ts"]}
+    known = side.load()
+    have = {Path(k).stem for k, s in items if s["ts"]} | {k for k, s in others if s} | {k for k, _ in [*codex_items, *pi_items, *dsh_items]}
     claude_ids = {Path(k).stem for k, _ in items}
     codex_ids = {k for k, _ in codex_items}
     excluded_ids = set(web) | {x for t in term.terms for x in (t.sid, *t.old)} | set(known)
     claude_kind_by_sid = {Path(k).stem: item_kinds[k] for k, _ in items}
-    tasks.observe({"claude": live, "agy": live_agy, "codex": live_codex, "pi": live_pi, "dsh": live_dsh},
-                  claude_ids, excluded_ids, claude_kind_fn=claude_kind_by_sid.get)
     existing_ids = claude_ids | {k for k, s in others if s} | codex_ids | {k for k, _ in pi_items} | {k for k, _ in dsh_items}
-    by_map, task_counts = tasks.list_info(live_ids, claude_ids, codex_ids, excluded_ids, existing_ids, codex.subagent_counts_cached())
+    own_subs = own_subagents()
+    tasks.scan_bare({"claude": live}, existing_ids, own_subs, claude_commands())
+    tasks.observe({"claude": live, "agy": live_agy, "codex": live_codex, "pi": live_pi, "dsh": live_dsh},
+                  existing_ids, excluded_ids, claude_kind_fn=claude_kind_by_sid.get, own_subs=own_subs)
+    by_map, task_counts = tasks.list_info(live_ids, existing_ids, existing_ids, excluded_ids, existing_ids, own_subs,
+                                          tasks.busy_subs(own_subs, live_ids | web))
     aside = {k: v for k, v in known.items() if v["parent"] in have}  # 主对话删了的，侧聊就当普通对话列出来
     # 不受搜索过滤的运行中列表（含网页里开着的）
     live_by_id = {}
@@ -951,6 +963,7 @@ def listing(query, auto=False, keep=None, doc_query=""):
     full.update({k: [s.get("ctx") or 0, s.get("max") or 0] for k, s in codex_items})
     full.update({k: [s.get("ctx") or 0, pi.context_window(s.get("model") or "")] for k, s in pi_items})
     full.update({k: [s.get("ctx") or 0, dsh.context_window(s.get("model") or "", s.get("max") or 0)] for k, s in dsh_items})
+    full_effort = {**{Path(k).stem: s.get("effort") or "" for k, s in items}, **{k: s.get("effort") or "" for k, s in codex_items}}
     for r in rows:
         r["web"] = r["id"] in web
         r["running"] = r["running"] or r["web"]
@@ -962,7 +975,8 @@ def listing(query, auto=False, keep=None, doc_query=""):
                 r["mem"] = m_bytes
         elif r["id"] in slept_map:
             r["nap"] = slept_map[r["id"]]
-        r["want"] = wanted.get(r["id"], "")
+        r["want"], r["want_effort"] = wanted.get(r["id"], ""), wanted_effort.get(r["id"], "")
+        r["model"], r["effort"] = now_using(r["id"], r["kind"], r["model"], full_effort.get(r["id"], ""))
         r["ctx"] = agy.context(r["id"]) if r["kind"] == "agy" else full.get(r["id"], [0, 0])
         m = marked.get(r["id"]) or {}
         r["pin"], r["star"], r["arch"] = m.get("pin", 0), m.get("star", 0), put_away(m, r["ts"])
@@ -1017,8 +1031,8 @@ def listing(query, auto=False, keep=None, doc_query=""):
     places_list = disk.places()
     repo_dirs = [r["cwd"] for r in rows if r.get("cwd")] + [r["cwd"] for r in trash if r.get("cwd")] + [x["path"] for x in places_list if x.get("path")]
     return {"rows": rows, "trash": trash, "live": live_list, "lost": lost_list, "unread": unread_out, "web": len(web), "shells": [{"id": t.sid, "cwd": disk.short(t.cwd)} for t in term.open_shells()], "docs": docs.listing(doc_query), "models": usage.models(),
-            "pi_models": pi.models(), "dsh_models": dsh.models(), "agents": agents.public(), "latest": latest(items, others, codex_items, pi_items, dsh_items),
-            "places": places_list, "sides": sides, "branches": branches_list, "tasks": task_counts, "force": True, "repos": gitview.repos_of(repo_dirs),
+            "pi_models": pi.models(), "dsh_models": dsh.models(), "choices": choices.public(), "agents": agents.public(), "latest": latest(items, others, codex_items, pi_items, dsh_items),
+            "places": places_list, "sides": sides, "branches": branches_list, "tasks": task_counts, "bare": tasks.bare_running(), "force": True, "repos": gitview.repos_of(repo_dirs),
             "nap": {"after": nap.after(), "choices": list(nap.CHOICES)},
             "prefs": prefs.snapshot(),
             "phone": phone.summary()}
@@ -1588,8 +1602,10 @@ def chat(sid, epoch, since):
     live = {"on": False} if is_sub else term.state(sid)
     aside = None if is_sub else side.of(sid)
     br = None if is_sub else branch.of(sid)
-    if aside and live.get("moved"):
-        side.moved(sid, live["moved"])
+    if aside:
+        if live.get("moved"):
+            side.moved(sid, live["moved"])
+        aside = dict(aside, kind=live.get("kind") or side_kind(aside))
     if is_dsh:
         dsh.sync_sid(sid)
     dsh_now, dsh_ask = "", None
@@ -1622,7 +1638,8 @@ def chat(sid, epoch, since):
             doing_d["ask"] = dsh_ask
         if card:
             doing_d["card"] = asks.whole(card, list(getattr(c, "full", {}).values()))
-        return {"epoch": c.epoch, "rev": c.rev, "live": live, "side": aside, "branch": br, "doing": doing_d, "blocks": [dict(b) for b in c.blocks if b["rev"] > since]}
+        return {"epoch": c.epoch, "rev": c.rev, "live": live, "side": aside, "branch": br, "doing": doing_d,
+                "blocks": [dict(b, text=side.clean(b["text"])) if aside and b.get("k") == "user" and b.get("text") else dict(b) for b in c.blocks if b["rev"] > since]}
 
 
 def chat_meta(sid):
@@ -1668,13 +1685,13 @@ def fulltext_search(query, who=""):
         return {"hits": {}, "partial": []}
     with lock:
         scan()
-        have = {Path(k).stem for k in cache}
+        have = {Path(k).stem for k in cache} | set(agy_cache) | set(pi_cache) | set(dsh_cache) | set(codex.scan(blank))
         aside = {k for k, v in side.load().items() if v["parent"] in have}  # 侧聊里带着整份主对话，不排除就会搜出重复的
         claude_files = [(Path(k).stem, k) for k in cache if Path(k).stem not in aside]
-        agy_files = [(sid, str(agy.transcript(sid))) for sid in agy_cache]
-        codex_ids = set(codex.scan(blank))
-        pi_files = [(sid, s["path"]) for sid, s in pi_cache.items() if s.get("path")]
-        dsh_files = [(sid, s["path"]) for sid, s in dsh_cache.items() if s.get("path")]
+        agy_files = [(sid, str(agy.transcript(sid))) for sid in agy_cache if sid not in aside]
+        codex_ids = set(codex.scan(blank)) - aside
+        pi_files = [(sid, s["path"]) for sid, s in pi_cache.items() if s.get("path") and sid not in aside]
+        dsh_files = [(sid, s["path"]) for sid, s in dsh_cache.items() if s.get("path") and sid not in aside]
     return fulltext.search(query, claude_files=claude_files, agy_files=agy_files, codex_ids=codex_ids, pi_files=pi_files, dsh_files=dsh_files, who=who)
 
 
@@ -1820,7 +1837,7 @@ def act_codex(sid, action, skip):
             raise Fail("这个对话已归档，请先恢复")
         if not os.path.isdir(cwd):
             raise Fail("原目录已不存在：" + cwd)
-        osapi.open_terminal(agents.argv("codex", codex.args(sid if action == "open" else None, skip)), cwd, env=agents.proxy_env("codex"))
+        osapi.open_terminal(act_args(sid, action, "codex", skip), cwd, env=agents.proxy_env("codex"))
         return "已在新终端继续对话" if action == "open" else "已新开对话"
     if action == "open" and run:
         if run["app"]:
@@ -1835,7 +1852,7 @@ def act_codex(sid, action, skip):
         raise Fail("这个对话已归档，请先恢复")
     if not os.path.isdir(cwd):
         raise Fail("原目录已不存在：" + cwd)
-    osa(OPEN, "cd " + shlex.quote(cwd) + " && " + shlex.join(agents.argv("codex", codex.args(sid if action == "open" else None, skip))))
+    osa(OPEN, "cd " + shlex.quote(cwd) + " && " + shlex.join(act_args(sid, action, "codex", skip)))
     return "已在新终端继续对话" if action == "open" else "已新开对话"
 
 
@@ -1996,12 +2013,104 @@ def take_back(sid, run, kind="claude"):
 
 
 wanted = {}  # 对话编号 -> 下一句起要用的模型
+wanted_effort = {}  # 对话编号 -> 下一句起要用的推理等级
+swapped_effort = {}  # 刚换的等级要等下一条回复才写进记录：sid -> (换之前记录里的, 换成的)
 
 
-def model_args(model):
+def model_args(model, effort=""):
     if model and model not in usage.MODELS:
         raise Fail("没有这个模型")
-    return ["--model", model] if model else []
+    return [*(["--model", model] if model else []), *(["--effort", effort] if effort else [])]
+
+
+def check_choice(kind, model="", effort="", now=""):
+    """模型和等级都只收这个工具自己报出来的；now 是没换模型时现在用的那个。"""
+    if not isinstance(model, str) or not isinstance(effort, str):
+        raise Fail("请求无效")
+    if kind == "claude":
+        model_args(model)
+    elif kind == "pi":
+        check_pi_model(model)
+    elif kind == "dsh":
+        check_dsh_model(model)
+    elif model and not choices.find(kind, model, True):
+        raise Fail("没有这个模型")
+    if effort and effort not in choices.levels(kind, model or now, True):
+        raise Fail("这个模型没有这一档推理等级")
+    return model, effort
+
+
+def recorded(sid, kind):
+    """记录里最近一次用的模型和等级；agy 的等级写在模型编号末尾。"""
+    if kind == "agy":
+        return choices.split(agy.model_of(sid)) if choices.find("agy", choices.split(agy.model_of(sid))[0]) else (agy.model_of(sid), "")
+    if kind == "codex":
+        s = codex.scan(blank).get(sid) or {}
+    elif kind in ("pi", "dsh"):
+        s = (pi_cache if kind == "pi" else dsh_cache).get(sid) or {}
+    else:
+        with lock:
+            s = next((s for k, s in cache.items() if Path(k).stem == sid), {})
+    return s.get("model") or "", s.get("effort") or ""
+
+
+def now_using(sid, kind, model, effort):
+    """列表里显示的模型和等级：刚换完、还没写进记录的，先按换成的显示。"""
+    if kind == "dsh" and not effort:
+        t = term.of(sid)
+        effort = (t.info().get("effort") or "") if t else ""
+    if kind == "agy":
+        model, effort = recorded(sid, kind)
+    if kind not in ("pi", "dsh"):  # 这两家的模型在 make_row 里已经处理过
+        model = model_now(sid, {"model": model})
+    old, new = swapped_effort.get(sid, (None, ""))
+    if old is not None and old != effort:
+        swapped_effort.pop(sid, None)
+    elif new:
+        effort = new
+    return model, effort
+
+
+def take_choice(sid, kind):
+    """启动这个对话时要带上的模型和等级：选过的用选的，没选的接着用它上次的（工具恢复对话时不一定会自己记住）。"""
+    was_model, was_effort = recorded(sid, kind)
+    use_model, use_effort = now_using(sid, kind, was_model, was_effort)
+    model, effort = wanted.pop(sid, ""), wanted_effort.pop(sid, "")
+    if model:
+        swapped[sid] = (was_model, model if kind != "claude" else dict(usage.models()).get(model) or model)
+    if effort:
+        swapped_effort[sid] = (was_effort, effort)
+    if kind in ("codex", "agy") and not model and choices.find(kind, use_model):
+        model = use_model
+    options = choices.levels(kind, model or use_model)
+    if not effort and use_effort in options:
+        effort = use_effort
+    if effort not in options:
+        effort = ""
+    if kind == "codex" and (model != was_model or effort != was_effort):
+        codex.set_live(sid, model, effort)
+    return model, effort
+
+
+def agy_model(model, effort):
+    """拼回 agy 自己的编号；没指明等级时用它的默认档。"""
+    m = choices.find("agy", model)
+    if not m or not m["efforts"]:
+        return model
+    return f"{m['id']}-{effort if effort in m['efforts'] else choices.usual(m)}"
+
+
+def other_args(kind, sid, skip, text="", images=(), model="", effort="", new=False, look=False):
+    """Codex、agy、pi、dsh 的完整启动命令。look：侧聊，只看不改。"""
+    if kind == "codex":
+        args = codex.keep_daemon(codex.args(sid, skip, text, images, model, effort, look=look))
+    elif kind == "pi":
+        args = pi.args(sid, skip, with_paths(text, images), model, new=new, look=look)
+    elif kind == "dsh":
+        args = dsh.args(sid, skip, with_paths(text, images), model, new=new, effort=effort, look=look)
+    else:
+        args = agy.args(sid, skip, with_paths(text, images), agy_model(model, effort), look=look)
+    return agents.argv(kind, args)
 
 
 def check_pi_model(model):
@@ -2022,71 +2131,83 @@ def check_dsh_model(model):
     return model
 
 
-def can_swap(t):
-    """换模型要重启这个对话的 Claude（/model 命令会改掉以后所有新对话的默认模型），不能打断正在做的事。"""
-    status = t.info().get("status")
-    if status == "shell":
-        raise Fail("这个对话还有后台命令在跑，等它跑完再换模型")
-    if status != "idle" or t.opening:
-        raise Fail("Claude 还在忙，等它做完再换模型")
+def pending(t):
+    """换模型或等级要重开这个对话的程序（用 /model、/effort 会改掉以后所有新对话的默认值）。
+    只在完全空闲时重开；还在忙、或有后台命令在跑时，这一句照常送进去，选好的留到下一次。"""
+    sid = t.sid
+    return bool((wanted.get(sid) or wanted_effort.get(sid)) and t.known and not t.opening and t.info().get("status") == "idle")
 
 
-def set_model(sid, model):
+def set_model(sid, model="", effort=None):
+    """换模型、换推理等级。忙的时候也能选：不打断正在做的，从下一句起生效。effort 为 None 表示没动等级。"""
     if tasks.is_subagent_id(sid):
         raise Fail("子 Agent 只读，不能操作")
     if not isinstance(sid, str) or not UUID.fullmatch(sid):
         raise Fail("对话编号无效")
     t = term.of(sid)
     kind = t.kind if t else kind_of(sid)
-    if kind == "pi":
-        check_pi_model(model)
-        if t:
-            st = t.info().get("status")
-            if st != "idle":
-                raise Fail("pi 还在忙，等它做完再换模型")
-            cwd, skip = t.cwd, t.skip
-            t.stop()
-            wanted.pop(sid, None)
-            web_start(sid, cwd, agents.argv("pi", pi.args(sid, skip, "", model)), "pi", True)
-            if model:
-                swapped[sid] = ((pi_cache.get(sid) or {}).get("model") or "", model)
-            return "已切换模型" if model else "已恢复默认模型"
-        if model:
-            wanted[sid] = model
-        else:
-            wanted.pop(sid, None)
-        return "下一句起生效" if model else "不换了，继续用现在的模型"
-    if kind == "dsh":
-        check_dsh_model(model)
-        if t:
-            st = t.info().get("status")
-            if st != "idle":
-                raise Fail("DeepSeek Harness 还在忙，等它做完再换模型")
-            wanted.pop(sid, None)
-            if model:
-                try:
-                    t.say(f"/model {model}")
-                except OSError:
-                    raise Fail("这个对话刚刚结束，请重试")
-                swapped[sid] = ((dsh_cache.get(sid) or {}).get("model") or "", model)
-                return "已切换模型"
-            swapped.pop(sid, None)
-            return "已恢复默认模型"
-        if model:
-            wanted[sid] = model
-        else:
-            wanted.pop(sid, None)
-        return "下一句起生效" if model else "不换了，继续用现在的模型"
-    if kind != "claude":
+    if agents.family(kind) == "claude" and kind != "claude" and model:
         raise Fail("这个工具不支持在这里换模型")
-    model_args(model)
-    if model and t:
-        can_swap(t)
-    if model:
-        wanted[sid] = model
-    else:
+    if t:
+        sid = t.sid
+    was_model, was_effort = now_using(sid, kind, *recorded(sid, kind)) if kind != "pi" else (model_now(sid, pi_cache.get(sid) or {}), "")
+    if effort is None:  # 只换模型：之前选好的等级如果新模型也有，就留着
+        effort = wanted_effort.get(sid, "")
+        if effort and effort not in choices.levels(kind, model or was_model):
+            effort = ""
+    check_choice(kind, model, effort, was_model)
+    if effort == was_effort:
+        effort = ""
+    for box, value in ((wanted, model), (wanted_effort, effort)):
+        if value:
+            box[sid] = value
+        else:
+            box.pop(sid, None)
+    idle = t and t.info().get("status") == "idle" and not t.opening is True
+    if kind == "codex" and t and (model or effort) and codex.set_live(sid, model, effort):
+        if wanted.pop(sid, ""):
+            swapped[sid] = (recorded(sid, kind)[0], model)
+        if wanted_effort.pop(sid, ""):
+            swapped_effort[sid] = (recorded(sid, kind)[1], effort)
+        return "下一句起生效" if idle else "这一轮不受影响，做完后下一句起生效"
+    if kind == "pi" and idle:  # pi 换模型要重开，空着就马上换好
+        cwd, skip = t.cwd, t.skip
+        t.stop()
         wanted.pop(sid, None)
-    return "下一句起生效" if model else "不换了，继续用现在的模型"
+        web_start(sid, cwd, other_args("pi", sid, skip, model=model, look=bool(side.of(sid))), "pi", True)
+        if model:
+            swapped[sid] = ((pi_cache.get(sid) or {}).get("model") or "", model)
+        return "已切换模型" if model else "已恢复默认模型"
+    if kind == "dsh" and idle:
+        said = dsh_choose(t, sid)
+        if not model and not said:
+            swapped.pop(sid, None)
+        return "已切换" + "和".join(said) if said else "已恢复默认模型"
+    if not model and not effort:
+        return "不换了，继续用现在的"
+    if t and not idle:
+        return "这一轮不受影响，做完后下一句起生效"
+    return "下一句起生效"
+
+
+def dsh_choose(t, sid):
+    """dsh 能在对话里直接换，不用重开。返回换了哪些。"""
+    model, effort, said = wanted.pop(sid, ""), wanted_effort.pop(sid, ""), []
+    s = dsh_cache.get(sid) or {}
+    try:
+        if model:
+            t.say(f"/model {model}")
+            swapped[sid] = (s.get("model") or "", model)
+            said.append("模型")
+        if effort:
+            if model:
+                time.sleep(0.5)  # 等模型换好，它才知道有哪些等级
+            t.say(f"/effort {effort}")
+            swapped_effort[sid] = (s.get("effort") or "", effort)
+            said.append("推理等级")
+    except OSError:
+        raise Fail("这个对话刚刚结束，请重试")
+    return said
 
 
 def parked(t):
@@ -2198,15 +2319,34 @@ def say_tty(sid, kind, run, text, images):
         press_on(dev, text)
 
 
-def say_other(sid, kind, text, skip, images):
-    """Codex、agy、pi 和 dsh：网页里开着就打进去，终端里开着就送过去，都没开就在网页里接上。"""
+queued_now = set()  # 刚放进 Codex 排队里的对话，告诉网页这一句可以撤回
+
+
+def say_other(sid, kind, text, skip, images, now=False):
+    """Codex、agy、pi 和 dsh：网页里开着就打进去，终端里开着就送过去，都没开就在网页里接上。
+    Codex 忙的时候放进它自己的排队里；now 是用户点了“现在就插话”，直接打进去，它马上会看到，不能撤回。"""
     t = term.of(sid)
+    closed = False
+    if t and pending(t):
+        if kind == "dsh":
+            dsh_choose(t, t.sid)
+            time.sleep(0.3)
+        else:
+            sid = t.sid
+            t.stop()
+            _live["at"] = 0
+            t, closed = None, True
     if t:
         status = t.info().get("status")
         if status == "waiting":
             raise Fail("它正在等你确认，请先在终端画面里处理")
         if not status:
             raise Fail("它还没准备好，请看终端画面")
+        if kind == "codex" and status == "busy" and not now and not text.startswith("/") and codex.queue_add(t.sid, text, images):
+            queued_now.add(sid)
+            drop_lost(sid)
+            unread.clear(sid)
+            return sid
         try:
             t.say(with_paths(text, images))
         except OSError:
@@ -2216,7 +2356,9 @@ def say_other(sid, kind, text, skip, images):
         drop_lost(sid)
         unread.clear(sid)
         return sid
-    if WIN and kind in ("agy", "codex"):
+    if closed:  # 刚由我们自己停掉，不用再查
+        run = None
+    elif WIN and kind in ("agy", "codex"):
         run = _running_strict(codex.running if kind == "codex" else agy.running, sid).get(sid)
     else:
         run = (codex if kind == "codex" else pi if kind == "pi" else dsh if kind == "dsh" else agy).running().get(sid)
@@ -2229,46 +2371,80 @@ def say_other(sid, kind, text, skip, images):
         archived, cwd = codex.exists(sid)
         if archived:
             raise Fail("这个对话已归档，请先恢复")
-        args = agents.argv("codex", codex.args(sid, skip, text, images))
-    elif kind == "pi":
-        with lock:
-            scan()
-            s = dict(pi_cache.get(sid) or {})
-        if not s:
-            raise Fail("找不到这个 pi 对话，可能已被清理")
-        cwd = project_dir("", s)
-        want = wanted.pop(sid, "")
-        if want:
-            swapped[sid] = (s.get("model") or "", want)
-        args = agents.argv("pi", pi.args(sid, skip, with_paths(text, images), want))
-    elif kind == "dsh":
-        if dsh.is_locked(sid):
+    elif kind in ("pi", "dsh"):
+        if kind == "dsh" and dsh.is_locked(sid):
             raise Fail("这个对话正在 DeepSeek Harness 里打开")
         with lock:
             scan()
-            s = dict(dsh_cache.get(sid) or {})
+            s = dict((pi_cache if kind == "pi" else dsh_cache).get(sid) or {})
         if not s:
-            raise Fail("找不到这个 DeepSeek Harness 对话，可能已被清理")
+            raise Fail(f"找不到这个 {'pi' if kind == 'pi' else 'DeepSeek Harness'} 对话，可能已被清理")
         cwd = project_dir("", s)
-        want = wanted.pop(sid, "")
-        if want:
-            swapped[sid] = (s.get("model") or "", want)
-        args = agents.argv("dsh", dsh.args(sid, skip, with_paths(text, images), want))
     else:
         s = agy_cache.get(sid) and agy.finish(sid, agy_cache[sid], agy.index().get(sid) or {})
         if not s:
             raise Fail("这个对话刚开始，记录还没写好，稍等一下再发")
         cwd = project_dir("", s)
-        args = agents.argv("agy", agy.args(sid, skip, with_paths(text, images)))
     if not cwd or not os.path.isdir(cwd):
         raise Fail("原目录已不存在：" + (cwd or "未知"))
-    web_start(sid, cwd, args, kind)
+    model, effort = take_choice(sid, kind)
+    begin_other(sid, cwd, kind, skip, text, images, model, effort, True)
     drop_lost(sid)
     unread.clear(sid)
     return sid
 
 
-def say(sid, text, skip, files=None):
+def begin_other(sid, cwd, kind, skip, text, images, model, effort, resume, first="", record=""):
+    """启动 Codex、agy、pi、dsh。Codex 和 agy 的 / 命令写在启动参数里会被当成普通的话，要等它就绪后再打进去。"""
+    known = resume or kind == "pi"
+    use, look = sid if known else None, record or bool(side.of(sid))
+    if resume and kind in ("codex", "agy") and re.match(r"/[\w:-]+(\s|$)", text):
+        web_start(sid, cwd, web_args(kind, other_args(kind, use, skip, model=model, effort=effort, look=look)), kind, known).later(with_paths(text, images), [])
+        return
+    web_start(sid, cwd, web_args(kind, other_args(kind, use, skip, text, images, model, effort, new=not resume, look=look)), kind, known, first=first)
+
+
+def web_args(kind, args):
+    """Codex 有新版时会先弹“要不要更新”，默认停在“更新”上，网页发的话会卡在那里，甚至替人按下更新。网页里开的不弹。
+    只在本来就带 -c 时加：单为它加会让 Codex 撇开后台服务，见 codex.keep_daemon。"""
+    if kind != "codex" or "-c" not in args[:args.index("--") if "--" in args else len(args)]:
+        return args
+    end = args.index("--") if "--" in args else len(args)
+    return [*args[:end], "-c", "check_for_update_on_startup=false", *args[end:]]
+
+
+def side_kind(aside):
+    return kind_of(aside["parent"])
+
+
+def side_begin(sid, aside, kind, text, skip, images):
+    """Claude 以外的侧聊第一次发话。Codex 用官方分叉；其余的新开一个，附上主对话到此刻为止的记录。"""
+    parent = aside["parent"]
+    meta = chat_meta(parent)
+    cwd = os.path.expanduser(meta.get("cwd") or "")
+    if not cwd or not os.path.isdir(cwd):
+        raise Fail("原目录已不存在：" + (cwd or "未知"))
+    model, effort = now_using(parent, kind, *recorded(parent, kind))
+    model = model if kind in ("codex", "agy") and choices.find(kind, model) else ""
+    effort = effort if model and effort in choices.levels(kind, model) else ""
+    if kind == "codex":
+        turn = codex.last_done_turn(parent)
+        if not turn:
+            raise Fail("主对话的第一轮还没做完，等它做完再开侧聊")
+        new = branch.codex_app_server_fork(parent, turn)
+        side.begin(sid, text)
+        side.moved(sid, new)
+        side.drop(sid)
+        begin_other(new, cwd, kind, skip, side.note() + text, images, model, effort, True)
+        return new
+    record = export_chat(parent, carry=True)
+    path = _save_branch_file(record["name"], record["text"].encode("utf-8"))["path"]
+    side.begin(sid, text)
+    begin_other(sid, cwd, kind, skip, side.note(path) + text, images, model, effort, False, record=path)
+    return sid
+
+
+def say(sid, text, skip, files=None, now=False):
     """在网页里发话：已开着就打进去，没开就先接上这个对话。返回对话编号，可能因转后台而改变。"""
     if tasks.is_subagent_id(sid):
         raise Fail("子 Agent 只读，不能操作")
@@ -2278,8 +2454,12 @@ def say(sid, text, skip, files=None):
         t, asked = term.of(sid), sid
         kind = t.kind if t else kind_of(sid) if isinstance(sid, str) and UUID.fullmatch(sid) else "claude"
         if agents.family(kind) != "claude":
-            return say_other(sid, kind, text, skip, images)
-        want = wanted.get(asked, "") if kind == "claude" else ""
+            return say_other(sid, kind, text, skip, images, now)
+        aside = None if t else side.of(sid)
+        if aside and not claude_file(sid) and agents.family(side_kind(aside)) != "claude":
+            if (TRASH / sid).exists():
+                raise Fail("这个侧聊在回收站里，恢复后才能接着聊" if WIN else "这个侧聊在废纸篓里，恢复后才能接着聊")
+            return side_begin(sid, aside, side_kind(aside), text, skip, images)
         new = t and parked(t)
         if new:
             take_back(new, running().get(new) or {"status": "idle", "job": ""}, kind)
@@ -2289,9 +2469,11 @@ def say(sid, text, skip, files=None):
                 grown = any(Path(k).stem == new and s["turns"] for k, s in cache.items())
             # 转过去之后没再聊过的话，后台那份是空的，内容还在原编号里
             sid, t = new if grown else sid, None
-        if t and want:
-            can_swap(t)
+        closed = bool(t and pending(t))
+        if closed:
+            sid = asked = t.sid
             t.stop()
+            _live["at"] = 0
             t = None
         if not t:
             if not isinstance(sid, str) or not UUID.fullmatch(sid) or is_codex_id(sid) or sid in agy_cache or is_pi_id(sid) or is_dsh_id(sid):
@@ -2303,7 +2485,6 @@ def say(sid, text, skip, files=None):
                 fork = True
             path = path_of(aside["parent"] if fork else sid)
             kind = claude_agent_of(path) or "claude"
-            want = wanted.get(asked, "") if kind == "claude" else ""
             run = running().get(sid)
             if run and not run["job"]:
                 say_tty(sid, kind, run, text, images)
@@ -2320,9 +2501,11 @@ def say(sid, text, skip, files=None):
             if fork:
                 side.begin(sid, text)
             start = ["--resume", aside["parent"], "--fork-session", "--session-id", sid] if fork else ["--resume", sid]
-            extra_model = model_args(want) if kind == "claude" else []
+            for box in (wanted, wanted_effort) if asked != sid else ():  # 转后台换了编号，选好的跟过来
+                if asked in box:
+                    box[sid] = box.pop(asked)
+            extra_model = model_args(*take_choice(sid, kind))
             web_begin(sid, cwd, claude_args(skip, *start, *(side.args() if aside else []), *extra_model, kind=kind), text, images, kind=kind)
-            wanted.pop(asked, None)
             drop_lost(asked, sid)
             unread.clear(asked, sid)
             return sid
@@ -2343,13 +2526,51 @@ def say(sid, text, skip, files=None):
     return sid
 
 
+def unsay(d):
+    """撤回一条还在排队、没被看到的话。"""
+    t = term.of(d.get("id"))
+    if not t:
+        raise Fail("这个对话没有在网页里运行")
+    cc = agents.family(t.kind) == "claude"
+    if t.kind == "codex":
+        text, images = message(d.get("text"), d.get("files"))
+        try:
+            gone = codex.queue_drop(t.sid, text, images)
+        except (OSError, sqlite3.Error):
+            raise Fail("Codex 的后台没有回应，请稍后再试")
+        if not gone:
+            raise Fail("这条已经送到了，撤不回来")
+        return {"message": "已撤回"}
+    if not cc and t.kind not in ("agy", "dsh"):
+        raise Fail("这个工具不支持撤回")
+    def pack(x):
+        if not isinstance(x, dict):
+            raise Fail("请求无效")
+        text, images = message(x.get("text"), x.get("files"))
+        return (text, images) if cc else (with_paths(text, images), [])
+    rest = d.get("rest") or []
+    if not isinstance(rest, list) or len(rest) > 50:
+        raise Fail("请求无效")
+    text, rest = pack(d)[0], [pack(x) for x in rest]
+    try:
+        t.unsay(text, rest, claude_file(t.sid) if cc else None)
+    except term.UnsayError as e:
+        raise Fail(str(e))
+    except OSError:
+        raise Fail("这个对话刚刚结束")
+    return {"message": "已撤回"}
+
+
 def side_new(sid):
     if tasks.is_subagent_id(sid):
         raise Fail("子 Agent 只读，不能操作")
-    if not isinstance(sid, str) or not UUID.fullmatch(sid) or agents.family(kind_of(sid)) != "claude":
-        raise Fail("目前只有 Claude 系列对话能开侧聊")
+    if not isinstance(sid, str) or not UUID.fullmatch(sid):
+        raise Fail("对话编号无效")
+    if side.of(sid):
+        raise Fail("侧聊里不能再开侧聊")
     try:
-        path_of(sid)
+        if not is_codex_id(sid):
+            path_of(sid)
     except Fail:
         raise Fail("这个对话还没有内容，先聊一句再开侧聊")
     if side.of(sid):
@@ -2363,13 +2584,15 @@ def side_drop(sid):
         raise Fail("找不到这个侧聊")
     t = term.of(sid)
     if t:
+        if t.kind == "codex":
+            _let_go.add(sid)
         t.stop()
         _live["at"] = 0
         for _ in range(40):
             if not term.of(sid) and sid not in running():
                 break
             time.sleep(0.1)
-    if claude_file(sid):
+    if claude_file(sid) or kind_of(sid) != "claude":
         return delete(sid)
     if not (TRASH / sid).exists():
         side.drop(sid)
@@ -2478,13 +2701,13 @@ def branch_chat(sid, at, mode):
     return branch.run_exclusive(sid, at, mode, run)
 
 
-def web_new(cwd, text, skip, files=None, model="", kind="claude"):
+def web_new(cwd, text, skip, files=None, model="", kind="claude", effort=""):
     if not agents.get(kind):
         raise Fail("请求无效")
     fam = agents.family(kind)
-    extra = model_args(model) if kind == "claude" else []
-    pi_model = check_pi_model(model) if kind == "pi" else ""
-    dsh_model = check_dsh_model(model) if kind == "dsh" else ""
+    if fam == "claude" and kind != "claude":
+        model = ""
+    check_choice(kind, model, effort, default_model(kind))
     text, images = message(text, files)
     if WIN:
         cwd = disk.full(cwd)
@@ -2494,18 +2717,16 @@ def web_new(cwd, text, skip, files=None, model="", kind="claude"):
         raise Fail("目录不存在：" + (cwd or "未选择"))
     sid = str(uuid.uuid4())
     if fam == "claude":
-        web_begin(sid, cwd, claude_args(skip, "--session-id", sid, *extra, kind=kind), text, images, kind=kind)
+        web_begin(sid, cwd, claude_args(skip, "--session-id", sid, *model_args(model, effort), kind=kind), text, images, kind=kind)
         return sid
-    if kind == "pi":
-        web_start(sid, cwd, agents.argv("pi", pi.args(sid, skip, with_paths(text, images), pi_model, new=True)), "pi", True)
-        return sid
-    if kind == "dsh":
-        web_start(sid, cwd, agents.argv("dsh", dsh.args(None, skip, with_paths(text, images), dsh_model, new=True)), "dsh", False)
-        return sid
-    # codex / agy：编号由它们自己定，先用一个占位的，等它报出来网页会自动换过去
-    cmd = agents.argv("codex", codex.args(None, skip, text, images)) if kind == "codex" else agents.argv("agy", agy.args(None, skip, with_paths(text, images)))
-    web_start(sid, cwd, cmd, kind, False, first=text if kind == "codex" else "")
+    # codex / agy / dsh：编号由它们自己定，先用一个占位的，等它报出来网页会自动换过去
+    begin_other(sid, cwd, kind, skip, text, images, model, effort, False, first=text if kind == "codex" else "")
     return sid
+
+
+def default_model(kind):
+    """没指定模型时，这个工具新对话会用哪个。"""
+    return {"codex": codex.model, "agy": lambda: choices.split(choices.agy_default(agy.model()))[0], "pi": pi.default_model, "dsh": dsh.default_model}.get(kind, str)()
 
 
 def shell(d):
@@ -2562,7 +2783,10 @@ def web_size(d):
 
 
 def web_stop(sid):
-    web_term(sid).stop()
+    t = web_term(sid)
+    if t.kind == "codex":
+        _let_go.add(t.sid)
+    t.stop()
     _live["at"] = 0
     return "已结束，记录都在，随时可以接着聊"
 
@@ -2631,7 +2855,7 @@ def theme():
         return "dark"
 
 
-def act(sid, action, skip, model=""):
+def act(sid, action, skip, model="", effort=""):
     if tasks.is_subagent_id(sid):
         raise Fail("子 Agent 只读，不能操作")
     if not isinstance(sid, str) or not UUID.fullmatch(sid):
@@ -2677,25 +2901,8 @@ def act(sid, action, skip, model=""):
         cwd = project_dir(*hit)
         if not cwd or not os.path.isdir(cwd):
             raise Fail("原目录已不存在：" + (cwd or "未知"))
-        if is_agy:
-            cmd = agents.argv("agy", agy.args(sid if action == "open" else None, skip))
-        elif is_pi:
-            use_model = wanted.get(sid, "") if action == "open" else model
-            check_pi_model(use_model)
-            cmd = agents.argv("pi", pi.args(sid if action == "open" else None, skip, "", use_model))
-        elif is_dsh:
-            use_model = wanted.get(sid, "") if action == "open" else model
-            check_dsh_model(use_model)
-            cmd = agents.argv("dsh", dsh.args(sid if action == "open" else None, skip, "", use_model, new=(action != "open")))
-        else:
-            extra = ["--resume", sid] if action == "open" else []
-            if kind == "claude":
-                use_model = wanted.get(sid, "") if action == "open" else model
-                extra += model_args(use_model)
-            cmd = claude_args(skip, *extra, kind=kind)
+        cmd = act_args(sid, action, kind, skip, model, effort)
         osapi.open_terminal(cmd, cwd, env=agents.proxy_env(kind))
-        if action == "open":
-            wanted.pop(sid, None)
         return "已在新终端继续对话" if action == "open" else "已新开对话"
     if action == "open" and run and run.get("job"):
         osa(OPEN, shlex.join(agents.argv(kind, ["claude", "attach", run["job"]])))
@@ -2709,26 +2916,20 @@ def act(sid, action, skip, model=""):
     cwd = project_dir(*hit)
     if not cwd or not os.path.isdir(cwd):
         raise Fail("原目录已不存在：" + (cwd or "未知"))
-    if is_agy:
-        line = shlex.join(agents.argv("agy", agy.args(sid if action == "open" else None, skip)))
-    elif is_pi:
-        use_model = wanted.get(sid, "") if action == "open" else model
-        check_pi_model(use_model)
-        line = shlex.join(agents.argv("pi", pi.args(sid if action == "open" else None, skip, "", use_model)))
-    elif is_dsh:
-        use_model = wanted.get(sid, "") if action == "open" else model
-        check_dsh_model(use_model)
-        line = shlex.join(agents.argv("dsh", dsh.args(sid if action == "open" else None, skip, "", use_model, new=(action != "open"))))
-    else:
-        extra = ["--resume", sid] if action == "open" else []
-        if kind == "claude":
-            use_model = wanted.get(sid, "") if action == "open" else model
-            extra += model_args(use_model)
-        line = shlex.join(claude_args(skip, *extra, kind=kind))
+    line = shlex.join(act_args(sid, action, kind, skip, model, effort))
     osa(OPEN, "cd " + shlex.quote(cwd) + " && " + line)
-    if action == "open":
-        wanted.pop(sid, None)
     return "已在新终端继续对话" if action == "open" else "已新开对话"
+
+
+def act_args(sid, action, kind, skip, model="", effort=""):
+    """在“终端”App 里接着聊（open）或在同一目录另开一个时的启动命令。"""
+    if action == "open":
+        model, effort = take_choice(sid, kind)
+    else:
+        check_choice(kind, model, effort, default_model(kind))
+    if agents.family(kind) == "claude":
+        return claude_args(skip, *(["--resume", sid] if action == "open" else []), *model_args(model, effort), kind=kind)
+    return other_args(kind, sid if action == "open" else None, skip, model=model, effort=effort, new=action != "open" and kind == "dsh")
 
 
 def used_dirs():
@@ -2750,7 +2951,7 @@ def first_words(text):
     return f'"$(/bin/cat {q}; /bin/rm -f {q})"'
 
 
-def new_term(cwd, skip, model, kind="claude", text="", files=None):
+def new_term(cwd, skip, model, kind="claude", text="", files=None, effort=""):
     """在任意目录开一个终端并启动对应 Agent；Codex、agy、pi 可以带上第一句话。"""
     if not agents.get(kind):
         raise Fail("请求无效")
@@ -2758,51 +2959,21 @@ def new_term(cwd, skip, model, kind="claude", text="", files=None):
     if not os.path.isdir(p):
         raise Fail("目录不存在：" + p)
     fam = agents.family(kind)
-    if WIN:
-        if fam == "claude":
-            extra = model_args(model) if kind == "claude" else []
-            cmd = claude_args(skip, *extra, kind=kind)
-        elif kind == "pi":
-            pi_model = check_pi_model(model)
-            text, images = message(text, files) if files or isinstance(text, str) and text.strip() else ("", [])
-            cmd = agents.argv("pi", pi.args(None, skip, with_paths(text, images), pi_model, new=True))
-        elif kind == "dsh":
-            dsh_model = check_dsh_model(model)
-            text, images = message(text, files) if files or isinstance(text, str) and text.strip() else ("", [])
-            cmd = agents.argv("dsh", dsh.args(None, skip, with_paths(text, images), dsh_model, new=True))
-        else:
-            text, images = message(text, files) if files or isinstance(text, str) and text.strip() else ("", [])
-            if kind == "agy":
-                cmd = agents.argv("agy", agy.args(None, skip, with_paths(text, images)))
-            else:
-                cmd = agents.argv("codex", codex.args(None, skip, text, images))
-        osapi.open_terminal(cmd, p, env=agents.proxy_env(kind))
-        return "已在新终端打开"
+    if fam == "claude" and kind != "claude":
+        model = ""
+    check_choice(kind, model, effort, default_model(kind))
     if fam == "claude":
-        extra = model_args(model) if kind == "claude" else []
-        line = shlex.join(claude_args(skip, *extra, kind=kind))
-    elif kind == "pi":
-        pi_model = check_pi_model(model)
-        text, images = message(text, files) if files or isinstance(text, str) and text.strip() else ("", [])
-        txt = with_paths(text, images)
-        base = shlex.join(agents.argv("pi", pi.args(None, skip, "", pi_model, new=True)))
-        line = base + (" -- " + first_words(txt) if txt else "")
-    elif kind == "dsh":
-        dsh_model = check_dsh_model(model)
-        text, images = message(text, files) if files or isinstance(text, str) and text.strip() else ("", [])
-        txt = with_paths(text, images)
-        base = shlex.join(agents.argv("dsh", dsh.args(None, skip, "", dsh_model, new=True)))
-        line = base + (" -- " + first_words(txt) if txt else "")
+        cmd, tail = claude_args(skip, *model_args(model, effort), kind=kind), ""
     else:
         text, images = message(text, files) if files or isinstance(text, str) and text.strip() else ("", [])
-        if kind == "agy":
-            txt = with_paths(text, images)
-            base = shlex.join(agents.argv("agy", agy.args(None, skip)))
-            line = base + (" --prompt-interactive=" + first_words(txt) if txt else "")
-        else:
-            base = shlex.join(agents.argv("codex", codex.args(None, skip, "", images)))
-            line = base + (" -- " + first_words(text) if text else "")
-    osa(OPEN, "cd " + shlex.quote(p) + " && " + line)
+        if kind != "codex":
+            text, images = with_paths(text, images), []
+        cmd = other_args(kind, None, skip, text if WIN else "", images, model, effort, new=True)
+        tail = ("" if not text else " --prompt-interactive=" + first_words(text) if kind == "agy" else " -- " + first_words(text)) if not WIN else ""
+    if WIN:
+        osapi.open_terminal(cmd, p, env=agents.proxy_env(kind))
+        return "已在新终端打开"
+    osa(OPEN, "cd " + shlex.quote(p) + " && " + shlex.join(cmd) + tail)
     return "已在新终端打开"
 
 
@@ -2840,6 +3011,15 @@ def gone(pid, wait):
         time.sleep(.1)
 
 
+_let_go = set()  # 网页里开着、刚由我们停掉的 Codex 对话
+
+
+def codex_left(sid, run):
+    """窗口已由我们停掉，只是 Codex 的后台还没放开记录：不算还在运行，也没有进程要结束。
+    同一个文件夹里还开着别的 Codex 时（侧聊和主对话就是这样），会分不清是哪个窗口占着。"""
+    return sid in _let_go and run["tty"] == "??" and not run.get("app")
+
+
 def force_end(sid):
     """删除之前先把它停掉：先让它自己退出，不听就强杀。只动这一个对话的进程，认不准的不动。"""
     t = term.of(sid)
@@ -2849,7 +3029,9 @@ def force_end(sid):
     look = codex.running if is_codex_id(sid) else agy.running if sid in agy_cache else pi.running if is_pi_id(sid) else dsh.running if is_dsh_id(sid) else running
     live = _running_strict(look, sid) if WIN else look()
     run = live.get(sid)
-    if not run:
+    if t and look is codex.running:
+        _let_go.add(sid)
+    if not run or look is codex.running and codex_left(sid, run):
         return
     if run.get("app"):
         raise Fail("这个对话在 ChatGPT App 里开着，强行结束会把整个 App 关掉，请在 App 里关掉它再删除")
@@ -3072,7 +3254,10 @@ def delete_codex(sid):
     """Codex 用官方归档：内容留在它自己的库里，管理台只记一笔。"""
     if term.of(sid):
         raise Fail("这个对话正在网页里运行，请先点“结束”再删除")
-    if sid in (_running_strict(codex.running, sid) if WIN else _running_strict(codex.running)):
+    run = (_running_strict(codex.running, sid) if WIN else _running_strict(codex.running)).get(sid)
+    left = bool(run) and codex_left(sid, run)
+    _let_go.discard(sid)
+    if run and not left:
         raise Fail("这个对话正在打开，请先在终端或 ChatGPT App 里关掉再删除")
     try:
         if not codex.sure(sid, False):
@@ -3222,8 +3407,8 @@ def purge(sids):
                 err = err or str(ex)
                 continue
             if still:
-                kids = sum(v["parent"] == sid and bool(codex.exists(k)) for k, v in branch.load().items())
-                err = err or (f"有 {kids} 个从它分出来的对话还要用它的内容，先彻底删除那些分支" if kids else (e or "删除失败"))
+                kids = sum(v["parent"] == sid and bool(codex.exists(k)) for k, v in {**side.load(), **branch.load()}.items())
+                err = err or (f"有 {kids} 个从它分出来的对话或侧聊还要用它的内容，先彻底删除那些分支或侧聊" if kids else (e or "删除失败"))
                 continue
         shutil.rmtree(TRASH / sid, ignore_errors=True)
     if boxes:
@@ -3312,6 +3497,70 @@ def lib_known_dirs():
             return {c for s in [*cache.values(), *agy_cache.values()] for c in s.get("cwds") or () if isinstance(c, str) and os.path.isabs(c)}
 
 
+def studio_chat_meta(sid):
+    if not sid:
+        return None
+    titles = lib_titles()
+    run = running().get(sid) or {}
+    t = term.of(sid)
+    try:
+        meta = chat_meta(sid)
+    except Fail:
+        meta = {}
+    if not meta and sid not in titles and not run and not t:
+        return {"id": sid, "title": "（对话已删除或不可见）", "kind": "", "missing": True, "running": False, "status": "gone"}
+    return {
+        "id": sid,
+        "title": titles.get(sid) or meta.get("title") or sid[:8],
+        "kind": (t.kind if t else "") or meta.get("kind") or "",
+        "cwd": meta.get("cwd") or "",
+        "missing": False,
+        "running": bool(run or (t and t.alive())),
+        "status": run.get("status") or ("running" if (t and t.alive()) else "idle"),
+    }
+
+
+def studio_chat_idle(sid):
+    """检查负责对话是否空闲：正在输出或正在等待用户确认时不自动派单。"""
+    try:
+        if asks.of(sid):
+            return False, "负责对话正在等你确认，暂缓派单"
+    except Exception:
+        pass
+    run = running().get(sid)
+    if run and run.get("status") in ("running", "busy", "waiting"):
+        return False, "负责对话正在处理中，排队等待空闲"
+    t = term.of(sid)
+    if t and t.alive():
+        st = getattr(t, "state", "") or ""
+        if st in ("busy", "waiting", "starting"):
+            return False, "负责对话正忙，排队等待空闲"
+    return True, ""
+
+
+def studio_dispatch(sid, text):
+    """通过发件箱静默向负责对话投递短唤醒指令，不误清未读状态。"""
+    was_unread = False
+    try:
+        was_unread = sid in unread.snapshot().get("unread", [])
+    except Exception:
+        pass
+    try:
+        say(sid, text, False)
+        return True, ""
+    except (Fail, OSError, ValueError) as e:
+        return False, str(e)
+    finally:
+        if was_unread:
+            try:
+                unread.mark(sid)
+            except Exception:
+                pass
+
+
+studio.configure(dispatch_cb=studio_dispatch, idle_cb=studio_chat_idle, chat_meta_cb=studio_chat_meta)
+
+
 def lib_add_chat_image(d):
     sid = d.get("sid") or ""
     kind, data = image(sid, int(d.get("at")), int(d.get("n")))
@@ -3319,6 +3568,15 @@ def lib_add_chat_image(d):
     meta = lib_session_info(sid)
     return library.add_bytes(data, f"对话图片-{int(d.get('at'))}-{int(d.get('n'))}{ext}",
                              sid=sid, kind=meta.get("kind") or "", cwd=meta.get("cwd") or "")
+
+
+def own_subagents():
+    """各家自带的子 Agent：{父对话: [子 Agent 编号]}"""
+    return {**codex.subagent_counts_cached(), **agy.subagent_counts_cached(), **dsh.subagent_counts_cached()}
+
+
+def claude_commands():
+    return {"claude"} | {Path(a["command"]).name for a in (agents.get(aid) for aid, _ in agents.claude_roots()) if a}
 
 
 def _tasks_ctx(parent_sid):
@@ -3338,8 +3596,11 @@ def _tasks_ctx(parent_sid):
     side_ids = set(side.load())
     claude_paths = {Path(k).stem: k for k, _ in claude_items}
     claude_kinds = {Path(k).stem: claude_agent_of(k) or "claude" for k, _ in claude_items}
+    known_ids = set(claude_paths) | {k for k, _ in [*agy_items, *codex_items, *pi_items, *dsh_items]}
+    own_subs = own_subagents()
+    tasks.scan_bare({"claude": live_c}, known_ids, own_subs, claude_commands())
     tasks.observe({"claude": live_c, "agy": live_a, "codex": live_x, "pi": live_p, "dsh": live_d},
-                  set(claude_paths), web_sids | side_ids, claude_kind_fn=claude_kinds.get)
+                  known_ids, web_sids | side_ids, claude_kind_fn=claude_kinds.get, own_subs=own_subs)
     try:
         marked = marks()
     except Fail:
@@ -3395,6 +3656,16 @@ def _tasks_ctx(parent_sid):
             return str(hit) if hit else None
         return None
 
+    def log_path(cid, kind):
+        """派活命令写在哪个文件里。"""
+        if (agents.family(kind) or kind) != "codex":
+            return child_path(cid, kind)
+        try:
+            hit = codex.query("state", "select rollout_path from threads where id=?", (cid,))
+        except (sqlite3.Error, OSError):
+            return None
+        return hit[0][0] if hit else None
+
     def kind_fn(sid):
         if sid in claude_kinds:
             return claude_kinds[sid]
@@ -3415,6 +3686,8 @@ def _tasks_ctx(parent_sid):
         "summaries": summaries,
         "marks": marked,
         "child_path": child_path,
+        "log_path": log_path,
+        "own_subs": own_subs,
         "Chat": Chat,
         "AgyChat": AgyChat,
         "agy_glance": lambda cid: glance(cid, {"on": False}),
@@ -3536,6 +3809,59 @@ class Handler(BaseHTTPRequestHandler):
             return False
         return not need_token or secrets.compare_digest((self.headers.get("X-Token") or "").encode("utf-8"), TOKEN.encode("utf-8"))
 
+    def studio_media(self, path):
+        try:
+            pid, kind, key = path[len("/studio-media/"):].split("/", 2)
+            source, mime = studio.mobile_media(pid, kind, unquote(key))
+            if isinstance(source, bytes):
+                stream, size = io.BytesIO(source), len(source)
+            else:
+                stream = source.open("rb")
+                size = os.fstat(stream.fileno()).st_size
+        except (ValueError, OSError, studio.Problem):
+            return self.send(404, "not found", "text/plain")
+        with stream:
+            start, end, code = 0, size - 1, 200
+            header = self.headers.get("Range")
+            if header is not None:
+                match = re.fullmatch(r"bytes=([0-9]{0,19})-([0-9]{0,19})", header)
+                if match and size and (match[1] or match[2]):
+                    if match[1]:
+                        start, end = int(match[1]), min(end, int(match[2] or end))
+                    else:
+                        start = max(0, size - int(match[2]))
+                    code = 206 if start <= end else 416
+                else:
+                    code = 416
+            self.send_response(code)
+            self.send_header("Content-Type", mime)
+            self.send_header("Accept-Ranges", "bytes")
+            self.send_header("Cache-Control", "private, no-store")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("Cross-Origin-Resource-Policy", "same-origin")
+            self.send_header("Content-Security-Policy", "default-src 'none'; sandbox; frame-ancestors 'none'")
+            if mime == "application/octet-stream":
+                self.send_header("Content-Disposition", "attachment")
+            if code == 416:
+                self.send_header("Content-Range", f"bytes */{size}")
+                self.send_header("Content-Length", "0")
+                return self.end_headers()
+            if code == 206:
+                self.send_header("Content-Range", f"bytes {start}-{end}/{size}")
+            left = end - start + 1
+            self.send_header("Content-Length", str(left))
+            self.end_headers()
+            try:
+                stream.seek(start)
+                while left:
+                    block = stream.read(min(left, 256 * 1024))
+                    if not block:
+                        break
+                    self.wfile.write(block)
+                    left -= len(block)
+            except OSError:
+                self.close_connection = True
+
     def do_GET(self):
         u = urlparse(self.path)
         if u.path == "/ping" and self.allowed(False):
@@ -3603,6 +3929,16 @@ class Handler(BaseHTTPRequestHandler):
         if u.path == "/api/spend" and self.allowed():
             rng = parse_qs(u.query).get("range", ["7"])[0]
             return self.send(200, spend.summary(rng))
+        if u.path == "/api/studio" and self.allowed():
+            q = {k: v[0] for k, v in parse_qs(u.query).items()}
+            try:
+                if self.is_phone:
+                    return self.send(200, studio.mobile_detail(q["id"]) if q.get("id") else studio.mobile_list())
+                if q.get("id"):
+                    return self.send(200, {"project": studio.project_summary(q["id"])})
+                return self.send(200, studio.list_all(ensure_preview=q.get("start") == "1"))
+            except studio.Problem as e:
+                return self.send(e.code, {"error": str(e)})
         if u.path == "/api/lib" and self.allowed():
             q = {k: v[0] for k, v in parse_qs(u.query).items()}
             try:
@@ -3616,11 +3952,13 @@ class Handler(BaseHTTPRequestHandler):
                 ))
             except (ValueError, library.Problem) as e:
                 return self.send(400, {"error": str(e)})
-        if u.path.startswith("/lib-thumb/") and self.allowed(False):
+        if (u.path.startswith("/lib-thumb/") or (self.is_phone and u.path.startswith("/studio-media/"))) and self.allowed(False):
             q = {k: v[0] for k, v in parse_qs(u.query).items()}
             tok = self.headers.get("X-Token") or q.get("token") or ""
             if not secrets.compare_digest(tok.encode("utf-8"), self.thumb_token().encode("utf-8")):
                 return self.send(403, {"error": "请刷新页面"})
+            if u.path.startswith("/studio-media/"):
+                return self.studio_media(u.path)
             raw_id = u.path[len("/lib-thumb/"):]
             if not raw_id.isdigit():
                 return self.send(404, "not found", "text/plain")
@@ -3732,6 +4070,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(400, {"error": str(e) if isinstance(e, (Fail, docs.Missing)) else f"文件没存下来：{e}"})
 
     def do_POST(self):
+        if self.is_phone and urlparse(self.path).path == "/api/studio":
+            return self.send(403, {"error": "手机端仅支持只读查看剪辑工作台"})
         if not self.allowed():
             return self.send(403, {"error": "请刷新页面"})
         if self.is_phone and self.path in ("/api/phone", "/api/agents", "/api/quit"):
@@ -3749,7 +4089,7 @@ class Handler(BaseHTTPRequestHandler):
         if self.path == "/api/upload":
             return self.upload()
         if self.path not in ("/api/open", "/api/new", "/api/delete", "/api/restore", "/api/purge", "/api/mark", "/api/rename", "/api/autoname", "/api/file", "/api/rules", "/api/side", "/api/side-drop", "/api/branch",
-                             "/api/say", "/api/start", "/api/key", "/api/size", "/api/stop", "/api/model", "/api/origin", "/api/doc", "/api/doc-delete", "/api/dirs", "/api/disk", "/api/place", "/api/paths", "/api/agents", "/api/lib", "/api/worktree", "/api/shell", "/api/lost", "/api/seen", "/api/nap", "/api/prefs", "/api/phone", "/api/answer"):
+                             "/api/say", "/api/unsay", "/api/start", "/api/key", "/api/size", "/api/stop", "/api/model", "/api/origin", "/api/doc", "/api/doc-delete", "/api/dirs", "/api/disk", "/api/place", "/api/paths", "/api/agents", "/api/lib", "/api/studio", "/api/worktree", "/api/shell", "/api/lost", "/api/seen", "/api/nap", "/api/prefs", "/api/phone", "/api/answer"):
             return self.send(404, {"error": "不可用"})
         try:
             if WIN:
@@ -3785,7 +4125,7 @@ class Handler(BaseHTTPRequestHandler):
                     "/api/rename": lambda: save_name(d.get("id"), d.get("name")),
                     "/api/purge": lambda: purge([d.get("id")]), "/api/side-drop": lambda: side_drop(d.get("id"))}
             web = {"/api/key": lambda: web_key(d), "/api/size": lambda: web_size(d), "/api/stop": lambda: web_stop(d.get("id")),
-                   "/api/model": lambda: set_model(d.get("id"), d.get("model") or "")}
+                   "/api/model": lambda: set_model(d.get("id"), d.get("model") or "", d.get("effort"))}
             if self.path == "/api/shell":
                 return self.send(200, shell(d))
             if self.path == "/api/lost":
@@ -3807,9 +4147,14 @@ class Handler(BaseHTTPRequestHandler):
             if self.path == "/api/phone":
                 return self.send(200, phone.action(d))
             if self.path == "/api/say":
-                return self.send(200, {"id": say(d.get("id"), d.get("text"), d.get("skip") is True, d.get("files"))})
+                at = say(d.get("id"), d.get("text"), d.get("skip") is True, d.get("files"), d.get("now") is True)
+                held = at in queued_now
+                queued_now.discard(at)
+                return self.send(200, {"id": at, **({"held": True} if held else {})})
+            if self.path == "/api/unsay":
+                return self.send(200, unsay(d))
             if self.path == "/api/start":
-                return self.send(200, {"id": web_new(d.get("cwd"), d.get("text"), d.get("skip") is True, d.get("files"), d.get("model") or "", d.get("kind") or "claude")})
+                return self.send(200, {"id": web_new(d.get("cwd"), d.get("text"), d.get("skip") is True, d.get("files"), d.get("model") or "", d.get("kind") or "claude", d.get("effort") or "")})
             if self.path == "/api/side":
                 return self.send(200, {"id": side_new(d.get("id"))})
             if self.path == "/api/branch":
@@ -3830,6 +4175,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(200, {"dirs": disk.many(d.get("paths"), d.get("hidden") is True)})
             if self.path == "/api/paths":
                 return self.send(200, disk.check_paths(d.get("cwd"), d.get("paths")))
+            if self.path == "/api/studio":
+                return self.send(200, studio.action(d, known_dirs=lib_known_dirs(), ccdesk_port=PORT))
             if self.path == "/api/lib":
                 if d.get("do") == "add-chat-image":
                     return self.send(200, lib_add_chat_image(d))
@@ -3848,7 +4195,7 @@ class Handler(BaseHTTPRequestHandler):
                     running_dirs_fn=running_dirs,
                 ))
             if self.path == "/api/new" and "cwd" in d:
-                return self.send(200, {"message": new_term(d["cwd"], d.get("skip") is True, d.get("model") or "", d.get("kind") or "claude", d.get("text"), d.get("files"))})
+                return self.send(200, {"message": new_term(d["cwd"], d.get("skip") is True, d.get("model") or "", d.get("kind") or "claude", d.get("text"), d.get("files"), d.get("effort") or "")})
             if self.path == "/api/origin":
                 return self.send(200, {"files": origin(d)})
             if self.path in web:
@@ -3856,12 +4203,12 @@ class Handler(BaseHTTPRequestHandler):
             if self.path in jobs:
                 with trash_lock:
                     return self.send(200, {"message": jobs[self.path]()})
-            msg = act(d.get("id"), self.path[5:], d.get("skip") is True, d.get("model") or "")
+            msg = act(d.get("id"), self.path[5:], d.get("skip") is True, d.get("model") or "", d.get("effort") or "")
             if self.path == "/api/open":
                 drop_lost(d.get("id"))
             self.send(200, {"message": msg})
-        except (Fail, branch.Problem, docs.Missing, disk.Problem, naming.Problem, rules.Problem, agents.Problem, library.Problem, gitview.Problem, nap.Problem, prefs.Problem, unread.Problem, phone.Problem) as e:
-            self.send(400, {"error": str(e)})
+        except (Fail, branch.Problem, docs.Missing, disk.Problem, naming.Problem, rules.Problem, agents.Problem, library.Problem, studio.Problem, gitview.Problem, nap.Problem, prefs.Problem, unread.Problem, phone.Problem) as e:
+            self.send(getattr(e, "code", 400), {"error": str(e)})
         except OSError as e:
             self.send(400, {"error": f"操作失败：{e.strerror or e}"})
         except (ValueError, AttributeError, TypeError):
@@ -3891,6 +4238,7 @@ if __name__ == "__main__":
     load_lost()  # 接回来的不算中断，所以要放在后面
     nap.start(nap_once)
     unread.start(unread_once)
+    studio.start_outbox_worker()
     phone.auto_start(Handler, PORT)
     term.serve_guests()
     def _on_term(*a):

@@ -699,8 +699,13 @@ class TestCCDeskFeatures(unittest.TestCase):
     def test_side_chat_lifecycle(self):
         side.FILE.unlink(missing_ok=True)
         parent = CLAUDE_SID
-        # 只有 Claude 能开；没令牌不行；同一个对话不会留下两个空侧聊
-        for bad in (AGY_SID, CODEX_SID, "x", None, "99999999-9999-9999-9999-999999999999"):
+        # 哪家的对话都能开；没令牌不行；同一个对话不会留下两个空侧聊
+        for other in (AGY_SID, CODEX_SID):
+            code, d = self.request("POST", "/api/side", {"id": other})
+            self.assertEqual((code, side.of(d["id"])["parent"]), (200, other))
+            self.assertEqual(self.request("GET", f"/api/chat?id={d['id']}&epoch=&since=0")[1]["side"]["kind"], server.kind_of(other))
+            side.drop(d["id"])
+        for bad in ("x", None, "99999999-9999-9999-9999-999999999999"):
             self.assertEqual(self.request("POST", "/api/side", {"id": bad})[0], 400)
         self.assertEqual(self.request("POST", "/api/side", {"id": parent}, token=None)[0], 403)
         sid = self.request("POST", "/api/side", {"id": parent})[1]["id"]
@@ -2313,19 +2318,21 @@ class TestPiIntegration(unittest.TestCase):
         exp = server.export_chat(sid1)
         self.assertIn("- 来源：pi", exp["text"])
 
-        # set_model：未运行时存 wanted；网页空闲时停掉重开；忙时报错
+        # set_model：未运行时存 wanted；网页空闲时停掉重开；忙时先记下
         msg = server.set_model(sid1, "google-ai-ultra/gemini-4-neon")
         self.assertEqual(msg, "下一句起生效")
         self.assertEqual(server.wanted[sid1], "google-ai-ultra/gemini-4-neon")
         with self.assertRaises(server.Fail):
             server.set_model(sid1, "bad/model")
 
-        fake_busy = mock.Mock(kind="pi", cwd=str(self.cwd), skip=False, info=lambda: {"status": "busy"})
+        # 忙的时候也能选：不打断，先记下，下一句起生效
+        fake_busy = mock.Mock(kind="pi", sid=sid1, cwd=str(self.cwd), skip=False, info=lambda: {"status": "busy"})
         with mock.patch.object(term, "of", return_value=fake_busy):
-            with self.assertRaises(server.Fail):
-                server.set_model(sid1, "google-ai-ultra/gemini-4-hydrogen")
+            self.assertEqual(server.set_model(sid1, "google-ai-ultra/gemini-4-hydrogen"), "这一轮不受影响，做完后下一句起生效")
+        fake_busy.stop.assert_not_called()
+        self.assertEqual(server.wanted[sid1], "google-ai-ultra/gemini-4-hydrogen")
 
-        fake_idle = mock.Mock(kind="pi", cwd=str(self.cwd), skip=True, info=lambda: {"status": "idle"})
+        fake_idle = mock.Mock(kind="pi", sid=sid1, cwd=str(self.cwd), skip=True, info=lambda: {"status": "idle"})
         with mock.patch.object(term, "of", return_value=fake_idle), \
              mock.patch.object(server, "web_start") as mws:
             msg = server.set_model(sid1, "google-ai-ultra/gemini-4-hydrogen")
@@ -8290,6 +8297,15 @@ class TestAsks(unittest.TestCase):
         self.assertEqual((moved["sig"], moved["on"]), (c["sig"], 2))  # 光标挪动不算换了提问
         self.assertNotEqual(asks.parse(self.bash(" rm -rf x"))["sig"], c["sig"])
         self.assertEqual((asks.moves(c, 2), asks.moves(c, 0), asks.moves(moved, 0)), ("\x1b[B" * 2, "", "\x1b[A" * 2))
+
+    def test_countdown_does_not_change_sig(self):
+        def at(left):
+            warn = f" Claude Code can't be sure it read this command the way the shell will, so it can't rule out a dangerous removal. ⚠ Claude Code will\n automatically block this request in {left}, to avoid holding up an unattended session"
+            return asks.parse(self.bash().replace(" A variable in this command can't be checked before it runs", warn))
+        a, b = at("1:14"), at("0:59")
+        self.assertEqual((a["left"], b["left"], a["sig"]), ("1:14", "0:59", b["sig"]))  # 倒计时每秒变，点“允许”不能因此失效
+        self.assertTrue(a["why"].endswith("a dangerous removal."))
+        self.assertEqual((asks.parse(self.bash())["left"], a["sig"] != asks.parse(self.bash())["sig"]), ("", True))
 
     def test_cut_command_is_completed_from_record(self):
         c = asks.parse(self.bash(" │ row 9\n │ EOF", extra=" ↑ 65 more lines", top=False))
