@@ -744,7 +744,7 @@ class TestCCDeskFeatures(unittest.TestCase):
         row = next(r for r in data["rows"] if r["id"] == sid)
         self.assertEqual((row["side"], row["title"]), (parent, "侧聊：旁边 问一句"))
         self.assertEqual(next(r for r in data["rows"] if r["id"] == parent)["side"], "")
-        self.assertEqual(data["sides"], [{"id": sid, "parent": parent, "title": "旁边 问一句", "at": at}])
+        self.assertEqual(data["sides"], [{"id": sid, "parent": parent, "title": "旁边 问一句", "at": at, "kind": "claude"}])
         fulltext.cancel()
         self.assertNotIn(sid, server.fulltext_search("旁边 问一句")["hits"])
 
@@ -4463,7 +4463,7 @@ class TestGitView(unittest.TestCase):
         res_clean = gitview.worktree(str(repo), "remove", path=res_re["path"], force=False)
         self.assertTrue(res_clean["ok"])
 
-    # 5. 2 秒缓存、/api/list 绝不跑 git 且返回 repos 归属、HTTP 鉴权与接口联调（端口 48204）
+    # 5. 2 秒缓存、/api/list 绝不跑 git 且返回 repos 归属、HTTP 鉴权与接口联调
     def test_cache_no_git_in_list_and_http_api_auth(self):
         repo = self._init_repo("httpproj")
         wt_res = gitview.worktree(str(repo), "add", branch="dev")
@@ -4513,10 +4513,10 @@ class TestGitView(unittest.TestCase):
             disk.pin(str(wt_dir), False)
 
         # HTTP 接口（含 403 鉴权：无令牌 / 错令牌 / 错 Host / 错 Origin）
-        port = 48204
+        srv = ThreadingHTTPServer(("127.0.0.1", 0), server.Handler)
+        port = srv.server_port
         old_hosts = set(server.HOSTS)
         server.HOSTS = {f"127.0.0.1:{port}", f"localhost:{port}"}
-        srv = ThreadingHTTPServer(("127.0.0.1", port), server.Handler)
         th = threading.Thread(target=srv.serve_forever, daemon=True)
         th.start()
         try:
@@ -6058,6 +6058,35 @@ class TestFix6(unittest.TestCase):
             with self.assertRaises(OSError):
                 docs.write(docs.file(sid), "bad")
         self.assertEqual(list(docs.ROOT.glob("*.tmp")), [])
+
+    def test_docs_used_in_chats(self):
+        a, b = "20261228-090339-1253", "20261227-073324-0c89"
+        s = {"search": ""}
+        docs.note(s, f"继续\n/Users/me/ccdesk/docs/{a}.md")
+        docs.note(s, f"再看一遍\nC:\\ccdesk\\docs\\{b}.md\n/Users/me/ccdesk/docs/{a}.md")
+        docs.note(s, f"《需求》（{b}.md）里的事")  # 只提名字、没带路径，不算
+        docs.note(s, None)
+        self.assertEqual(s["docs"], [a, b])
+        # 升级前的缓存：从留着的原话补一次；补过的不动
+        old = {"search": f"\n/users/me/ccdesk/docs/{a}.md"}
+        docs.backfill(old)
+        self.assertEqual(old["docs"], [a])
+        keep = {"search": f"/docs/{a}.md", "docs": []}
+        docs.backfill(keep)
+        self.assertEqual(keep["docs"], [])
+        self.assertEqual(docs.used([("s1", s), ("s2", old), ("s3", {})]), {a: ["s1", "s2"], b: ["s1"]})
+        docs.ROOT.mkdir(exist_ok=True)
+        docs.write(docs.file(a), "需求三\n- [ ] 一")
+        row = next(d for d in docs.listing("", {a: ["s1"]}) if d["id"] == a)
+        self.assertEqual(row["used"], ["s1"])
+        self.assertEqual(docs.listing("")[0]["used"], [])
+        # 四家的摘要都会记
+        line = f"做这个\n/x/docs/{a}.md"
+        c = server.blank()
+        server.feed(c, json.dumps({"type": "user", "timestamp": "2026-12-28T01:00:00Z", "message": {"role": "user", "content": line}}).encode())
+        g = server.blank()
+        agy.feed(g, {"type": "USER_INPUT", "created_at": "2026-12-28T01:00:00Z", "content": f"<USER_REQUEST>\n{line}\n</USER_REQUEST>"})
+        self.assertEqual((c["docs"], g["docs"]), ([a], [a]))
 
     # ---------- 4. disk.do("open", ...) 拦可执行文件 ----------
 
@@ -10471,9 +10500,305 @@ class TestRelay(unittest.TestCase):
         try:
             c.request("GET" if body is None else "POST", path, body=None if body is None else json.dumps(body), headers=h)
             resp = c.getresponse()
+            self.access, self.far = resp.getheader("X-Access"), resp.getheader("X-Remote")
             return resp.status, resp.read()
         finally:
             c.close()
+
+    def _outside(self):
+        # 模拟转发端登记的来源，仍走真实的双向证书连接。
+        self.enterContext(mock.patch.object(phone, "_notify"))
+        return mock.patch.object(phone._gate, "sources", mock.Mock(get=lambda port: "192.0.2.8"))
+
+    def _proof(self, dev, body=None):
+        status, raw = self._request(dev, "/api/app/verify", body, headers={"X-Token": None, "Origin": None})
+        return status, json.loads(raw)
+
+    def _signed(self, dev, enroll=False, key=None, nonce=None):
+        if nonce is None:
+            status, info = self._proof(dev)
+            self.assertEqual(status, 200)
+            self.assertEqual(info["id"], dev["id"])
+            nonce = info["nonce"]
+            self.assertEqual(len(remote._decode(nonce, 32)), 32)
+        purpose = "enroll" if enroll else "verify"
+        msg = f"ccdesk-{purpose}|{dev['id']}|{nonce}".encode()
+        key = key or self.sign_key
+        with tempfile.NamedTemporaryFile() as f:
+            f.write(key)
+            f.flush()
+            sig = appgate._run("dgst", "-sha256", "-sign", f.name, data=msg)
+        body = dict(nonce=nonce, sig=remote.encode(sig))
+        if enroll:
+            body["enroll"] = remote.encode(appgate._run("pkey", "-pubout", "-outform", "DER", data=key))
+        return body
+
+    def _enroll(self, dev):
+        self.sign_key = self._csr()[0]
+        body = self._signed(dev, True)
+        self.assertEqual(self._proof(dev, body)[0], 200)
+        phone._clear_data_cache()
+        self.assertIn(body["enroll"], phone._data_file().read_text())
+        st = phone.status()
+        self.assertNotIn(body["enroll"], json.dumps(st))
+        d = next(x for x in st["devices"] if x["id"] == dev["id"])
+        self.assertIs(d["enrolled"], True)
+        self.assertIs(d["verified"], False)
+
+    def test_verify_routes(self):
+        dev = self._app()
+        src = (REPO / "server.py").read_text()
+        paths = set(re.findall(r'"(/api/[a-z-]+)"', src[src.index("def do_GET(self):"):]))
+        paths.update(("/api/future", "/file/test/x", "/lib-thumb/1", "/ping", "/pair/app"))
+        for access in ("enroll", "verify"):
+            if access == "verify":
+                self._enroll(dev)
+            self.assertEqual(self._request(dev, "/api/seen", {"ids": []})[0], 200)
+            with self._outside():
+                for path in sorted(paths | phone.VIEW):
+                    for body in ({}, None):
+                        if body is None and path in phone.VIEW:
+                            continue
+                        status, _ = self._request(dev, path, body)
+                        self.assertEqual((status, self.access), (403, access), (path, body))
+                self.assertEqual(self._request(dev)[0], 200)
+                self.assertEqual(self._request(dev, "/api/app/relay")[0], 200)
+                self.assertEqual(self._proof(dev, self._signed(dev, True, self._csr()[0]))[0], 403)
+        with self._outside():
+            status, data = self._proof(dev, self._signed(dev))
+            self.assertEqual(status, 200)
+            self.assertTrue(data["ok"])
+            self.assertAlmostEqual(data["until"], time.time()+1800, delta=2)
+            self.assertTrue(self._proof(dev)[1]["ok"])
+            self.assertEqual(self._request(dev, "/api/seen", {"ids": []})[0], 200)
+            self.assertEqual(self._request(dev, "/api/phone", {})[0], 400)
+            self.assertEqual(self._request(dev, headers={"X-Token": None})[0], 403)
+            self.assertIsNone(self.access)
+
+    def test_page_preview_files_by_cert(self):
+        """App 里沙箱网页取图片带不上 Cookie：认手机证书，别的检查一样不少。"""
+        site = self.root / "site"
+        site.mkdir()
+        (site / "demo.html").write_text("<html><body>hi<img src=二.png></body></html>", encoding="utf-8")
+        (site / "二.png").write_bytes(b"\x89PNG\r\n\x1a\n" + bytes(range(100)))
+        url = look.web_page(str(site / "demo.html"))
+        img = url.rsplit("/", 1)[0] + "/" + quote("二.png")
+        plain = look.ticket(str(site / "二.png"), "image/png")
+        a, b = self._app(), self._app()
+        bare = {"Cookie": None, "X-Token": None}
+
+        def get(dev, path=img, **more):
+            return self._request(dev, path, headers={**bare, **more})
+        for path in (url, img, plain):
+            self.assertEqual(get(a, path)[0], 200, path)
+        self.assertEqual(get(a, Range="bytes=8-11"), (206, bytes(range(4))))
+        # 只放行取文件：没有 Cookie 时别的都不给，带错 Cookie、猜取件号、外站来的也不行。
+        for path in ("/", "/api/list", "/api/file?path=/etc/hosts", "/vendor/xterm.js", "/api/app/relay"):
+            self.assertEqual(get(a, path)[0], 403, path)
+        self.assertNotEqual(get(a, "/file/" + "A" * 24 + "/x.png")[0], 200)
+        for more in ({"Cookie": b["cookie"]}, {"Cookie": "x=1"}, {"Origin": "null"}, {"Origin": "https://evil.com"}):
+            self.assertEqual(get(a, **more)[0], 403, more)
+        self.assertEqual(get(a, img.rsplit("/", 1)[0] + "/%2e%2e/phone/key.pem")[0], 404)
+        # 只读设备、外网没验指纹：和带 Cookie 时一样拦住。
+        phone.action(dict(do="level", id=a["id"], level="view"))
+        self.assertEqual((get(a)[0], self.access), (403, "view"))
+        phone.action(dict(do="level", id=a["id"], level="full"))
+        with self._outside():
+            self.assertEqual((get(a)[0], self.access), (403, "enroll"))
+        self._enroll(a)
+        with self._outside():
+            self.assertEqual((get(a)[0], self.access), (403, "verify"))
+            self.assertEqual(self._proof(a, self._signed(a))[0], 200)
+            self.assertEqual(get(a)[0], 200)
+            self.assertEqual(get(b)[0], 403)
+        # 太久没用、已移除的手机，证书还在也不认。
+        with mock.patch.object(phone, "EXPIRE", -1):
+            self.assertEqual(get(b)[0], 403)
+        phone.action(dict(do="drop", id=a["id"]))
+        self.assertEqual(get(a)[0], 403)
+        self.assertEqual(get(b)[0], 200)
+
+    def test_verify_nonce_and_signature(self):
+        a, b = self._app(), self._app()
+        self._enroll(a)
+        self._enroll(b)
+        self.assertEqual(self._proof(b, self._signed(b, True, self._csr("secp384r1")[0]))[0], 403)
+        self.assertEqual(self._proof(b, {"sig": "x"*2048})[0], 400)
+        self.assertEqual(self._request(b, "/api/app/verify", headers={"Cookie": a["cookie"]})[0], 403)
+        self.assertEqual(self._request(b, "/api/app/verify", {}, headers={"Origin": "https://elsewhere"})[0], 403)
+        with self._outside():
+            old = self._signed(b)
+            self._proof(b)
+            self.assertEqual(self._proof(b, old)[0], 403)
+            self._proof(b)
+            wrong = self._signed(b, nonce=self._proof(a)[1]["nonce"])
+            self.assertEqual(self._proof(b, wrong)[0], 403)
+            expired = self._signed(b)
+            phone._proofs[b["id"]].expires -= 60
+            self.assertEqual(self._proof(b, expired)[0], 403)
+            self.assertEqual(self._proof(b, self._signed(b, key=b["key"]))[0], 403)
+            signed = self._signed(b)
+            with mock.patch.object(appgate, "_run", return_value=b"Verification Failure\n"):
+                self.assertEqual(self._proof(b, signed)[0], 403)
+            self.assertFalse(self._proof(b)[1]["ok"])
+            signed = self._signed(b)
+            self.assertEqual(self._proof(b, signed)[0], 200)
+            self.assertEqual(self._proof(b, signed)[0], 403)
+
+    def test_verify_limits_and_revocation(self):
+        dev, other = self._app(), self._app()
+        self._enroll(dev)
+        did = dev["id"]
+        with self._outside():
+            for i in range(10):
+                bad = self._signed(dev, key=dev["key"]) if i%2 else dict(nonce="bad")
+                self.assertEqual(self._proof(dev, bad)[0], 403)
+            self.assertEqual(self._proof(dev, self._signed(dev))[0], 429)
+            self.assertEqual(self._proof(other, {})[0], 403)
+            state = phone._proofs[did]
+            state.attempts = {k:t-61 for k,t in state.attempts.items()}
+            self.assertEqual(self._proof(dev, self._signed(dev))[0], 200)
+            def write(status, header=None):
+                self.assertEqual(self._request(dev, "/api/seen", {"ids": []})[0], status)
+                self.assertEqual(self.access, header)
+            state.until -= 1790
+            idle = state.until
+            self.assertEqual(self._request(dev)[0], 200)
+            self.assertEqual(state.until, idle)
+            write(200)
+            self.assertGreater(state.until, idle+1780)
+            state.until -= 1800
+            write(403, "verify")
+            self.assertEqual(self._proof(dev, self._signed(dev))[0], 200)
+            state.limit -= 8*3600-10
+            write(200)
+            self.assertEqual(state.until, state.limit)
+            state.until = state.limit = time.monotonic()-1
+            write(403, "verify")
+            self.assertEqual(self._proof(dev, self._signed(dev))[0], 200)
+            pending = self._signed(dev)
+            phone.action(dict(do="level", id=did, level="view"))
+            write(403, "view")
+            phone.action(dict(do="level", id=did, level="full"))
+            write(403, "verify")
+            self.assertEqual(self._proof(dev, pending)[0], 403)
+            self.assertEqual(self._proof(dev, self._signed(dev))[0], 200)
+            phone.action(dict(do="drop", id=did))
+            self.assertNotIn(did, phone._proofs)
+            self.assertEqual(self._request(dev)[0], 403)
+
+    def test_verify_race(self):
+        dev = self._app()
+        self._enroll(dev)
+        body = self._signed(dev)
+        def change(*args):
+            self.assertFalse(phone._state_lock._is_owned())
+            for level in ("view", "full"):
+                phone.action(dict(do="level", id=dev["id"], level=level))
+        with mock.patch.object(appgate, "verify", side_effect=change):
+            self.assertEqual(phone._verify(dev["id"], "外网", body)[0], 403)
+        self.assertFalse(self._proof(dev)[1]["ok"])
+
+    def test_verify_rekey_and_restart(self):
+        dev = self._app()
+        self._enroll(dev)
+        old = self.sign_key
+        self.assertEqual(self._proof(dev, self._signed(dev))[0], 200)
+        self._enroll(dev)
+        self.assertEqual(self._proof(dev, self._signed(dev, key=old))[0], 403)
+        self.assertEqual(self._proof(dev, self._signed(dev))[0], 200)
+        phone.stop()
+        phone._clear_data_cache()
+        phone.auto_start(server.Handler, 0)
+        self.app_port = phone._gate.server_address[1]
+        self.assertEqual(self._request(dev, "/")[0], 200)
+        self.assertEqual(self.far, "0")
+        with self._outside():
+            self.assertEqual(self._request(dev, "/")[0], 200)
+            self.assertEqual(self.far, "1")
+            self.assertEqual(self._request(dev, "/api/seen", {"ids":[]})[0], 403)
+            self.assertEqual(self.access, "verify")
+            self.assertEqual(self._proof(dev, self._signed(dev))[0], 200)
+
+    def test_remote_notice(self):
+        name = '-" & do shell script "echo x" & "'
+        ip = "192.0.2.8"
+        with mock.patch.object(phone.subprocess, "run") as run:
+            phone._notify(name, ip)
+            args = run.call_args.args[0]
+            self.assertEqual(args, ["/usr/bin/osascript", "-", name+" 从外网连上了", "来源 IP："+ip])
+            self.assertNotIn(name, run.call_args.kwargs["input"])
+            self.assertNotIn(ip, run.call_args.kwargs["input"])
+        dev = self._app()
+        sent = threading.Event()
+        with mock.patch.object(phone._gate, "sources", mock.Mock(get=lambda port: ip)), \
+                mock.patch.object(phone.sys, "platform", "darwin"), \
+                mock.patch.object(phone, "_notify", side_effect=lambda *a: sent.set()) as notify:
+            self.assertEqual(self._request(dev, headers={"Cookie": ""})[0], 403)
+            notify.assert_not_called()
+            self.assertEqual(self._request(dev)[0], 200)
+            self.assertTrue(sent.wait(1))
+            phone._leave()
+            phone._clear_data_cache()
+            self._request(dev)
+            data = phone._read()
+            data["devices"][0]["notified"] -= 601
+            phone._write(data)
+            phone.action(dict(do="relay", notify=False))
+            phone._leave()
+            self._request(dev)
+            notify.assert_called_once()
+            self.assertFalse(phone.status()["relay"]["notify"])
+            phone.action(dict(do="relay", notify=True))
+            phone._leave()
+            sent.clear()
+            self._request(dev)
+            self.assertTrue(sent.wait(1))
+            self.assertEqual(notify.call_count, 2)
+
+    def test_remote_auto_close(self):
+        line, _ = self._fake()
+        phone.action(dict(do="relay", line=json.dumps(line), on=True))
+        dev = self._app()
+        def age(days):
+            phone._leave()
+            data = phone._read()
+            data["last_remote"] -= days*86400
+            phone._write(data)
+            phone._clear_data_cache()
+        age(6)
+        with self._outside():
+            self.assertEqual(self._request(dev)[0], 200)
+        age(2)
+        self.assertTrue(phone.status()["relay"]["on"])
+        age(5)
+        phone.stop()
+        phone.auto_start(server.Handler, 0)
+        self.app_port = phone._gate.server_address[1]
+        st = phone.status()
+        self.assertFalse(st["relay"]["on"])
+        self.assertEqual(st["relay"]["closed_days"], 7)
+        self.assertEqual(st["devices"][0]["id"], dev["id"])
+        self.assertEqual(remote.read(phone.DIR)["tok"], line["t"])
+        self.assertIsNone(remote._client)
+        self.assertEqual(self._request(dev)[0], 200)
+        r = phone.action(dict(do="relay", on=True))["relay"]
+        self.assertTrue(r["on"])
+        self.assertFalse(r["closed_days"])
+        self.assertAlmostEqual(phone._read()["last_remote"], time.time(), delta=2)
+        phone.action(dict(do="relay", days=30))
+        age(29)
+        self._request(dev)
+        self.assertTrue(phone.status()["relay"]["on"])
+        age(1)
+        phone._expire()
+        self.assertEqual(phone.status()["relay"]["closed_days"], 30)
+        phone.action(dict(do="relay", days=0, on=True))
+        age(100)
+        phone._expire()
+        self.assertTrue(phone.status()["relay"]["on"])
+        with self.assertRaises(phone.Problem):
+            phone.action(dict(do="relay", days=True))
 
     def test_cert_auth_and_origin(self):
         self.assertIsNone(phone._gate)
@@ -10508,6 +10833,126 @@ class TestRelay(unittest.TestCase):
         self.assertEqual(self._request(b)[0], 200)
         phone.action(dict(do="drop", id=b["id"]))
         self.assertIsNone(phone._gate)
+
+    def test_app_static_cache(self):
+        a, b = self._app(), self._app()
+        c = http.client.HTTPSConnection("127.0.0.1", self.app_port, context=a["ctx"], timeout=4)
+        self.addCleanup(c.close)
+        c.connect()
+        sock = c.sock
+
+        def get(path, tag=""):
+            c.request("GET", path, headers={"Host": self.host, "Cookie": a["cookie"],
+                      "If-None-Match": tag, "Accept-Encoding": "gzip"})
+            r = c.getresponse()
+            raw = r.read()
+            self.assertIs(c.sock, sock)
+            self.assertEqual(r.getheader("Cache-Control"), "private, no-cache")
+            return r, raw
+
+        tags = {}
+        for path in ("/", *server.VENDOR):
+            r, raw = get(path)
+            self.assertEqual(r.status, 200)
+            tag = tags[path] = r.getheader("ETag")
+            body = gzip.decompress(raw) if r.getheader("Content-Encoding") else raw
+            self.assertIn(hashlib.sha256(body).hexdigest(), tag)
+            r, raw = get(path, '"other", ' + tag)
+            self.assertEqual((r.status, raw, r.getheader("ETag")), (304, b"", tag))
+            self.assertIsNone(r.getheader("Content-Encoding"))
+            self.assertEqual(self._request(a, path, headers={"Cookie": "", "If-None-Match": tag})[0], 403)
+        self.assertEqual(self._request(b, "/", headers={"If-None-Match": tags["/"]})[0], 200)
+        with mock.patch.object(phone, "_TOKEN_KEY", os.urandom(32)):
+            self.assertEqual(get("/", tags["/"])[0].status, 200)
+        phone.action(dict(do="drop", id=a["id"]))
+        for path, tag in tags.items():
+            self.assertEqual(self._request(a, path, headers={"If-None-Match": tag})[0], 403)
+
+    def test_phone_list_pages_and_delta(self):
+        a = self._app()
+        def fetch(query):
+            code, raw = self._request(a, "/api/list?d=1&" + query)
+            self.assertEqual(code, 200)
+            return json.loads(raw)
+
+        rows = [dict(id=str(i), title="标题", project="项目", cwd="~/p", intro="开头"*200,
+                     reply="回答"*500+"深处", prompt="提问"*400, running=False, pin=int(i == 63),
+                     size=i, start=str(i), ctx=[i, 100]) for i in range(70)]
+        source = dict(rows=rows, trash=[rows[-1]], unread={"68": 3}, lost=["66"], phone={"pending": ["秘密"]})
+        with mock.patch.object(server, "listing", return_value=source):
+            head = fetch("first=1")
+            self.assertEqual((len(head["rows"]), len(head["tail"])), (60, 10))
+            self.assertNotIn("pending", head["phone"])
+            for r in head["rows"] + head["trash"]:
+                self.assertLessEqual(len(r["reply"]), 36)
+                self.assertNotIn("intro", r)
+                self.assertNotIn("prompt", r)
+            self.assertNotIn("reply", head["tail"][0])
+            for i in (3, 6, 8):
+                self.assertTrue(head["tail"][i]["reply"])
+            self.assertEqual(sum(r["size"] for r in head["rows"]+head["tail"]), sum(range(70)))
+            v = head["v"]
+            full = fetch("v=unknown")
+            self.assertEqual(fetch("v="+v), {"same": True})
+            self.assertEqual(fetch("detail=5")["detail"]["5"]["reply"], rows[5]["reply"])
+            self.assertEqual(len(fetch("ref="+quote("深处"))["rows"]), 70)
+            self.assertTrue(rows[0]["intro"])
+            self.assertIn("pending", source["phone"])
+            rows[62] = dict(rows[62], reply="新的")
+            rows.pop(2)
+            more = fetch("more="+v)["more"]
+            self.assertEqual(head["rows"]+[dict(r, **m) for r, m in zip(head["tail"], more)], full["rows"])
+            delta = fetch("v="+v)
+            self.assertEqual((delta["delta"], delta["drop"]), (v, ["2"]))
+            self.assertEqual(delta["put"], [[61, fetch("v=unknown")["rows"][61]]])
+            self.assertIsNone(fetch("more=unknown")["more"])
+
+    def test_phone_poll_and_large_block(self):
+        a = self._app()
+        with mock.patch.object(usage, "current", return_value={"tools": [{"busy": False}]}):
+            def poll(stamp):
+                code, raw = self._request(a, "/api/usage", headers={"X-Poll": stamp})
+                self.assertEqual(code, 200)
+                return json.loads(raw)
+            self.assertEqual(poll(poll("-")["stamp"]), {"same": True})
+        b = dict(k="text", text=secrets.token_hex(80000), i=0, rev=1)
+        data = dict(epoch="a", rev=1, blocks=[b], live=dict(on=True, age=1, quiet=1))
+        d = server.phone_chat(dict(data), {})
+        self.assertEqual(d["before"], 1)
+        self.assertTrue(d["preview"].endswith(b["text"][-100:]))
+        self.assertLess(len(gzip.compress(json.dumps(d).encode())), 50*1024)
+        self.assertEqual(server.phone_chat(dict(data), dict(epoch="a", before="1"))["blocks"], [b])
+        data["live"]["age"] = 2
+        same = server.phone_chat(dict(data, blocks=[]), dict(epoch="a", since="1", stamp=d["stamp"]))
+        self.assertEqual(same, dict(same=True, age=2, quiet=1))
+
+    def test_phone_chat_pages(self):
+        a = self._app()
+        def fetch(query):
+            code, raw = self._request(a, "/api/chat?id=test&" + query, headers={"Accept-Encoding": "gzip"})
+            self.assertEqual(code, 200)
+            self.assertLess(len(raw), 50*1024)
+            return json.loads(gzip.decompress(raw) if raw.startswith(b"\x1f\x8b") else raw)
+
+        c = server.Chat("")
+        for _ in range(150):
+            c.add(k="text", text=secrets.token_hex(900))
+        with mock.patch.object(server, "get_chat", return_value=c), mock.patch.object(server, "path_of", return_value="test"), \
+                mock.patch.object(server, "ask_card", return_value=None):
+            d = fetch("epoch=&since=0")
+            self.assertGreater(d["before"], 0)
+            self.assertEqual(d["blocks"], c.blocks[d["before"]:])
+            poll = f'epoch={c.epoch}&since={d["rev"]}&stamp={d["stamp"]}'
+            self.assertEqual(fetch(poll), {"same": True})
+            c.add(k="text", text="新回复")
+            self.assertEqual(fetch(poll)["blocks"], [c.blocks[-1]])
+            out = d["blocks"]
+            while d["before"]:
+                d = fetch(f'epoch={c.epoch}&before={d["before"]}')
+                self.assertTrue(d["blocks"])
+                out = d["blocks"] + out
+            self.assertEqual(out, c.blocks[:-1])
+            self.assertEqual(fetch("epoch=expired&before=1")["blocks"][-1], c.blocks[-1])
 
     def test_app_reuse(self):
         a, b = self._app(), self._app()
@@ -10638,7 +11083,7 @@ class TestRelay(unittest.TestCase):
         src = (REPO / "server.py").read_text()
         paths = set(re.findall(r'"(/api/[a-z-]+)"', src[src.index("def do_GET(self):"):]))
         paths.update(("/api/app/relay", "/api/future", "/file/test/x", "/lib-thumb/1", "/ping"))
-        allowed = {"/api/" + k for k in "list chat term tasks search agents doc doc-image image app/relay".split()}
+        allowed = {"/api/" + k for k in "list chat term tasks search agents doc doc-image image app/relay studio".split()}
         for path in sorted(paths):
             self.assertEqual(self._request(dev, path, {})[0], 403, path)
             status, _ = self._request(dev, path)
@@ -10743,7 +11188,7 @@ class TestRelay(unittest.TestCase):
 
     def test_fake_relay_and_malicious_control(self):
         line, accept = self._fake()
-        phone.action(dict(do="relay", line=json.dumps(line), on=True))
+        phone.action(dict(do="relay", line=json.dumps(line), on=True, notify=False))
         self.assertIsNone(remote._client)
         a = self._app()
         def control():

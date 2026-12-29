@@ -2,7 +2,10 @@ package com.ccdesk.app.tunnel
 
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
+import java.net.InetAddress
+import java.net.Proxy
 import java.net.Socket
+import java.net.URL
 import java.nio.charset.StandardCharsets
 import java.security.KeyFactory
 import java.security.MessageDigest
@@ -17,10 +20,12 @@ import java.security.cert.X509Certificate
 import java.security.spec.X509EncodedKeySpec
 import java.util.Base64
 import java.util.Locale
+import javax.net.ssl.HttpsURLConnection
 import javax.net.ssl.KeyManager
 import javax.net.ssl.SSLContext
 import javax.net.ssl.SSLEngine
 import javax.net.ssl.SSLSocket
+import javax.net.ssl.SSLSocketFactory
 import javax.net.ssl.X509ExtendedKeyManager
 import javax.net.ssl.X509TrustManager
 
@@ -277,6 +282,61 @@ object ProtocolCrypto {
         val ctx = SSLContext.getInstance("TLSv1.3")
         ctx.init(keyManagers, arrayOf(tm), secureRandom)
         return ctx
+    }
+
+    /**
+     * Opens an [HttpsURLConnection] to our local loopback tunnel (`127.0.0.1`) enforcing:
+     * - TLS 1.3 only
+     * - Strict SPKI SHA-256 pinning against [expectedSpkiFingerprint] (`ak`)
+     * - Mutual TLS client authentication via [keyManagers]
+     * - Direct connection (`Proxy.NO_PROXY`), no redirects, no URLConnection cache
+     */
+    fun openPinnedLoopbackHttpsConnection(
+        url: String,
+        expectedSpkiFingerprint: String,
+        keyManagers: Array<KeyManager>,
+        connectTimeoutMs: Int,
+        readTimeoutMs: Int
+    ): HttpsURLConnection {
+        val sslCtx = createSpkiPinningSslContext(expectedSpkiFingerprint, keyManagers)
+        val tls13Factory = Tls13OnlySocketFactory(sslCtx.socketFactory)
+        return (URL(url).openConnection(Proxy.NO_PROXY) as HttpsURLConnection).apply {
+            sslSocketFactory = tls13Factory
+            setHostnameVerifier { hostname, _ -> hostname == "127.0.0.1" }
+            instanceFollowRedirects = false
+            useCaches = false
+            connectTimeout = connectTimeoutMs
+            readTimeout = readTimeoutMs
+        }
+    }
+
+    private class Tls13OnlySocketFactory(
+        private val delegate: SSLSocketFactory
+    ) : SSLSocketFactory() {
+        override fun getDefaultCipherSuites(): Array<String> = delegate.defaultCipherSuites
+        override fun getSupportedCipherSuites(): Array<String> = delegate.supportedCipherSuites
+
+        override fun createSocket(s: Socket, host: String, port: Int, autoClose: Boolean): Socket =
+            configure(delegate.createSocket(s, host, port, autoClose))
+
+        override fun createSocket(host: String, port: Int): Socket =
+            configure(delegate.createSocket(host, port))
+
+        override fun createSocket(host: String, port: Int, localHost: InetAddress, localPort: Int): Socket =
+            configure(delegate.createSocket(host, port, localHost, localPort))
+
+        override fun createSocket(host: InetAddress, port: Int): Socket =
+            configure(delegate.createSocket(host, port))
+
+        override fun createSocket(address: InetAddress, port: Int, localAddress: InetAddress, localPort: Int): Socket =
+            configure(delegate.createSocket(address, port, localAddress, localPort))
+
+        private fun configure(socket: Socket): Socket {
+            if (socket is SSLSocket) {
+                configureTls13Only(socket)
+            }
+            return socket
+        }
     }
 
     /**

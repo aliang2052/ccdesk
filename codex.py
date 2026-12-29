@@ -3,7 +3,7 @@ import base64, contextlib, json, os, re, secrets, shlex, shutil, socket, sqlite3
 from datetime import datetime, timezone
 from pathlib import Path
 
-import agents
+import agents, docs
 import osapi
 
 WIN = sys.platform == "win32"
@@ -149,9 +149,18 @@ def pictures(content):
 def scan(blank):
     """返回 {编号: 摘要}；只重算有更新的对话。读库失败时沿用上次结果。"""
     try:
-        found = query("state", "select id, coalesce(updated_at_ms, updated_at*1000), nullif(recency_at_ms,0), coalesce(created_at_ms, created_at*1000),"
-                               f" cwd, name, title, source, thread_source, rollout_path from threads where {LIVE}")
-        stale = [r for r in found if r[0] not in _rows or _rows[r[0]]["upd"] != (r[1], r[5])]
+        c = db("state")
+        try:
+            cols = {r[1] for r in c.execute("pragma table_info(threads)").fetchall()}
+            m_col = "model" if "model" in cols else "''"
+            e_col = "reasoning_effort" if "reasoning_effort" in cols else "''"
+            found = c.execute(
+                "select id, coalesce(updated_at_ms, updated_at*1000), nullif(recency_at_ms,0), coalesce(created_at_ms, created_at*1000),"
+                f" cwd, name, title, source, thread_source, rollout_path, {m_col}, {e_col} from threads where {LIVE}"
+            ).fetchall()
+        finally:
+            c.close()
+        stale = [r for r in found if r[0] not in _rows or _rows[r[0]]["upd"] != (r[1], r[5], r[10], r[11])]
         if stale:
             h = db("thread_history")
             try:
@@ -230,7 +239,7 @@ def old_context(sid):
 
 
 def summary(h, r, s):
-    sid, upd, recent, created, cwd, name, title, source, origin, rollout = r
+    sid, upd, recent, created, cwd, name, title, source, origin, rollout, mod, eff = r
     for (j,) in h.execute("select item_json from thread_items where thread_id=? and item_type='userMessage' order by rollout_ordinal", (sid,)):
         content = json.loads(j).get("content")
         t = user_text(content) or ("[图]" if pictures(content) else "")
@@ -239,11 +248,13 @@ def summary(h, r, s):
             s["first"] = s["first"] or t[:600]
             s["prompt"] = t[:600]
             s["search"] = (s["search"] + "\n" + t[:2000].lower())[-40000:]
+            docs.note(s, t)
     last = h.execute("select substr(json_extract(item_json,'$.text'),1,1500) from thread_items where thread_id=? and item_type='agentMessage'"
                      " order by rollout_ordinal desc limit 1", (sid,)).fetchone()
     s["ctx"], s["max"] = context(rollout)
-    s.update(upd=(upd, name), title=name or "", reply=reply_text(last and last[0]), ts=iso(recent or upd), start=iso(created), cwds=[cwd],
-             first=s["first"] or (title or "")[:600], auto=source == "exec" or origin == "automation")
+    s.update(upd=(upd, name, mod, eff), title=name or "", reply=reply_text(last and last[0]), ts=iso(recent or upd), start=iso(created), cwds=[cwd],
+             first=s["first"] or (title or "")[:600], auto=source == "exec" or origin == "automation",
+             model=mod or "", effort=eff or "")
     return s
 
 
@@ -827,9 +838,9 @@ def running(strict=False, *, sid=None, cached=False):
         return {}
 
 
-def command(sid, skip, first="", images=()):
+def command(sid, skip, first="", images=(), model="", effort=""):
     """first 是已经写好引号的第一句话（shell 片段）。"""
-    return shlex.join(args(sid, skip, "", images)) + (" -- " + first if first else "")
+    return shlex.join(args(sid, skip, "", images, model=model, effort=effort)) + (" -- " + first if first else "")
 
 
 def args(sid, skip, text="", images=(), model="", effort="", look=False):
@@ -892,6 +903,13 @@ def ask_daemon(method, params, limit=5):
             if n > 50_000_000:
                 raise OSError("回应太大")
             data = read(f, n)
+            if a & 15 == 9:
+                mask = os.urandom(4)
+                sz = bytes([0x80 | len(data)]) if len(data) < 126 else b"\xfe" + struct.pack(">H", len(data))
+                s.sendall(b"\x8a" + sz + mask + bytes(c ^ mask[i % 4] for i, c in enumerate(data)))
+                continue
+            if a & 15 == 10:
+                continue
             if a & 15 == 8:
                 raise OSError("后台服务断开了")
             if a & 15 in (0, 1, 2):
@@ -1054,6 +1072,43 @@ def status(sid):
     except (sqlite3.Error, OSError):
         return ""
     return "busy" if hit and hit[0][0] == "inProgress" else "idle"
+
+
+_models_cache = {"stamp": None, "list": []}
+
+
+def models():
+    """读取 ~/.codex/models_cache.json 中的可选模型及推理强度列表。"""
+    p = ROOT / "models_cache.json"
+    try:
+        st = p.stat()
+        stamp = (st.st_mtime_ns, st.st_size)
+        if _models_cache["stamp"] == stamp:
+            return _models_cache["list"]
+        raw = json.loads(p.read_text(encoding="utf-8"))
+        out, seen = [], set()
+        for m in raw.get("models") or ():
+            if not isinstance(m, dict) or m.get("visibility") != "list":
+                continue
+            slug = str(m.get("slug") or "").strip()
+            if not slug or slug in seen:
+                continue
+            seen.add(slug)
+            efforts = [str(r.get("effort")) for r in (m.get("supported_reasoning_levels") or ()) if isinstance(r, dict) and r.get("effort")]
+            out.append({
+                "id": slug,
+                "name": str(m.get("display_name") or slug),
+                "default_effort": str(m.get("default_reasoning_level") or ""),
+                "efforts": efforts,
+            })
+        cur = model()
+        if cur and cur not in seen:
+            out.insert(0, {"id": cur, "name": cur, "default_effort": effort(), "efforts": ["low", "medium", "high", "xhigh", "max"]})
+        _models_cache.update(stamp=stamp, list=out)
+        return out
+    except (OSError, ValueError, TypeError):
+        cur = model()
+        return [{"id": cur, "name": cur, "default_effort": effort(), "efforts": ["low", "medium", "high", "xhigh", "max"]}] if cur else []
 
 
 def model():

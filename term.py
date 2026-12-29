@@ -729,6 +729,16 @@ class Term:
             if not self.ready:
                 self.ready = True
                 self._save_meta()
+            if self.kind == "agy":
+                seen = self.look()
+                bg = tool.bg_tasks(seen)
+                if bg:
+                    d["bg"] = bg
+                if d.get("status") == "idle":
+                    if bg:
+                        d["status"] = "shell"
+                    elif tool.activity(seen):
+                        d["status"] = "busy"
         if time.time() - self.heard > 2 and d.get("status") in (None, "busy") and ASKING.search("\n".join(self.look().rstrip().splitlines()[-18:])):
             d["status"] = "waiting"  # 忙的时候画面一直在动；停住不动又有这些字，就是在等人确认
         self.seen = (time.time(), d)
@@ -851,11 +861,22 @@ class Term:
             data = data[os.write(self.fd, data):]
 
     def later(self, text, images):
-        """带图片的第一句话没法放在启动参数里，等 Claude 就绪后再打进去。"""
+        """带图片的第一句话或恢复会话后的斜杠命令，等终端就绪后再打进去。"""
         self.opening = True
         self._pending = {"text": text, "images": list(images)}
         self._save_meta()
         self._start_later()
+
+    def cancel_pending(self):
+        """还在启动排队里、还没送进终端的话，直接取消并返回原始内容。"""
+        with self.typing:
+            p = self._pending
+            if not p:
+                return None
+            self._pending = None
+            self.opening = False
+            self._save_meta()
+            return dict(p)
 
     def _start_later(self):
         def run():
@@ -897,23 +918,33 @@ class Term:
         time.sleep(0.05)
         self.put(b" ")
 
+    def _clean(self, more=0):
+        """清空输入框。more：里面可能有的字数，agy 有多行时 Ctrl+U 只清一行，后面的要往后删。"""
+        if self.kind == "pi":
+            self.put(b"\x05" + b"\x15\x7f" * 30)
+        elif self.kind == "dsh":
+            self.put(b"\x05\x15")
+        elif agents.family(self.kind) == "claude":
+            self.put(b"\x1b[101;5u" + b"\x1b[117;5u" * 300)
+        else:
+            self.put(b"\x05" + b"\x15" * 60 + b"\x1b[3~" * more)
+
     def say(self, text, images=()):
         """像人一样打字：小段送入，换行用 Ctrl+J。整段贴入会被 Claude 当成“粘贴的外来内容”。"""
         text = re.sub(r"[\x00-\x09\x0b-\x1f\x7f]", "", text.replace("\r\n", "\n").replace("\t", "    ")).strip()
         if re.search(r"(^|\s)@\S*$|\\$", text):
             text += " "  # 结尾是 @文件 或反斜杠时，直接回车会变成选补全或换行
-        is_claude = agents.family(self.kind) == "claude"
         with self.typing:
             # 先清掉输入框里的残留：中断后 Claude 会把上一句放回去，不清就会和新的一句连在一起
             # （Ctrl+E 一次、Ctrl+U 多次；要用转义写法，连着的原始控制字符会被当成文字丢掉）
             if self.kind in ("pi", "dsh"):
-                self.put(b"\x05" + b"\x15\x7f" * 30 if self.kind == "pi" else b"\x05\x15")
+                self._clean()
                 time.sleep(0.1)
                 self.put(b"\x1b[200~" + text.encode() + b"\x1b[201~")
                 time.sleep(0.15)
                 self.put(b"\r")
             else:
-                self.put(b"\x1b[101;5u" + b"\x1b[117;5u" * 300 if is_claude else b"\x05" + b"\x15" * 60)
+                self._clean(len(text) + 50 if self.kind == "agy" else 0)
                 time.sleep(0.1)
                 command = text.startswith("/")  # 命令必须在最前面，图片放后面
                 for path in () if command else images:
@@ -941,15 +972,6 @@ class Term:
         self.keyed = time.time()
         if old_typed:
             self._save_meta()
-
-    def _clean(self, more=0):
-        """清空输入框。more：里面可能有的字数，agy 有多行时 Ctrl+U 只清一行，后面的要往后删。"""
-        if self.kind == "dsh":
-            self.put(b"\x05\x15")
-        elif agents.family(self.kind) == "claude":
-            self.put(b"\x1b[101;5u" + b"\x1b[117;5u" * 300)
-        else:
-            self.put(b"\x05" + b"\x15" * 60 + b"\x1b[3~" * more)
 
     def unsay(self, text, rest=(), log=None):
         """撤回一条还在排队的话。三家都是按“上”把排队的全部取回输入框，所以取回后清掉，再把其余的按原顺序排回去。

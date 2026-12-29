@@ -34,7 +34,9 @@ class RouteSelector(
     private val cacheTtlMs: Long = 30_000L,
     // Away from home every LAN probe has to time out first, so remember "use the relay" longer.
     private val relayCacheTtlMs: Long = 120_000L,
-    private val clockMs: () -> Long = { System.currentTimeMillis() }
+    private val clockMs: () -> Long = { System.currentTimeMillis() },
+    private val lanProber: (HostPort, String, Array<KeyManager>?, Int, Int) -> LanProbeResult =
+        { addr, ak, kms, ct, ht -> LanProbe.probe(addr, ak, kms, ct, ht) }
 ) {
     private val lock = Any()
     private val resolveLock = Any()
@@ -89,15 +91,44 @@ class RouteSelector(
             ?: throw TunnelException(TunnelError.PAIRING_REVOKED, "尚未配对电脑")
 
         val gen = networkGen.get()
-        if (forceRefresh) return resolveRoute(peer, gen)
+        if (forceRefresh) return resolveRoute(peer, gen, allowDowngrade = true)
         currentCachedRoute()?.let { return it }
         // A page opens several connections at once; let the first one probe for all of them.
         synchronized(resolveLock) {
-            return currentCachedRoute() ?: resolveRoute(peer, gen)
+            return currentCachedRoute() ?: resolveRoute(peer, gen, allowDowngrade = false)
         }
     }
 
-    private fun resolveRoute(peer: PeerProfile, gen: Int): RouteInfo {
+    /**
+     * Background LAN probe used to upgrade active relay connections back to LAN.
+     * Reuses [lanProber] (default [LanProbe.probe] with SPKI fingerprint pinning).
+     * Never throws, never clears an existing relay cache on failure.
+     */
+    fun probeLanForUpgrade(): RouteInfo? {
+        if (!networkChecker.isNetworkAvailable()) return null
+        val peer = peerProvider() ?: return null
+        val candidates = buildLanCandidates(peer)
+        if (candidates.isEmpty()) return null
+
+        val gen = networkGen.get()
+        val kms = safeKeyManagers(peer)
+        val results = probeLanCandidates(candidates, peer.appFingerprint, kms)
+        for (res in results) {
+            if (res is LanProbeResult.Matched) {
+                val info = RouteInfo(RouteKind.LAN, res.address, res.latencyMs, clockMs())
+                if (storeCache(info, gen, allowDowngrade = true)) {
+                    if (peer.lastGoodLan != res.address) {
+                        onLastGoodLanUpdated(res.address)
+                    }
+                    return info
+                }
+                return null
+            }
+        }
+        return null
+    }
+
+    private fun resolveRoute(peer: PeerProfile, gen: Int, allowDowngrade: Boolean): RouteInfo {
 
         val candidates = buildLanCandidates(peer)
         var sawFingerprintMismatch = false
@@ -110,7 +141,7 @@ class RouteSelector(
                 when (res) {
                     is LanProbeResult.Matched -> {
                         val info = RouteInfo(RouteKind.LAN, res.address, res.latencyMs, clockMs())
-                        storeCache(info, gen)
+                        storeCache(info, gen, allowDowngrade = true)
                         if (peer.lastGoodLan != res.address) {
                             onLastGoodLanUpdated(res.address)
                         }
@@ -130,7 +161,7 @@ class RouteSelector(
         val relay = peer.relay
         if (relay != null) {
             val info = RouteInfo(RouteKind.RELAY, relay.address, -1L, clockMs())
-            storeCache(info, gen)
+            storeCache(info, gen, allowDowngrade = allowDowngrade)
             return info
         }
 
@@ -255,12 +286,19 @@ class RouteSelector(
         }
     }
 
-    private fun storeCache(info: RouteInfo, expectedGen: Int) {
+    private fun storeCache(info: RouteInfo, expectedGen: Int, allowDowngrade: Boolean = true): Boolean {
         synchronized(lock) {
-            if (networkGen.get() == expectedGen) {
-                cachedRoute = info
-                cachedGen = expectedGen
+            if (networkGen.get() != expectedGen) return false
+            if (!allowDowngrade &&
+                info.kind == RouteKind.RELAY &&
+                cachedGen == expectedGen &&
+                cachedRoute?.kind == RouteKind.LAN
+            ) {
+                return false
             }
+            cachedRoute = info
+            cachedGen = expectedGen
+            return true
         }
     }
 
@@ -280,27 +318,30 @@ class RouteSelector(
     ): List<LanProbeResult> {
         if (candidates.size == 1) {
             return listOf(
-                LanProbe.probe(
-                    address = candidates[0],
-                    expectedAppFingerprint = appFingerprint,
-                    keyManagers = keyManagers,
-                    connectTimeoutMs = lanConnectTimeoutMs,
-                    handshakeTimeoutMs = lanHandshakeTimeoutMs
+                lanProber(
+                    candidates[0],
+                    appFingerprint,
+                    keyManagers,
+                    lanConnectTimeoutMs,
+                    lanHandshakeTimeoutMs
                 )
             )
         }
-        val tasks = candidates.map { addr ->
-            Callable {
-                LanProbe.probe(
-                    address = addr,
-                    expectedAppFingerprint = appFingerprint,
-                    keyManagers = keyManagers,
-                    connectTimeoutMs = lanConnectTimeoutMs,
-                    handshakeTimeoutMs = lanHandshakeTimeoutMs
-                )
+        val futures = try {
+            candidates.map { addr ->
+                probePool.submit(Callable {
+                    lanProber(
+                        addr,
+                        appFingerprint,
+                        keyManagers,
+                        lanConnectTimeoutMs,
+                        lanHandshakeTimeoutMs
+                    )
+                })
             }
+        } catch (e: Exception) {
+            return candidates.map { LanProbeResult.Unreachable(it, e) }
         }
-        val futures = tasks.map { probePool.submit(it) }
         val waitMs = (lanConnectTimeoutMs + lanHandshakeTimeoutMs + 500).toLong()
         return futures.mapIndexed { idx, f ->
             try {

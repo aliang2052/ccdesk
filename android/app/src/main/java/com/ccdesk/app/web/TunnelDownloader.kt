@@ -10,13 +10,8 @@ import android.webkit.URLUtil
 import com.ccdesk.app.tunnel.ProtocolCrypto
 import java.io.IOException
 import java.io.InputStream
-import java.net.InetAddress
-import java.net.Socket
-import java.net.URL
 import javax.net.ssl.HttpsURLConnection
 import javax.net.ssl.KeyManager
-import javax.net.ssl.SSLSocket
-import javax.net.ssl.SSLSocketFactory
 
 /**
  * Downloads files through the local CCDesk tunnel (`https://127.0.0.1:47833/...`) with:
@@ -61,14 +56,13 @@ object TunnelDownloader {
 
         var conn: HttpsURLConnection? = null
         return try {
-            val sslCtx = ProtocolCrypto.createSpkiPinningSslContext(expectedAppFingerprint, keyManagers)
-            val tls13Factory = Tls13OnlySocketFactory(sslCtx.socketFactory)
-            conn = (URL(url).openConnection() as HttpsURLConnection).apply {
-                sslSocketFactory = tls13Factory
-                setHostnameVerifier { hostname, _ -> hostname == "127.0.0.1" }
-                instanceFollowRedirects = false
-                connectTimeout = 10_000
-                readTimeout = 60_000
+            conn = ProtocolCrypto.openPinnedLoopbackHttpsConnection(
+                url = url,
+                expectedSpkiFingerprint = expectedAppFingerprint,
+                keyManagers = keyManagers,
+                connectTimeoutMs = 10_000,
+                readTimeoutMs = 60_000
+            ).apply {
                 requestMethod = "GET"
                 setRequestProperty("User-Agent", userAgent)
                 setRequestProperty("Origin", "https://127.0.0.1:$allowedPort")
@@ -151,35 +145,6 @@ object TunnelDownloader {
             } catch (_: Exception) {
             }
             throw e
-        }
-    }
-
-    private class Tls13OnlySocketFactory(
-        private val delegate: SSLSocketFactory
-    ) : SSLSocketFactory() {
-        override fun getDefaultCipherSuites(): Array<String> = delegate.defaultCipherSuites
-        override fun getSupportedCipherSuites(): Array<String> = delegate.supportedCipherSuites
-
-        override fun createSocket(s: Socket, host: String, port: Int, autoClose: Boolean): Socket =
-            configure(delegate.createSocket(s, host, port, autoClose))
-
-        override fun createSocket(host: String, port: Int): Socket =
-            configure(delegate.createSocket(host, port))
-
-        override fun createSocket(host: String, port: Int, localHost: InetAddress, localPort: Int): Socket =
-            configure(delegate.createSocket(host, port, localHost, localPort))
-
-        override fun createSocket(host: InetAddress, port: Int): Socket =
-            configure(delegate.createSocket(host, port))
-
-        override fun createSocket(address: InetAddress, port: Int, localAddress: InetAddress, localPort: Int): Socket =
-            configure(delegate.createSocket(address, port, localAddress, localPort))
-
-        private fun configure(socket: Socket): Socket {
-            if (socket is SSLSocket) {
-                ProtocolCrypto.configureTls13Only(socket)
-            }
-            return socket
         }
     }
 }

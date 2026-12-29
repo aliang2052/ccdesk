@@ -1,5 +1,5 @@
-"""文档：每篇一个 .md 文件，第一行是标题。"""
-import os, re, secrets, subprocess, sys, threading, time
+"""文档：每篇一个 .md 文件，第一行是标题。支持文件夹、置顶、导入。"""
+import json, os, re, secrets, subprocess, sys, threading, time
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -9,11 +9,83 @@ WIN = sys.platform == "win32"
 
 ROOT = Path(__file__).resolve().parent / "docs"
 IMAGES = ROOT / "images"
+META = ROOT / "folders.json"
 PIC = re.compile(r"\d{8}-\d{6}-[0-9a-f]{6}\.(png|jpg|jpeg|gif|webp)")
 REF = re.compile(r"!\[[^\]\n]*\]\(images/([\w-]+\.\w+)\)")
 ID = re.compile(r"\d{8}-\d{6}-[0-9a-f]{4}")
+MENTION = re.compile(r"[/\\]docs[/\\](\d{8}-\d{6}-[0-9a-f]{4})\.md")
+FID = re.compile(r"f_[0-9a-f]{8}")
 _seen = {}
+_meta_cache = {"stamp": None, "data": {"folders": [], "map": {}, "pins": {}}}
 _lock = threading.Lock()
+
+
+def _meta_stamp():
+    try:
+        st = META.stat()
+        return (st.st_mtime_ns, st.st_size)
+    except OSError:
+        return None
+
+
+def _clean_meta(raw):
+    if not isinstance(raw, dict):
+        return {"folders": [], "map": {}, "pins": {}}
+    f_raw = raw.get("folders") if isinstance(raw.get("folders"), list) else []
+    folders_out, seen_ids = [], set()
+    for x in f_raw:
+        if not isinstance(x, dict):
+            continue
+        fid = x.get("id")
+        name = str(x.get("name") or "").strip()[:80]
+        if not isinstance(fid, str) or not FID.fullmatch(fid) or fid in seen_ids or not name:
+            continue
+        seen_ids.add(fid)
+        parent = x.get("parent") if isinstance(x.get("parent"), str) and FID.fullmatch(x.get("parent")) else ""
+        folders_out.append({"id": fid, "name": name, "parent": parent, "ts": str(x.get("ts") or "")})
+    for f in folders_out:
+        if f["parent"] and (f["parent"] not in seen_ids or f["parent"] == f["id"]):
+            f["parent"] = ""
+    fmap = {}
+    if isinstance(raw.get("map"), dict):
+        for sid, fid in raw["map"].items():
+            if isinstance(sid, str) and ID.fullmatch(sid) and isinstance(fid, str) and fid in seen_ids:
+                fmap[sid] = fid
+    pins = {}
+    if isinstance(raw.get("pins"), dict):
+        for sid, ts in raw["pins"].items():
+            if isinstance(sid, str) and ID.fullmatch(sid) and isinstance(ts, (int, float)) and ts > 0:
+                pins[sid] = float(ts)
+    return {"folders": folders_out, "map": fmap, "pins": pins}
+
+
+def _load_meta():
+    stamp = _meta_stamp()
+    if _meta_cache["stamp"] == stamp and _meta_cache["data"] is not None:
+        d = _meta_cache["data"]
+        return {"folders": [dict(x) for x in d["folders"]], "map": dict(d["map"]), "pins": dict(d["pins"])}
+    data = {"folders": [], "map": {}, "pins": {}}
+    if stamp is not None:
+        try:
+            data = _clean_meta(json.loads(META.read_text(encoding="utf-8")))
+        except (OSError, ValueError):
+            pass
+    _meta_cache["stamp"] = stamp
+    _meta_cache["data"] = data
+    return {"folders": [dict(x) for x in data["folders"]], "map": dict(data["map"]), "pins": dict(data["pins"])}
+
+
+def _save_meta(data):
+    ROOT.mkdir(mode=0o700, exist_ok=True)
+    clean = _clean_meta(data)
+    write(META, json.dumps(clean, ensure_ascii=False))
+    _meta_cache["stamp"] = _meta_stamp()
+    _meta_cache["data"] = clean
+
+
+def folders():
+    with _lock:
+        return _load_meta()["folders"]
 
 
 class Missing(Exception):
@@ -38,16 +110,43 @@ def summary(p):
     return _seen[p.name]
 
 
-def listing(query):
+def note(s, text):
+    """对话摘要里记下你的话提到过哪几篇文档：拖进对话的文档，发出去时会带上它的路径。"""
+    for sid in MENTION.findall(text or ""):
+        if sid not in s.setdefault("docs", []):
+            s["docs"].append(sid)
+
+
+def backfill(s):
+    """升级前的缓存没单独记，从留着的原话里补，不用全部重扫。"""
+    if "docs" not in s:
+        s["docs"] = []
+        note(s, s.get("search"))
+
+
+def used(found):
+    """[(对话编号, 摘要)] -> {文档编号: [对话编号]}。"""
+    out = {}
+    for sid, s in found:
+        for d in s.get("docs") or ():
+            out.setdefault(d, []).append(sid)
+    return out
+
+
+def listing(query, usage=None):
     words, out = query.lower().split(), []
+    with _lock:
+        meta = _load_meta()
+    fmap, pins = meta["map"], meta["pins"]
     for p in ROOT.glob("*.md"):
         if ID.fullmatch(p.stem):
             try:
                 _, d, text = summary(p)
             except OSError:
                 continue
-            out.append(dict(d, hit=all(w in text for w in words)))
-    return sorted(out, key=lambda d: d["ts"], reverse=True)
+            pin_ts = pins.get(p.stem, 0)
+            out.append(dict(d, hit=all(w in text for w in words), folder=fmap.get(p.stem, ""), pin=pin_ts, used=(usage or {}).get(p.stem, [])))
+    return sorted(out, key=lambda d: (1 if d["pin"] else 0, d["pin"], d["ts"]), reverse=True)
 
 
 def read(sid):
@@ -73,7 +172,7 @@ def write(p, text):
         raise
 
 
-def save(sid, text, base):
+def save(sid, text, base, folder=""):
     """base 是打开时的版本。中途被别处改过或删掉时，不覆盖，把你写的另存一篇。"""
     if not isinstance(text, str):
         raise Missing("请求无效")
@@ -81,6 +180,7 @@ def save(sid, text, base):
     with _lock:
         moved = False
         old_ns = 0
+        was_new = not sid
         if sid:
             p = file(sid)
             if p.exists():
@@ -102,6 +202,11 @@ def save(sid, text, base):
         write(target, text)
         if old_ns and target.stat().st_mtime_ns == old_ns:
             os.utime(target, ns=(old_ns + 1, old_ns + 1))
+        if was_new and isinstance(folder, str) and folder:
+            meta = _load_meta()
+            if any(f["id"] == folder for f in meta["folders"]):
+                meta["map"][sid] = folder
+                _save_meta(meta)
         d = read(sid)
         return {"id": sid, "base": d["base"], "path": d["path"], "moved": moved}
 
@@ -167,4 +272,152 @@ def delete(sid):
         if not ok and q.exists():
             q.rename(p)
             raise Missing("没删掉，请重试")
+        meta = _load_meta()
+        changed = bool(meta["map"].pop(sid, None) or meta["pins"].pop(sid, None))
+        if changed:
+            _save_meta(meta)
         return "已移到电脑的系统废纸篓"
+
+
+def pin(sid, on):
+    with _lock:
+        p = file(sid)
+        if not p.exists():
+            raise Missing("找不到这篇文档，可能已被删除")
+        meta = _load_meta()
+        if on:
+            meta["pins"][sid] = time.time()
+        else:
+            meta["pins"].pop(sid, None)
+        _save_meta(meta)
+        return "已置顶" if on else "已取消置顶"
+
+
+def _folder_depth(fmap_by_id, fid):
+    d, cur, seen = 0, fid, set()
+    while cur and cur in fmap_by_id and cur not in seen:
+        seen.add(cur)
+        d += 1
+        cur = fmap_by_id[cur].get("parent") or ""
+    return d
+
+
+def folder_create(name, parent=""):
+    name = (name or "").strip()[:80]
+    if not name:
+        raise Missing("请输入文件夹名称")
+    parent = (parent or "").strip()
+    with _lock:
+        meta = _load_meta()
+        by_id = {f["id"]: f for f in meta["folders"]}
+        if parent and parent not in by_id:
+            raise Missing("找不到上级文件夹")
+        if parent and _folder_depth(by_id, parent) >= 5:
+            raise Missing("文件夹层级太深了")
+        while True:
+            fid = "f_" + secrets.token_hex(4)
+            if fid not in by_id:
+                break
+        item = {"id": fid, "name": name, "parent": parent, "ts": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")}
+        meta["folders"].append(item)
+        _save_meta(meta)
+        return item
+
+
+def folder_rename(fid, name):
+    name = (name or "").strip()[:80]
+    if not name:
+        raise Missing("请输入文件夹名称")
+    with _lock:
+        meta = _load_meta()
+        hit = next((f for f in meta["folders"] if f["id"] == fid), None)
+        if not hit:
+            raise Missing("找不到这个文件夹")
+        hit["name"] = name
+        _save_meta(meta)
+        return "已重命名"
+
+
+def folder_delete(fid):
+    with _lock:
+        meta = _load_meta()
+        hit = next((f for f in meta["folders"] if f["id"] == fid), None)
+        if not hit:
+            raise Missing("找不到这个文件夹")
+        up = hit.get("parent") or ""
+        meta["folders"] = [f for f in meta["folders"] if f["id"] != fid]
+        for f in meta["folders"]:
+            if f.get("parent") == fid:
+                f["parent"] = up
+        for sid, cur in list(meta["map"].items()):
+            if cur == fid:
+                if up:
+                    meta["map"][sid] = up
+                else:
+                    meta["map"].pop(sid, None)
+        _save_meta(meta)
+        return "已删除文件夹，里面的文档已移到上一级"
+
+
+def move_doc(sid, folder_id=""):
+    folder_id = (folder_id or "").strip()
+    with _lock:
+        if not file(sid).exists():
+            raise Missing("找不到这篇文档")
+        meta = _load_meta()
+        if folder_id and not any(f["id"] == folder_id for f in meta["folders"]):
+            raise Missing("找不到目标文件夹")
+        if folder_id:
+            meta["map"][sid] = folder_id
+        else:
+            meta["map"].pop(sid, None)
+        _save_meta(meta)
+        return "已移动"
+
+
+def move_folder(fid, parent_id=""):
+    parent_id = (parent_id or "").strip()
+    with _lock:
+        meta = _load_meta()
+        by_id = {f["id"]: f for f in meta["folders"]}
+        hit = by_id.get(fid)
+        if not hit:
+            raise Missing("找不到这个文件夹")
+        if parent_id:
+            if parent_id == fid or parent_id not in by_id:
+                raise Missing("目标文件夹无效")
+            cur = parent_id
+            while cur:
+                if cur == fid:
+                    raise Missing("不能把文件夹移到自己的子文件夹里")
+                cur = (by_id.get(cur) or {}).get("parent") or ""
+            if _folder_depth(by_id, parent_id) >= 5:
+                raise Missing("文件夹层级太深了")
+        hit["parent"] = parent_id
+        _save_meta(meta)
+        return "已移动"
+
+
+def import_docs(items, folder=""):
+    if not isinstance(items, list) or not items:
+        raise Missing("没有可导入的文件")
+    if len(items) > 50:
+        raise Missing("一次最多导入 50 个文档")
+    folder = (folder or "").strip()
+    ids = []
+    for it in items:
+        if not isinstance(it, dict):
+            continue
+        name = str(it.get("name") or "").strip()
+        text = it.get("text")
+        if not isinstance(text, str):
+            continue
+        text = text.replace("\r\n", "\n").replace("\r", "\n")
+        if not text.strip():
+            stem = os.path.splitext(os.path.basename(name))[0].strip() or "无标题"
+            text = stem + "\n"
+        res = save(None, text, "", folder=folder)
+        ids.append(res["id"])
+    if not ids:
+        raise Missing("没有可导入的文档内容")
+    return {"ids": ids, "message": f"已导入 {len(ids)} 篇文档"}

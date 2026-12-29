@@ -62,11 +62,49 @@ def csr_pin(csr):
             r"-----BEGIN CERTIFICATE REQUEST-----\r?\n[A-Za-z0-9+/=\r\n]+-----END CERTIFICATE REQUEST-----\s*", csr, re.ASCII):
         raise ValueError
     pub = _run("req", "-verify", "-pubkey", "-noout", data=csr.encode(), verify=True)
-    der = _run("pkey", "-pubin", "-outform", "DER", data=pub)
+    der = _p256(_run("pkey", "-pubin", "-outform", "DER", data=pub))
+    return remote.encode(hashlib.sha256(der).digest())
+
+
+def _p256(der):
     # id-ecPublicKey + prime256v1，未压缩的 65 字节点。
     if len(der) != 91 or not der.startswith(bytes.fromhex("3059301306072a8648ce3d020106082a8648ce3d03010703420004")):
         raise ValueError
-    return remote.encode(hashlib.sha256(der).digest())
+    return der
+
+
+def _decode(text):
+    if not isinstance(text, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,122}", text):
+        raise ValueError
+    raw = base64.urlsafe_b64decode(text + "===")
+    if remote.encode(raw) != text:
+        raise ValueError
+    return raw
+
+
+def verify(key, sig, message):
+    der, signature = _p256(_decode(key)), _decode(sig)
+    if not 8 <= len(signature) <= 72:
+        raise ValueError
+    if WIN:
+        # Windows 上打开着的临时文件别的程序读不了，写完关掉再交给 openssl。
+        with tempfile.TemporaryDirectory() as work:
+            for name, data in (("pub", der), ("sig", signature)):
+                (Path(work) / name).write_bytes(data)
+            out = _run("dgst", "-sha256", "-keyform", "DER", "-verify", "pub", "-signature", "sig",
+                       data=message.encode(), cwd=work)
+        if out.strip() != b"Verified OK":
+            raise ValueError
+        return
+    with tempfile.NamedTemporaryFile() as pub, tempfile.NamedTemporaryFile() as proof:
+        for f, data in ((pub, der), (proof, signature)):
+            os.fchmod(f.fileno(), 0o600)
+            f.write(data)
+            f.flush()
+        out = _run("dgst", "-sha256", "-keyform", "DER", "-verify", pub.name,
+                   "-signature", proof.name, data=message.encode())
+        if out.strip() != b"Verified OK":
+            raise ValueError
 
 
 def sas(code, *pins):

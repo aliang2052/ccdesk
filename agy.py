@@ -115,6 +115,8 @@ def feed(s, d):
     if d.get("type") == "USER_INPUT":
         t = user_text(d) or ("[图]" if d.get("media") else "")
         if t:
+            import docs
+            docs.note(s,t)
             s["turns"] += 1
             s["first"] = s["first"] or t[:600]
             s["prompt"] = t[:600]
@@ -504,6 +506,47 @@ def opened_by(pid):
 
 DOING = {"Generating": "正在组织回答", "Running command": "正在运行命令", "Searching web": "正在搜网页", "Searching": "正在搜索", "Reading": "正在读文件", "Editing": "正在改文件",
          "Writing": "正在写文件", "Thinking": "正在思考", "Signing in": "正在登录", "Loading": "正在载入", "Waiting": "正在等待", "Exploring": "正在查找", "Working": "正在处理"}
+
+
+_RULE_RE = re.compile(r"^\s*[─━═\-]{20,}\s*$")
+_BG_TASK_RE = re.compile(r"^\s*[●•◉○\u2800-\u28ff]\s*(?:\[(\d{2}:\d{2}:\d{2})\]\s*)?(.+?)\s+running\s*$", re.I)
+
+
+def _clock_to_iso(hms):
+    now = datetime.now().astimezone()
+    if not hms:
+        return now.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    try:
+        hh, mm, ss = (int(x) for x in hms.split(":"))
+        dt = now.replace(hour=hh, minute=mm, second=ss, microsecond=0)
+        if dt.timestamp() > now.timestamp() + 60:
+            dt = datetime.fromtimestamp(dt.timestamp() - 86400, tz=now.tzinfo)
+        return dt.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    except ValueError:
+        return now.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def bg_tasks(seen):
+    """识别 agy 终端底部输入框下方正在跑的后台任务行：● [22:36:21] cmd...  running。"""
+    if not seen:
+        return []
+    lines = [l for l in seen.rstrip().splitlines() if l.strip()]
+    if not lines:
+        return []
+    # 优先只看最后一条输入框底部分隔线下面的区域，避免误判历史输出
+    rules = [i for i, l in enumerate(lines) if _RULE_RE.match(l)]
+    tail = lines[rules[-1] + 1:] if rules else lines[-8:]
+    if len(tail) > 12:
+        tail = tail[-12:]
+    out = []
+    for line in tail:
+        m = _BG_TASK_RE.match(line)
+        if not m:
+            continue
+        hms, label = m.group(1), m.group(2).strip()
+        if label:
+            out.append([label[:48], _clock_to_iso(hms)])
+    return out
 
 
 def activity(seen):

@@ -86,12 +86,32 @@ def of(sid):
     return load().get(sid)
 
 
-def new(parent):
-    """开一个还没说话的侧聊；这个对话已有空着的就用那个。"""
+def new(parent, kind="", cwd="", force_new=False):
+    """开一个还没说话的侧聊；除非明确新开，否则已有空着的就用那个。"""
     def run(d):
-        sid = next((k for k, v in d.items() if v["parent"] == parent and not v.get("at")), None) or str(uuid.uuid4())
-        d[sid] = {"parent": parent, "at": None, "title": ""}
+        sid = None if force_new else next((k for k, v in d.items() if v["parent"] == parent and not v.get("at")), None)
+        if sid:
+            if kind:
+                d[sid]["kind"] = kind
+            if cwd:
+                d[sid]["cwd"] = cwd
+            return sid
+        sid = str(uuid.uuid4())
+        d[sid] = {"parent": parent, "at": None, "title": "", "kind": kind or "", "cwd": cwd or ""}
         return sid
+    return _change(run)
+
+
+def set_kind(sid, kind):
+    """还没开始说话的侧聊可以切换使用的 Agent。"""
+    def run(d):
+        v = d.get(sid)
+        if not v:
+            return False
+        if v.get("at"):
+            return False
+        v["kind"] = kind or ""
+        return True
     return _change(run)
 
 
@@ -101,10 +121,18 @@ def begin(sid, text):
     _change(lambda d: sid in d and d[sid].update(at=at, title=title))
 
 
-def moved(old, sid):
-    """侧聊换了编号（比如用了 /clear），新的那份仍然算侧聊。"""
-    if old in load() and sid not in load():
-        _change(lambda d: old in d and d.setdefault(sid, dict(d[old])))
+def moved(old, sid, replace=False):
+    """侧聊换了编号（比如用了 /clear，或 codex/agy 分配了真实编号），新的那份仍然算侧聊。"""
+    cur = load()
+    if old in cur and (sid not in cur or replace):
+        def run(d):
+            if old not in d:
+                return
+            info = dict(d[old])
+            d.setdefault(sid, info)
+            if replace and old != sid:
+                d.pop(old, None)
+        _change(run)
 
 
 def drop(sid):

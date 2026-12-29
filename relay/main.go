@@ -214,7 +214,7 @@ func run(args []string) error {
 	if e != nil {
 		return e
 	}
-	ln, e := net.Listen("tcp", cfg.Listen)
+	ln, e := listen(cfg.Listen, check)
 	if e != nil {
 		return errors.New("cannot listen: port occupied or unavailable")
 	}
@@ -231,6 +231,19 @@ func run(args []string) error {
 	s.serve(ln)
 	log.Print("stop")
 	return nil
+}
+
+// systemd 代为监听时直接用传进来的端口，程序本身可以没有网络。
+func listen(addr string, check bool) (net.Listener, error) {
+	if !check && os.Getenv("LISTEN_PID") == strconv.Itoa(os.Getpid()) {
+		if os.Getenv("LISTEN_FDS") != "1" {
+			return nil, errors.New("expected one socket")
+		}
+		f := os.NewFile(3, "listen")
+		defer f.Close()
+		return net.FileListener(f)
+	}
+	return net.Listen("tcp", addr)
 }
 
 func main() {

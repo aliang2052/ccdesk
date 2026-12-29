@@ -1,0 +1,9 @@
+[Unit]
+Description=CCDesk TCP relay port
+
+[Socket]
+ListenStream=@LISTEN@
+Backlog=128
+
+[Install]
+WantedBy=sockets.target

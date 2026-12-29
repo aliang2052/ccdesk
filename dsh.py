@@ -3,6 +3,7 @@ import base64, ctypes, ctypes.util, json, os, re, secrets, struct, subprocess, s
 from datetime import datetime, timezone
 from pathlib import Path
 
+import docs
 import osapi
 
 WIN = sys.platform == "win32"
@@ -571,6 +572,7 @@ def _sync_one(sid, real_id_str, src_file, max_out=MAX_FRAME_OUT):
                         "v": MIRROR_VERSION, "size": st.st_size, "realId": real_id_str,
                         "subagent": True, "broken": False, "parent": _parent_in(lines_out),
                     })
+                    _parents[sid] = _parent_in(lines_out)
                     _stat_cache[sid] = (*key, True)
                     return None
                 tmp_m = mdir / f".{sid}.{os.getpid()}.{threading.get_ident()}.jsonl.tmp"
@@ -928,6 +930,7 @@ def feed(s, d):
             s["first"] = s["first"] or t[:600]
             s["prompt"] = t[:600]
             s["search"] = (s["search"] + "\n" + t[:2000].lower())[-40000:]
+            docs.note(s, t)
     elif kind == "assistant/message":
         msg = data.get("message")
         if isinstance(msg, dict):

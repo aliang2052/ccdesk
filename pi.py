@@ -2,6 +2,7 @@
 import base64, json, os, re, secrets, subprocess, sys, time
 from pathlib import Path
 
+import docs
 import osapi
 
 WIN = sys.platform == "win32"
@@ -126,6 +127,7 @@ def feed(s, d):
                 s["first"] = s["first"] or t[:600]
                 s["prompt"] = t[:600]
                 s["search"] = (s["search"] + "\n" + t[:2000].lower())[-40000:]
+                docs.note(s, t)
         elif role == "assistant":
             sr = msg.get("stopReason") or ""
             if sr not in ("error", "aborted"):

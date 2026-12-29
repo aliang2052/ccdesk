@@ -126,7 +126,7 @@ def exercise(go, measure=False):
             return call(local, "/api/phone", dict(do=action, **fields) if action else None, token)
 
         port = admin("on")["port"]
-        admin("relay", line=line, on=True)
+        admin("relay", line=line, on=True, notify=False)
         state = admin("code")
         code, info = state["link"].split("#")[1].split(".")
         qr = json.loads(base64.urlsafe_b64decode(info + "==="))

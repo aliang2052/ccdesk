@@ -23,7 +23,12 @@ object StreamBridge {
     private const val IDLE_DRAIN_MS = 80L
     private const val POLL_STEP_MS = 20L
 
-    fun bridge(a: Socket, b: Socket, executor: ExecutorService) {
+    fun bridge(
+        a: Socket,
+        b: Socket,
+        executor: ExecutorService,
+        onActivity: ((fromA: Boolean) -> Unit)? = null
+    ) {
         val aToBDone = CountDownLatch(1)
         val bToADone = CountDownLatch(1)
         val lastAtoBNs = AtomicLong(System.nanoTime())
@@ -31,14 +36,14 @@ object StreamBridge {
 
         val pumpBtoA = Runnable {
             try {
-                pump(b, a, lastBtoANs)
+                pump(b, a, lastBtoANs) { onActivity?.invoke(false) }
             } finally {
                 bToADone.countDown()
             }
         }
         val pumpAtoB = Runnable {
             try {
-                pump(a, b, lastAtoBNs)
+                pump(a, b, lastAtoBNs) { onActivity?.invoke(true) }
             } finally {
                 aToBDone.countDown()
             }
@@ -86,7 +91,7 @@ object StreamBridge {
         }
     }
 
-    private fun pump(src: Socket, dst: Socket, lastActivityNs: AtomicLong) {
+    private fun pump(src: Socket, dst: Socket, lastActivityNs: AtomicLong, onActivity: () -> Unit) {
         val buf = ByteArray(BUFFER_SIZE)
         try {
             val input = src.getInputStream()
@@ -110,6 +115,8 @@ object StreamBridge {
                 }
                 if (n > 0) {
                     lastActivityNs.set(System.nanoTime())
+                    // Before the write: afterwards the reply may already have come back.
+                    onActivity()
                     output.write(buf, 0, n)
                     output.flush()
                     lastActivityNs.set(System.nanoTime())

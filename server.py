@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Claude Code 对话管理台：扫描 ~/.claude，本机网页展示和直接对话，也可跳转/恢复终端。仅用标准库。"""
-import base64, functools, hashlib, json, os, re, secrets, select, shlex, shutil, signal, sqlite3, subprocess, sys, tempfile, threading, time, unicodedata, uuid
+import base64, functools, gzip, hashlib, json, os, re, secrets, select, shlex, shutil, signal, sqlite3, subprocess, sys, tempfile, threading, time, unicodedata, uuid
 from collections import OrderedDict
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
@@ -29,6 +29,7 @@ import osapi
 import phone
 import pi
 import prefs
+import preview
 import rules
 import share
 import side
@@ -217,6 +218,7 @@ def feed(s, line):
                 s["first"] = s["first"] or t[:600]
                 s["prompt"] = t[:600]
                 s["search"] = (s["search"] + "\n" + t[:2000].lower())[-SEARCH_LIMIT:]
+                docs.note(s, t)
         else:
             t = text_of((d.get("message") or {}).get("content")).strip()
             if t:
@@ -620,7 +622,9 @@ def make_row(path, s, run=None, kind="claude", sid=None, mark=None):
     return {"id": sid or Path(path).stem, "kind": kind, "title": title, "named": bool(name), "cwd": osapi.win_short(cwd, str(HOME)) if WIN else cwd.replace(str(HOME), "~", 1),
             "project": Path(cwd).name if cwd else "", "intro": no_image(s["first"]), "prompt": no_image(s["prompt"]),
             "reply": plain(s["reply"])[:1500], "ts": s["ts"], "start": s["start"], "turns": s["turns"], "auto": s["auto"],
-            "running": bool(run), "since": (run or {}).get("since", 0), "bg": bool((run or {}).get("job")), "status": (run or {}).get("status", ""), "model": model_now(sid, s) if kind in ("pi", "dsh") else s.get("model") or "", "missing": not (cwd and os.path.isdir(cwd))}
+            "running": bool(run), "since": (run or {}).get("since", 0), "bg": bool((run or {}).get("job")), "status": (run or {}).get("status", ""),
+            "model": model_now(sid, s) if kind in ("pi", "dsh", "codex", "agy") else s.get("model") or "",
+            "effort": s.get("effort") or "", "missing": not (cwd and os.path.isdir(cwd))}
 
 
 def search(pairs, query):
@@ -926,6 +930,9 @@ def listing(query, auto=False, keep=None, doc_query=""):
     by_map, task_counts = tasks.list_info(live_ids, existing_ids, existing_ids, excluded_ids, existing_ids, own_subs,
                                           tasks.busy_subs(own_subs, live_ids | web))
     aside = {k: v for k, v in known.items() if v["parent"] in have}  # 主对话删了的，侧聊就当普通对话列出来
+    # 哪篇文档在哪些对话里用过；侧聊带着整份主对话，不算
+    doc_used = docs.used((k, s) for k, s in [*((Path(k).stem, s) for k, s in items), *others, *codex_items, *pi_items, *dsh_items]
+                         if s and not s["auto"] and k not in aside)
     # 不受搜索过滤的运行中列表（含网页里开着的）
     live_by_id = {}
     for r, _ in all_pairs:
@@ -978,6 +985,8 @@ def listing(query, auto=False, keep=None, doc_query=""):
         r["want"], r["want_effort"] = wanted.get(r["id"], ""), wanted_effort.get(r["id"], "")
         r["model"], r["effort"] = now_using(r["id"], r["kind"], r["model"], full_effort.get(r["id"], ""))
         r["ctx"] = agy.context(r["id"]) if r["kind"] == "agy" else full.get(r["id"], [0, 0])
+        if r["kind"] == "agy" and not r.get("model"):
+            r["model"] = agy.model_of(r["id"])
         m = marked.get(r["id"]) or {}
         r["pin"], r["star"], r["arch"] = m.get("pin", 0), m.get("star", 0), put_away(m, r["ts"])
         r["side"] = aside.get(r["id"], {}).get("parent", "")
@@ -1021,7 +1030,12 @@ def listing(query, auto=False, keep=None, doc_query=""):
         if n > 0 and sid in existing_ids and sid not in trashed_ids and sid not in aside and sid not in by_map
         and (sid not in auto_ids or bool(marked.get(sid)) or sid in all_branches)
     }
-    sides = [{"id": k, "parent": v["parent"], "title": v.get("title") or "", "at": v["at"]} for k, v in aside.items() if v.get("at") and (k in have or k in web)]
+    row_kind_map = {r["id"]: r["kind"] for r in rows}
+    for sid_w, (t_w, _) in web_terms.items():
+        row_kind_map.setdefault(sid_w, t_w.kind)
+    sides = [{"id": k, "parent": v["parent"], "title": v.get("title") or "", "at": v["at"],
+              "kind": v.get("kind") or row_kind_map.get(k) or row_kind_map.get(v["parent"]) or "claude"}
+             for k, v in aside.items() if v.get("at") and (k in have or k in web)]
     sides.sort(key=lambda x: x["at"])
     branches_list = [
         {"id": k, "parent": v["parent"], "at": v.get("at") or "", "mode": v.get("mode") or "", "n": v.get("n") or 0, "time": v.get("time") or ""}
@@ -1030,7 +1044,7 @@ def listing(query, auto=False, keep=None, doc_query=""):
     branches_list.sort(key=lambda x: x["time"])
     places_list = disk.places()
     repo_dirs = [r["cwd"] for r in rows if r.get("cwd")] + [r["cwd"] for r in trash if r.get("cwd")] + [x["path"] for x in places_list if x.get("path")]
-    return {"rows": rows, "trash": trash, "live": live_list, "lost": lost_list, "unread": unread_out, "web": len(web), "shells": [{"id": t.sid, "cwd": disk.short(t.cwd)} for t in term.open_shells()], "docs": docs.listing(doc_query), "models": usage.models(),
+    return {"rows": rows, "trash": trash, "live": live_list, "lost": lost_list, "unread": unread_out, "web": len(web), "shells": [{"id": t.sid, "cwd": disk.short(t.cwd)} for t in term.open_shells()], "docs": docs.listing(doc_query, doc_used), "doc_folders": docs.folders(), "models": usage.models(),
             "pi_models": pi.models(), "dsh_models": dsh.models(), "choices": choices.public(), "agents": agents.public(), "latest": latest(items, others, codex_items, pi_items, dsh_items),
             "places": places_list, "sides": sides, "branches": branches_list, "tasks": task_counts, "bare": tasks.bare_running(), "force": True, "repos": gitview.repos_of(repo_dirs),
             "nap": {"after": nap.after(), "choices": list(nap.CHOICES)},
@@ -1060,17 +1074,19 @@ def shared_listing(*args):
 _list_marks = {}  # 版本号 -> (每一项的摘要, [(对话编号, 摘要)])
 
 
-def list_delta(data, v, old):
+def list_delta(data, v, old, marks=None):
     """手机手里有 old 这一版时，只给变了的部分。整份有好几百 KB，在外面走流量时不能每几秒发一遍。
     拿不准就返回 None，照旧发整份。"""
     def mark(x):
         return hashlib.md5(json.dumps(x, sort_keys=True).encode()).digest()
+    if marks is None:
+        marks = _list_marks
     with _list_lock:
-        now = _list_marks.pop(v, None) or ({k: mark(x) for k, x in data.items() if k != "rows"}, [(r["id"], mark(r)) for r in data["rows"]])
-        _list_marks[v] = now
-        while len(_list_marks) > 8:
-            del _list_marks[next(iter(_list_marks))]
-        was = _list_marks.get(old)
+        now = marks.pop(v, None) or ({k: mark(x) for k, x in data.items() if k != "rows"}, [(r["id"], mark(r)) for r in data["rows"]])
+        marks[v] = now
+        while len(marks) > 8:
+            del marks[next(iter(marks))]
+        was = marks.get(old)
     if not was:
         return None
     rest, rows = now
@@ -1083,6 +1099,100 @@ def list_delta(data, v, old):
     ids = dict(rows)
     return {"delta": old, "v": v, "put": [[i, data["rows"][i]] for i in put], "drop": [k for k in before if k not in ids],
             "set": {k: data[k] for k in rest if was[0].get(k) != rest[k]}, "del": [k for k in was[0] if k not in rest]}
+
+
+# 手机上简介默认隐藏，最新进展只有一行。搜索仍在原文上做，展开时再取这几项。
+_PREVIEW = ("intro", "prompt", "reply")
+_phone_more, _phone_marks = {}, {}
+
+
+def phone_list(data, v, q):
+    rows, trash = data["rows"], data["trash"]
+    if "detail" in q:
+        ids = set(q["detail"].split(",")[:100])
+        return {"detail": {r["id"]: {k: r[k] for k in _PREVIEW} for r in rows + trash if r["id"] in ids}}
+
+    def brief(r):
+        out = {k: val for k, val in r.items() if k not in _PREVIEW}
+        out["reply"] = r.get("reply", "")[:36]
+        if not out["reply"] and r.get("prompt"):
+            out["prompt"] = r["prompt"][:36]  # 引用菜单没有回复时显示提问
+        return out
+
+    if "ref" in q:
+        words = q["ref"].lower().split()
+        def matches(r):
+            text = "\n".join(r[k] for k in ("title", "project", "cwd", *_PREVIEW)).lower()
+            return all(w in text for w in words)
+        fields = ("id", "kind", "title", "project", "cwd", "ts", "side", "auto", "named", "pin", "star")
+        return {"rows": [dict({k: r.get(k) for k in fields}, reply=(r["reply"] or r["prompt"])[:48])
+                         for r in rows if matches(r)]}
+
+    v = "m1-" + v  # 手机和电脑的差异底稿不能混用
+    if q.get("v") == v:
+        return {"same": True}
+    if "pending" in data.get("phone", {}):
+        data = dict(data, phone={k: val for k, val in data["phone"].items() if k != "pending"})
+    data = dict(data, rows=[brief(r) for r in rows], trash=[brief(r) for r in trash])
+    if q.get("d") == "1":
+        delta = list_delta(data, v, q.get("v"), _phone_marks)
+        if delta:
+            return delta
+    if q.get("first") != "1" or len(rows) <= 60:
+        return dict(data, v=v)
+    # 先给全选、分组、计数和滚动需要的字段。按同一版的行号补齐，不怕中途有新对话插队。
+    tail, more = [], []
+    needed = set(data.get("unread", {})) | set(data.get("lost", []))
+    for r in data["rows"][60:]:
+        later = {} if r.get("pin") or r.get("running") or r["id"] in needed else {
+            k: r[k] for k in ("reply", "prompt", "model", "ctx", "want", "start", "since", "bg") if k in r}
+        tail.append({k: x for k, x in r.items() if k not in later})
+        more.append(later)
+    with _list_lock:
+        _phone_more[v] = more
+        while len(_phone_more) > 8:
+            del _phone_more[next(iter(_phone_more))]
+    return dict(data, rows=data["rows"][:60], tail=tail, v=v)
+
+
+def phone_chat(data, q):
+    blocks = data.pop("blocks")
+    same = q.get("epoch") == data["epoch"]
+    if same and "before" in q:
+        blocks = blocks[:max(0, int(q["before"]))]
+        data = {"epoch": data["epoch"]}
+    else:
+        # age 和 quiet 随时钟走，仍给网页更新这两个数。
+        live = dict(data["live"])
+        clock = {k: live.pop(k) for k in ("age", "quiet") if k in live}
+        data["stamp"] = phone.stamp(dict(data, live=live))
+        if same and not blocks and q.get("stamp") == data["stamp"]:
+            return dict(same=True, **clock)
+        if same and int(q.get("since") or 0):
+            return dict(data, blocks=blocks)
+
+    # 从末尾往前试整块，保留原来的 i 和 rev。单块也超限时留给用户主动展开。
+    limit = 48 * 1024
+    start = len(blocks)
+    size = 1
+    while start:
+        at = max(0, start - size)
+        raw = json.dumps(dict(data, blocks=blocks[at:]), ensure_ascii=False).encode()
+        if len(raw) > limit and len(gzip.compress(raw, 5)) > limit:
+            if size == 1:
+                break
+            size //= 2
+        else:
+            start = at
+            size *= 2
+    if blocks and start == len(blocks):
+        if same and "before" in q:
+            start -= 1
+        else:
+            last = blocks[-1]
+            text = last.get("text") or next((x[1] for x in reversed(last.get("items", [])) if x[1]), "")
+            data["preview"] = "这条消息很长，点上方按钮展开全文。\n…" + text[-6000:]
+    return dict(data, blocks=blocks[start:], before=start)
 
 
 def trash_info(sid):
@@ -1412,6 +1522,10 @@ def path_of(sid, allow_trash=False):
             path = dsh_cache[sid].get("path")
     if not path:
         hit = claude_file(sid) or pi.path_of(sid) or dsh.path_of(sid)  # 刚新开的，列表还没扫到
+        if not hit:
+            ap = agy.transcript(sid)
+            if ap.exists():
+                hit = ap
         path = str(hit) if hit else None
     if not path and allow_trash:
         path = next((str(p) for p in (TRASH / sid / (sid + ".jsonl"), TRASH / sid / "brain" / agy.LOG) if p.exists()), None)
@@ -1602,28 +1716,34 @@ def chat(sid, epoch, since):
     live = {"on": False} if is_sub else term.state(sid)
     aside = None if is_sub else side.of(sid)
     br = None if is_sub else branch.of(sid)
+    if live.get("moved"): _queue_move(sid,live["moved"])
     if aside:
         if live.get("moved"):
             side.moved(sid, live["moved"])
         aside = dict(aside, kind=live.get("kind") or side_kind(aside))
     if is_dsh:
         dsh.sync_sid(sid)
-    dsh_now, dsh_ask = "", None
+    dsh_now, dsh_ask, agy_bg = "", None, []
     if live.get("on") and live.get("kind") == "dsh":
         t_live = term.of(sid)
         if t_live:
             d_info = t_live.info()
             dsh_now = d_info.get("now") or ""
             dsh_ask = d_info.get("ask")
+    elif live.get("on") and live.get("kind") == "agy":
+        t_live = term.of(sid)
+        if t_live:
+            agy_bg = t_live.info().get("bg") or []
     try:
         path = None if is_codex else path_of(sid, True)
     except Fail:
         if live["on"] or "failed" in live or "moved" in live or aside:  # 新对话、新侧聊还没写下第一条记录
-            doing_val = {"now": glance(sid, live)} if live.get("kind") == "agy" else ({"now": dsh_now, "ask": dsh_ask} if live.get("kind") == "dsh" else None)
+            doing_val = {"now": glance(sid, live), **({"bg": agy_bg} if agy_bg else {})} if live.get("kind") == "agy" else ({"now": dsh_now, "ask": dsh_ask} if live.get("kind") == "dsh" else None)
             card = ask_card(sid, live) if live["on"] and live.get("kind") != "dsh" else None
             if card:
                 doing_val = dict(doing_val or {}, card=card)
-            return {"epoch": "new", "rev": 0, "blocks": [], "live": live, "side": aside, "branch": br, "doing": doing_val}
+            aside_out = dict(aside, kind=aside.get("kind") or kind_of(aside["parent"]) or "claude") if aside else None
+            return {"epoch": "new", "rev": 0, "blocks": [], "live": live, "side": aside_out, "branch": br, "doing": doing_val, "queue": _queue_public(sid)}
         raise
     card = None if is_sub or is_dsh else ask_card(sid, live)
     if card and live["on"] and live.get("status") == "busy":
@@ -1634,11 +1754,13 @@ def chat(sid, epoch, since):
         if epoch != c.epoch:
             since = 0
         doing_d = dict(c.doing() or {}, now=now)
+        if agy_bg:
+            doing_d["bg"] = agy_bg
         if dsh_ask:
             doing_d["ask"] = dsh_ask
         if card:
             doing_d["card"] = asks.whole(card, list(getattr(c, "full", {}).values()))
-        return {"epoch": c.epoch, "rev": c.rev, "live": live, "side": aside, "branch": br, "doing": doing_d,
+        return {"epoch": c.epoch, "rev": c.rev, "live": live, "side": aside, "branch": br, "doing": doing_d, "queue": _queue_public(sid),
                 "blocks": [dict(b, text=side.clean(b["text"])) if aside and b.get("k") == "user" and b.get("text") else dict(b) for b in c.blocks if b["rev"] > since]}
 
 
@@ -1824,7 +1946,7 @@ def osa(script, *args):
     return r.stdout.strip()
 
 
-def act_codex(sid, action, skip):
+def act_codex(sid, action, skip, model="", effort=""):
     run = _running_strict(codex.running, sid).get(sid) if WIN else codex.running().get(sid)
     if WIN:
         if action == "open" and run:
@@ -1837,7 +1959,7 @@ def act_codex(sid, action, skip):
             raise Fail("这个对话已归档，请先恢复")
         if not os.path.isdir(cwd):
             raise Fail("原目录已不存在：" + cwd)
-        osapi.open_terminal(act_args(sid, action, "codex", skip), cwd, env=agents.proxy_env("codex"))
+        osapi.open_terminal(act_args(sid, action, "codex", skip, model, effort), cwd, env=agents.proxy_env("codex"))
         return "已在新终端继续对话" if action == "open" else "已新开对话"
     if action == "open" and run:
         if run["app"]:
@@ -1852,7 +1974,7 @@ def act_codex(sid, action, skip):
         raise Fail("这个对话已归档，请先恢复")
     if not os.path.isdir(cwd):
         raise Fail("原目录已不存在：" + cwd)
-    osa(OPEN, "cd " + shlex.quote(cwd) + " && " + shlex.join(act_args(sid, action, "codex", skip)))
+    osa(OPEN, "cd " + shlex.quote(cwd) + " && " + shlex.join(act_args(sid, action, "codex", skip, model, effort)))
     return "已在新终端继续对话" if action == "open" else "已新开对话"
 
 
@@ -2111,6 +2233,132 @@ def other_args(kind, sid, skip, text="", images=(), model="", effort="", new=Fal
     else:
         args = agy.args(sid, skip, with_paths(text, images), agy_model(model, effort), look=look)
     return agents.argv(kind, args)
+
+
+_q_lock = threading.Lock()
+_msg_queue = {}  # sid -> [{"qid", "text", "send_text", "images", "files", "skip", "at"}]
+_q_workers = set()
+
+
+def _queue_public(sid):
+    with _q_lock:
+        return [{"qid": x["qid"], "text": x["text"], "files": x["files"], "at": x["at"]} for x in _msg_queue.get(sid, ())]
+
+
+def _queue_move(old, new):
+    if not old or not new or old == new:
+        return
+    with _q_lock:
+        items = _msg_queue.pop(old, None)
+        if items:
+            _msg_queue.setdefault(new, []).extend(items)
+            _ensure_queue_worker(new)
+
+
+def _queue_clear(sid):
+    with _q_lock:
+        _msg_queue.pop(sid, None)
+
+
+def _ensure_queue_worker(sid):
+    if sid in _q_workers:
+        return
+    _q_workers.add(sid)
+
+    def run():
+        cur_sid = sid
+        try:
+            while True:
+                with _q_lock:
+                    q = _msg_queue.get(cur_sid)
+                    if not q:
+                        _msg_queue.pop(cur_sid, None)
+                        return
+                t = term.of(cur_sid)
+                if not t or not t.alive:
+                    _queue_clear(cur_sid)
+                    return
+                if t.sid != cur_sid:
+                    _queue_move(cur_sid, t.sid)
+                    cur_sid = t.sid
+                    continue
+                st = t.info().get("status")
+                has_swap = bool(wanted.get(cur_sid) or wanted_effort.get(cur_sid))
+                can_run = (st == "idle" if has_swap else st in ("idle", "shell")) and not t.opening
+                if can_run:
+                    with _q_lock:
+                        q = _msg_queue.get(cur_sid)
+                        if not q:
+                            _msg_queue.pop(cur_sid, None)
+                            return
+                        item = q.pop(0)
+                        if not q:
+                            _msg_queue.pop(cur_sid, None)
+                    try:
+                        if has_swap:
+                            say(cur_sid, item["send_text"], item["skip"], files=item["images"])
+                        elif agents.family(t.kind) == "claude":
+                            t.say(item["send_text"], item["images"])
+                        else:
+                            t.say(with_paths(item["send_text"], item["images"]))
+                        drop_lost(cur_sid)
+                        unread.clear(cur_sid)
+                    except (OSError, Fail):
+                        _queue_clear(cur_sid)
+                        return
+                    time.sleep(1.0)
+                else:
+                    time.sleep(0.25)
+        finally:
+            with _q_lock:
+                _q_workers.discard(sid)
+                _q_workers.discard(cur_sid)
+
+    threading.Thread(target=run, daemon=True).start()
+
+
+def unqueue(sid, qid):
+    if not isinstance(sid, str) or not isinstance(qid, str) or not qid:
+        raise Fail("请求无效")
+    with _q_lock:
+        q = _msg_queue.get(sid) or []
+        idx = next((i for i, x in enumerate(q) if x["qid"] == qid), -1)
+        if idx < 0:
+            raise Fail("这条消息已经发给 AI 了，无法撤回")
+        item = q.pop(idx)
+        if not q:
+            _msg_queue.pop(sid, None)
+    return {"ok": True, "text": item["text"], "files": item["files"], "message": "已撤回排队消息"}
+
+
+def recall(sid):
+    """撤回正在执行的消息：还没真正送进终端就直接取消；已经开始执行则发 Esc 中断，让前端把内容退回输入框编辑。"""
+    if tasks.is_subagent_id(sid):
+        raise Fail("子 Agent 只读，不能操作")
+    if not isinstance(sid, str) or not UUID.fullmatch(sid):
+        raise Fail("对话编号无效")
+    t = term.of(sid)
+    if not t:
+        kind = kind_of(sid)
+        fam = agents.family(kind) or kind
+        run = (codex.running() if fam == "codex" else pi.running() if fam == "pi" else dsh.running() if fam == "dsh" else agy.running() if fam == "agy" else running()).get(sid)
+        if run:
+            raise Fail("这个对话在电脑终端里运行，请到终端按 Esc 中断")
+        raise Fail("这个对话现在没有在网页里执行，无法撤回")
+    cancelled = t.cancel_pending()
+    if cancelled:
+        return {"ok": True, "cancelled_pending": True, "text": cancelled.get("text") or "", "message": "已取消发送，内容已放回输入框"}
+    st = t.info().get("status")
+    try:
+        t.key("\x1b")
+    except OSError:
+        raise Fail("这个对话已经结束")
+    return {
+        "ok": True,
+        "cancelled_pending": False,
+        "interrupted": st in ("busy", "waiting", ""),
+        "message": "已中断执行并撤回，内容已放回输入框",
+    }
 
 
 def check_pi_model(model):
@@ -2414,7 +2662,7 @@ def web_args(kind, args):
 
 
 def side_kind(aside):
-    return kind_of(aside["parent"])
+    return aside.get("kind") or kind_of(aside["parent"])
 
 
 def side_begin(sid, aside, kind, text, skip, images):
@@ -2444,18 +2692,42 @@ def side_begin(sid, aside, kind, text, skip, images):
     return sid
 
 
-def say(sid, text, skip, files=None, now=False):
-    """在网页里发话：已开着就打进去，没开就先接上这个对话。返回对话编号，可能因转后台而改变。"""
+def say(sid, text, skip, files=None, now=False, meta=None):
+    """发话后返回对话编号。新版网页若进入本地队列，返回含 qid 的字典。"""
     if tasks.is_subagent_id(sid):
         raise Fail("子 Agent 只读，不能操作")
     text, images = message(text, files)
     path = None
     with start_lock:
         t, asked = term.of(sid), sid
+        aside = side.of(sid) if not t and isinstance(sid,str) and UUID.fullmatch(sid) else None
+        if meta is not None and t and not now and t.kind != "codex" and t.info().get("status") == "busy":
+            qid = str(uuid.uuid4())
+            item = dict(qid=qid, text=meta.get("raw_text") or text, send_text=text, images=list(images), files=meta.get("files_meta") or [], skip=bool(skip), at=int(time.time()*1000))
+            with _q_lock:
+                _msg_queue.setdefault(sid, []).append(item)
+                _ensure_queue_worker(sid)
+            return {"id":sid,"queued":True,"qid":qid}
         kind = t.kind if t else kind_of(sid) if isinstance(sid, str) and UUID.fullmatch(sid) else "claude"
-        if agents.family(kind) != "claude":
+        if aside and not aside.get("at") and side_kind(aside) != kind_of(aside["parent"]):
+            if (TRASH / sid).exists():
+                raise Fail("这个侧聊在废纸篓里")
+            kind = side_kind(aside)
+            cwd = os.path.expanduser(chat_meta(aside["parent"]).get("cwd") or "")
+            if not os.path.isdir(cwd):
+                raise Fail("原目录已不存在")
+            record = export_chat(aside["parent"], carry=True)
+            filename = _save_branch_file(record["name"], record["text"].encode("utf-8"))["path"]
+            prompt = side.note(filename) + text
+            model, effort = wanted.pop(sid,""), wanted_effort.pop(sid,"")
+            if agents.family(kind) == "claude":
+                web_begin(sid, cwd, claude_args(False, "--session-id", sid, *side.args(), *model_args(model,effort), kind=kind), prompt, images, kind=kind)
+            else:
+                begin_other(sid, cwd, kind, False, prompt, images, model, effort, False, record=filename)
+            side.begin(sid,text)
+            return sid
+        if agents.family(kind) != "claude" and not (aside and not aside.get("at")):
             return say_other(sid, kind, text, skip, images, now)
-        aside = None if t else side.of(sid)
         if aside and not claude_file(sid) and agents.family(side_kind(aside)) != "claude":
             if (TRASH / sid).exists():
                 raise Fail("这个侧聊在回收站里，恢复后才能接着聊" if WIN else "这个侧聊在废纸篓里，恢复后才能接着聊")
@@ -2561,27 +2833,41 @@ def unsay(d):
     return {"message": "已撤回"}
 
 
-def side_new(sid):
+def side_new(sid, kind="", side_id="", force_new=False):
     if tasks.is_subagent_id(sid):
         raise Fail("子 Agent 只读，不能操作")
     if not isinstance(sid, str) or not UUID.fullmatch(sid):
         raise Fail("对话编号无效")
     if side.of(sid):
         raise Fail("侧聊里不能再开侧聊")
+    if kind and not agents.get(kind):
+        raise Fail("不支持这个工具")
     try:
-        if not is_codex_id(sid):
-            path_of(sid)
+        meta = chat_meta(sid)
     except Fail:
         raise Fail("这个对话还没有内容，先聊一句再开侧聊")
-    if side.of(sid):
-        raise Fail("侧聊里不能再开侧聊")
-    return side.new(sid)
+    cwd = os.path.expanduser(meta.get("cwd") or "")
+    if not cwd or not os.path.isdir(cwd):
+        raise Fail("原目录已不存在：" + (cwd or "未知"))
+    use_kind = kind or meta.get("kind") or "claude"
+    if not agents.get(use_kind):
+        use_kind = "claude"
+    if side_id:
+        cur = side.of(side_id)
+        if not cur or cur.get("parent") != sid:
+            raise Fail("找不到这个侧聊")
+        if cur.get("at"):
+            raise Fail("侧聊已经开始，不能切换工具，请新开一个侧聊")
+        side.set_kind(side_id, use_kind)
+        return side_id
+    return side.new(sid, kind=use_kind, cwd=cwd, force_new=force_new)
 
 
 def side_drop(sid):
     """删掉侧聊：还开着就先停掉，聊过的移到废纸篓（可以恢复），没聊过的直接去掉。"""
     if not isinstance(sid, str) or not side.of(sid):
         raise Fail("找不到这个侧聊")
+    _queue_clear(sid)
     t = term.of(sid)
     if t:
         if t.kind == "codex":
@@ -2783,6 +3069,7 @@ def web_size(d):
 
 
 def web_stop(sid):
+    _queue_clear(sid)
     t = web_term(sid)
     if t.kind == "codex":
         _let_go.add(t.sid)
@@ -2870,7 +3157,7 @@ def act(sid, action, skip, model="", effort=""):
         osa(OPEN, shlex.join([sys.executable, "-I", str(Path(term.__file__).resolve()), "attach", sid]))
         return "已在终端打开，两边可以同时用"
     if is_codex_id(sid):
-        return act_codex(sid, action, skip)
+        return act_codex(sid, action, skip, model=model, effort=effort)
     with lock:
         scan()
         hit = next(((k, dict(s)) for k, s in cache.items() if Path(k).stem == sid), None)
@@ -3071,6 +3358,7 @@ def delete(sid):
     if (TRASH / sid).exists() and not is_codex_id(sid):
         raise Fail("回收站里已有同一个对话，请先处理那一份" if WIN else "废纸篓里已有同一个对话，请先处理那一份")
     force_end(sid)
+    _queue_clear(sid)
     if isinstance(sid, str) and sid in agy_cache:
         return delete_agy(sid)
     if isinstance(sid, str) and UUID.fullmatch(sid) and (sid in codex._rows or is_codex_id(sid)):
@@ -3744,6 +4032,7 @@ def running_dirs():
     return dirs
 
 
+PHONE_JS = re.compile(r"/\*手机\*/.*?/\*完\*/", re.S)
 VENDOR = {"/vendor/xterm.js": "text/javascript", "/vendor/addon-fit.js": "text/javascript",
           "/vendor/addon-unicode11.js": "text/javascript", "/vendor/xterm.css": "text/css"}
 
@@ -3867,10 +4156,13 @@ class Handler(BaseHTTPRequestHandler):
         if u.path == "/ping" and self.allowed(False):
             return self.send(200, "claude-sessions", "text/plain")
         if u.path == "/" and self.allowed(False):
-            if WIN:
-                html = (HERE / "index.html").read_text(encoding="utf-8")
-                return self.send(200, html.replace("__TOKEN__", self.page_token()).replace("__THUMB__", self.thumb_token()).replace("__PHONE__", "1" if self.is_phone else "").replace("__PAIR_V2__", "1"), "text/html")
-            return self.send(200, (HERE / "index.html").read_text().replace("__TOKEN__", self.page_token()).replace("__THUMB__", self.thumb_token()).replace("__PHONE__", "1" if self.is_phone else "").replace("__PAIR_V2__", "1"), "text/html")
+            page = (HERE / "index.html").read_text(encoding="utf-8")
+            if self.is_phone:
+                page = page.replace("__PAIR_KEY__", hashlib.sha256(self._device_id.encode()).hexdigest())
+            else:
+                # 手机专用代码不发给电脑，保持原来的页面逐字不变。
+                page = PHONE_JS.sub("", page)
+            return self.send(200, page.replace("__TOKEN__", self.page_token()).replace("__THUMB__", self.thumb_token()).replace("__PHONE__", "1" if self.is_phone else "").replace("__PAIR_V2__", "1"), "text/html")
         if u.path in VENDOR and self.allowed(False):
             return self.send(200, (HERE / u.path[1:]).read_bytes(), VENDOR[u.path])
         if u.path == "/api/term" and self.allowed():
@@ -3879,9 +4171,13 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(200, phone.status())
         if u.path == "/api/list" and self.allowed():
             q = {k: v[0] for k, v in parse_qs(u.query).items()}
+            if self.is_phone and "more" in q:
+                with _list_lock:
+                    more = _phone_more.get(q["more"])
+                return self.send(200, {"more": more})
             data, v = shared_listing(q.get("q", ""), q.get("auto") == "1", q.get("id"), q.get("dq", ""))
-            if self.is_phone and "pending" in data.get("phone", {}):
-                data = dict(data, phone={k: val for k, val in data["phone"].items() if k != "pending"})
+            if self.is_phone:
+                return self.send(200, phone_list(data, v, q))
             if q.get("v") == v:
                 return self.send(200, {"same": True})
             return self.send(200, (list_delta(data, v, q.get("v")) if q.get("d") == "1" else None) or dict(data, v=v))
@@ -3911,12 +4207,14 @@ class Handler(BaseHTTPRequestHandler):
             try:
                 if phone.protected(q.get("path")):
                     return self.send(403, {"error": "不能查看连接资料"})
+                if q.get("dl") == "1":
+                    return self.send(200, look.download_info(q.get("path")))
                 return self.send(200, look.describe(q.get("path"), q.get("tail") == "1", q.get("known", "")))
             except disk.Problem as e:
                 return self.send(400, {"error": str(e)})
         if u.path.startswith("/file/") and self.allowed(False):  # 图片、视频标签带不了令牌，靠随机的取件号
             try:
-                return look.send(self, unquote(u.path))
+                return look.send(self, unquote(u.path), download=parse_qs(u.query).get("download") == ["1"])
             except disk.Problem as e:
                 return self.send(404, str(e), "text/plain")
         if u.path == "/api/rules" and self.allowed():
@@ -3939,6 +4237,37 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(200, studio.list_all(ensure_preview=q.get("start") == "1"))
             except studio.Problem as e:
                 return self.send(e.code, {"error": str(e)})
+        if u.path == "/api/assets" and self.allowed():
+            q = {k: v[0] for k, v in parse_qs(u.query).items()}
+            sid = q.get("id", "")
+            scan_src = None
+            if sid and UUID.fullmatch(sid):
+                kind = kind_of(sid)
+                try:
+                    p = None
+                    if kind == "codex":
+                        p = (codex._rows.get(sid) or codex.scan(blank).get(sid) or {}).get("path")
+                    elif kind == "agy":
+                        tp = agy.transcript(sid)
+                        p = str(tp) if tp.is_file() else None
+                    elif kind == "pi":
+                        p = pi.path_of(sid)
+                    elif kind == "dsh":
+                        p = dsh.path_of(sid)
+                    else:
+                        cf = claude_file(sid)
+                        p = str(cf) if cf else None
+                    if p:
+                        scan_src = (kind, p)
+                except Exception:
+                    pass
+            try:
+                return self.send(200, library.session_files(
+                    sid, tab=q.get("tab", ""), q=q.get("q", ""),
+                    scrap=q.get("scrap") == "1", titles=lib_titles(), scan_source=scan_src,
+                ))
+            except (ValueError, library.Problem) as e:
+                return self.send(400, {"error": str(e)})
         if u.path == "/api/lib" and self.allowed():
             q = {k: v[0] for k, v in parse_qs(u.query).items()}
             try:
@@ -3977,6 +4306,23 @@ class Handler(BaseHTTPRequestHandler):
         if u.path == "/api/skills" and self.allowed():
             q = {k: v[0] for k, v in parse_qs(u.query).items()}
             return self.send(200, {"skills": skills.listing(os.path.expanduser(q.get("cwd", "")), q.get("kind") or "claude")})
+        if u.path == "/api/preview/devices" and self.allowed():
+            return self.send(200, preview.list_devices(exclude_ports=(PORT,)))
+        if u.path == "/api/preview/shot" and self.allowed():
+            q = {k: v[0] for k, v in parse_qs(u.query).items()}
+            try:
+                mime, data, w, h = preview.screenshot(q.get("id", ""))
+                self.send_response(200)
+                self.send_header("Content-Type", mime)
+                self.send_header("Content-Length", str(len(data)))
+                self.send_header("Cache-Control", "no-store")
+                if w and h:
+                    self.send_header("X-Width", str(w))
+                    self.send_header("X-Height", str(h))
+                self.end_headers()
+                return self.wfile.write(data)
+            except preview.Problem as e:
+                return self.send(400, {"error": str(e)})
         if u.path == "/api/agents" and self.allowed():
             return self.send(200, {"agents": agents.public(), "found": agents.detect(), "problems": agents.problems()})
         if u.path == "/api/doc" and self.allowed():
@@ -3994,7 +4340,9 @@ class Handler(BaseHTTPRequestHandler):
             q = {k: v[0] for k, v in parse_qs(u.query).items()}
             try:
                 if u.path == "/api/chat":
-                    return self.send(200, chat(q.get("id"), q.get("epoch"), int(q.get("since") or 0)))
+                    since = 0 if self.is_phone and "before" in q else int(q.get("since") or 0)
+                    data = chat(q.get("id"), q.get("epoch"), since)
+                    return self.send(200, phone_chat(data, q) if self.is_phone else data)
                 if u.path == "/api/export":
                     return self.send(200, export_chat(q.get("id", ""), q.get("brief") == "1", q.get("carry") == "1"))
                 kind, data = image(q.get("id"), int(q["at"]), int(q["n"]))
@@ -4089,7 +4437,7 @@ class Handler(BaseHTTPRequestHandler):
         if self.path == "/api/upload":
             return self.upload()
         if self.path not in ("/api/open", "/api/new", "/api/delete", "/api/restore", "/api/purge", "/api/mark", "/api/rename", "/api/autoname", "/api/file", "/api/rules", "/api/side", "/api/side-drop", "/api/branch",
-                             "/api/say", "/api/unsay", "/api/start", "/api/key", "/api/size", "/api/stop", "/api/model", "/api/origin", "/api/doc", "/api/doc-delete", "/api/dirs", "/api/disk", "/api/place", "/api/paths", "/api/agents", "/api/lib", "/api/studio", "/api/worktree", "/api/shell", "/api/lost", "/api/seen", "/api/nap", "/api/prefs", "/api/phone", "/api/answer"):
+                             "/api/say", "/api/unsay", "/api/unqueue", "/api/recall", "/api/doc-pin", "/api/doc-folder", "/api/doc-import", "/api/preview", "/api/start", "/api/key", "/api/size", "/api/stop", "/api/model", "/api/origin", "/api/doc", "/api/doc-delete", "/api/dirs", "/api/disk", "/api/place", "/api/paths", "/api/agents", "/api/lib", "/api/studio", "/api/worktree", "/api/shell", "/api/lost", "/api/seen", "/api/nap", "/api/prefs", "/api/phone", "/api/answer"):
             return self.send(404, {"error": "不可用"})
         try:
             if WIN:
@@ -4144,19 +4492,27 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(200, prefs.update(d.get("set"), seed=d.get("seed") is True))
             if self.path == "/api/answer":
                 return self.send(200, {"message": answer(d, self.is_phone)})
+            if self.path == "/api/preview":
+                return self.send(200, preview.act(d, save_file_fn=lambda name, data: _save_branch_file(name, data, is_image=True)))
             if self.path == "/api/phone":
                 return self.send(200, phone.action(d))
             if self.path == "/api/say":
-                at = say(d.get("id"), d.get("text"), d.get("skip") is True, d.get("files"), d.get("now") is True)
+                at = say(d.get("id"), d.get("text"), d.get("skip") is True, d.get("files"), d.get("now") is True, meta=d if "files_meta" in d else None)
+                if isinstance(at,dict): return self.send(200,at)
                 held = at in queued_now
                 queued_now.discard(at)
                 return self.send(200, {"id": at, **({"held": True} if held else {})})
             if self.path == "/api/unsay":
                 return self.send(200, unsay(d))
+            if self.path == "/api/unqueue":
+                return self.send(200, unqueue(d.get("id"), d.get("qid")))
+            if self.path == "/api/recall":
+                return self.send(200, recall(d.get("id")))
             if self.path == "/api/start":
                 return self.send(200, {"id": web_new(d.get("cwd"), d.get("text"), d.get("skip") is True, d.get("files"), d.get("model") or "", d.get("kind") or "claude", d.get("effort") or "")})
             if self.path == "/api/side":
-                return self.send(200, {"id": side_new(d.get("id"))})
+                _sid = side_new(d.get("id"), d.get("kind") or "", d.get("side_id") or "", d.get("force_new") is True)
+                return self.send(200, {"id": _sid, "kind": (side.of(_sid) or {}).get("kind") or ""})
             if self.path == "/api/branch":
                 return self.send(200, branch_chat(d.get("id"), d.get("at"), d.get("mode")))
             if self.path == "/api/file":
@@ -4168,9 +4524,26 @@ class Handler(BaseHTTPRequestHandler):
             if self.path == "/api/autoname":
                 return self.send(200, {"name": naming.suggest(*whole_chat(d.get("id")))})
             if self.path == "/api/doc":
-                return self.send(200, docs.save(d.get("id"), d.get("text"), d.get("base")))
+                return self.send(200, docs.save(d.get("id"), d.get("text"), d.get("base"), d.get("folder") or ""))
             if self.path == "/api/doc-delete":
                 return self.send(200, {"message": docs.delete(d.get("id"))})
+            if self.path == "/api/doc-pin":
+                return self.send(200, {"message": docs.pin(d.get("id"), d.get("on") is True)})
+            if self.path == "/api/doc-folder":
+                do = d.get("do")
+                if do == "create":
+                    return self.send(200, {"folder": docs.folder_create(d.get("name"), d.get("parent") or "")})
+                if do == "rename":
+                    return self.send(200, {"message": docs.folder_rename(d.get("id"), d.get("name"))})
+                if do == "delete":
+                    return self.send(200, {"message": docs.folder_delete(d.get("id"))})
+                if do in ("move-doc", "move_doc"):
+                    return self.send(200, {"message": docs.move_doc(d.get("id"), d.get("folder") or "")})
+                if do in ("move-folder", "move_folder"):
+                    return self.send(200, {"message": docs.move_folder(d.get("id"), d.get("parent") or "")})
+                raise Fail("请求无效")
+            if self.path == "/api/doc-import":
+                return self.send(200, docs.import_docs(d.get("files") or d.get("items"), d.get("folder") or ""))
             if self.path == "/api/dirs":
                 return self.send(200, {"dirs": disk.many(d.get("paths"), d.get("hidden") is True)})
             if self.path == "/api/paths":
@@ -4207,7 +4580,7 @@ class Handler(BaseHTTPRequestHandler):
             if self.path == "/api/open":
                 drop_lost(d.get("id"))
             self.send(200, {"message": msg})
-        except (Fail, branch.Problem, docs.Missing, disk.Problem, naming.Problem, rules.Problem, agents.Problem, library.Problem, studio.Problem, gitview.Problem, nap.Problem, prefs.Problem, unread.Problem, phone.Problem) as e:
+        except (Fail, branch.Problem, docs.Missing, disk.Problem, naming.Problem, rules.Problem, agents.Problem, library.Problem, studio.Problem, gitview.Problem, nap.Problem, prefs.Problem, unread.Problem, phone.Problem, preview.Problem) as e:
             self.send(getattr(e, "code", 400), {"error": str(e)})
         except OSError as e:
             self.send(400, {"error": f"操作失败：{e.strerror or e}"})
@@ -4227,6 +4600,8 @@ if __name__ == "__main__":
             agy_cache.update(saved["agy"])
             pi_cache.update(saved.get("pi") or {})
             dsh_cache.update(saved.get("dsh") or {})
+            for s in (*cache.values(), *agy_cache.values(), *pi_cache.values(), *dsh_cache.values()):
+                docs.backfill(s)
     except (OSError, ValueError, KeyError):
         pass
     try:

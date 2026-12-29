@@ -37,3 +37,41 @@ for(const [d,want] of cases){
 assert(delta>200&&full>20);assert.equal(whole({same:true}).same,true);
 assert.equal(whole({delta:"不存在",put:[],drop:[],set:{},del:[]}),null);
 console.log(`OK 差异 ${delta} 次，整份 ${full} 次，对不上改要整份 ${refetch} 次`);
+
+// 首屏没补完不能拿来拼差异；重开只用同一台设备的完整底稿。
+const mobile=html.slice(html.indexOf("const pairKey="),html.indexOf("// 完整显示、展开"));
+function phone(storage,api){
+  const win={fetch:async(status,access)=>({status,headers:new Map(access?[["X-Access",access]]:[])})},ui={value:"",checked:false};
+  const run=new Function("window","localStorage","api","ui",`
+    let seq=1,last="",docFind="",view="",page="",inside=false,ft=null;
+    const PHONE=true,$=()=>ui,document={hidden:false},requestAnimationFrame=f=>f();
+    ${html.slice(at,end)}
+    ${mobile}
+    return {read:show=>phoneList(seq,false,d=>{last=d.v;show(d)}),save:d=>saveList(wholeList(d)),base:()=>listBase,ui};
+  `);
+  return {...run(win,storage,api,ui),win};
+}
+(async()=>{
+  const storage={removeItem(k){delete this[k]}},head=()=>({v:"m1-v",rows:[{id:"a"}],tail:[{id:"b"}]});
+  let drawn=false;
+  const cold=phone(storage,url=>{
+    if(url.includes("&first=1"))return head();
+    assert(drawn);assert(!cold.base());assert(!storage.ccdeskList);
+    return {more:[{reply:"回答"}]};
+  });
+  cold.save(await cold.read(d=>{drawn=true;assert.equal(d.rows.length,2);d.rows[0].title="临时改动"}));
+  drawn=false;
+  const warm=phone(storage,url=>{assert(drawn);assert(url.endsWith("&v=m1-v"));return {same:true}});
+  assert((await warm.read(d=>{drawn=true;assert.deepEqual(d.rows,[{id:"a"},{id:"b",reply:"回答"}])})).same);
+  const race=phone({},url=>{if(!url.includes("more="))return head();race.ui.value="新搜索";return {more:[{}]}});
+  assert.equal(await race.read(()=>{}),undefined);
+  const other=phone({...storage,ccdeskList:storage.ccdeskList.replace("__PAIR_KEY__","另一台")},url=>{assert(url.endsWith("&first=1"));return {v:"v2",rows:[]}});
+  await other.read(()=>assert.fail("不应读到另一台的列表"));
+  storage.ccdeskList="旧缓存";
+  for(const access of ["view","verify","enroll"]){await warm.win.fetch(403,access);assert(storage.ccdeskList,"只是不让操作，缓存要留着")}
+  for(const code of [401,403]){
+    storage.ccdeskList="旧缓存";await warm.win.fetch(code);assert(!storage.ccdeskList);
+    warm.save({v:"v3",rows:[]});assert(!storage.ccdeskList);
+  }
+  console.log("OK 首屏、补齐、搜索抢先、缓存隔离及清理");
+})().catch(e=>{console.error(e);process.exitCode=1});

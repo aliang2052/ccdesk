@@ -47,11 +47,13 @@ RUNTIME_PY = (
     "pi.py",
     "plat.py",
     "prefs.py",
+    "preview.py",
     "qr.py",
     "remote.py",
     "rules.py",
     "screen.py",
     "server.py",
+    "studio.py", "studio_cli.py", "studio_srv.py",
     "share.py",
     "side.py",
     "sizes.py",
@@ -245,6 +247,8 @@ def build(repo: Path, out_path: Path | None = None, python_zip: Path | None = No
     check_local_imports(repo)
 
     runtime_files = list(RUNTIME_PY) + list(RUNTIME_ASSETS)
+    runtime_files.extend(sorted(f.relative_to(repo).as_posix() for f in (repo / "studio_kit").rglob("*")
+                                if f.is_file() and not f.is_symlink() and f.suffix in {".py", ".html", ".js", ".css", ".json"}))
     for rel in runtime_files:
         if not (repo / rel).is_file():
             raise FileNotFoundError(f"缺少运行文件：{rel}")

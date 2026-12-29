@@ -90,6 +90,8 @@ _total = 0
 _last_done = 0.0
 _started_at = 0.0
 _schema_ready = set()
+_sess_cnt_lock = threading.Lock()
+_sess_cnt_cache = {"at": 0.0, "data": {}}
 
 
 class Problem(Exception):
@@ -1630,6 +1632,7 @@ def act(d, known_dirs=(), session_info=None, db_path=None):
 
         raise Problem("不支持的操作")
     finally:
+        _invalidate_session_counts()
         conn.close()
 
 
@@ -1917,6 +1920,129 @@ def query(tab="", q="", cwd="", set_id=None, scrap=False, group="project", at=0,
         "sets": sets_out,
         "scan": scan_info,
     }
+
+
+def _invalidate_session_counts():
+    with _sess_cnt_lock:
+        _sess_cnt_cache["at"] = 0.0
+
+
+def session_counts(db_path=None):
+    """每个对话产生的资产数量（非隐藏、非过程或已收藏），用于对话顶部徽章。"""
+    if db_path is None:
+        with _sess_cnt_lock:
+            if time.time() - _sess_cnt_cache["at"] < 4.0 and _sess_cnt_cache["data"] is not None:
+                return dict(_sess_cnt_cache["data"])
+    conn = _connect(db_path)
+    try:
+        rows = conn.execute(
+            "SELECT u.sid, COUNT(DISTINCT u.fid) FROM ("
+            "  SELECT f.sid AS sid, f.id AS fid FROM files f WHERE f.hidden=0 AND (f.scrap=0 OR f.mine=1) AND f.sid<>''"
+            "  UNION "
+            "  SELECT fs.sid AS sid, f.id AS fid FROM file_sessions fs JOIN files f ON f.id=fs.file_id"
+            "  WHERE f.hidden=0 AND (f.scrap=0 OR f.mine=1) AND fs.sid<>''"
+            ") u GROUP BY u.sid"
+        ).fetchall()
+        out = {r[0]: int(r[1]) for r in rows if r[0] and r[1]}
+    except sqlite3.Error:
+        out = {}
+    finally:
+        conn.close()
+    if db_path is None:
+        with _sess_cnt_lock:
+            _sess_cnt_cache["at"] = time.time()
+            _sess_cnt_cache["data"] = out
+    return dict(out)
+
+
+def session_files(sid, tab="", q="", scrap=False, titles=None, scan_source=None, db_path=None):
+    """查询指定对话产生的全部资产；如传入 scan_source=(kind, log_path)，先增量扫描该对话记录。"""
+    sid = (sid or "").strip()
+    if not sid:
+        raise Problem("对话编号无效")
+    titles = titles or {}
+    tab = tab if tab in TABS else ""
+    words = [w for w in (q or "").strip().lower().split() if w]
+
+    conn = _connect(db_path)
+    try:
+        rules_ver = _get_meta_int(conn, "rules_version", 0)
+        if rules_ver != RULES_VERSION:
+            _apply_rules(conn)
+        if scan_source and len(scan_source) == 2:
+            s_kind, s_path = scan_source
+            if s_kind and s_path and os.path.isfile(str(s_path)):
+                try:
+                    now_ts = int(time.time())
+                    agy_cwds = _load_agy_cwds() if s_kind == "agy" else {}
+                    codex_cwds = _load_codex_cwds() if s_kind == "codex" else {}
+                    if _scan_one_source(conn, s_kind, sid, str(s_path), agy_cwds, codex_cwds, now_ts):
+                        conn.commit()
+                        _invalidate_session_counts()
+                except Exception:
+                    pass
+
+        base_sql = "f.hidden=0 AND (f.sid=? OR EXISTS (SELECT 1 FROM file_sessions fs WHERE fs.file_id=f.id AND fs.sid=?))"
+        all_rows = conn.execute(
+            f"SELECT f.id, f.name, f.path, f.ext, f.type, f.size, f.ts, f.mtime, "
+            f"       f.cwd, f.sid, f.kind, f.mine, f.scrap, f.missing "
+            f"FROM files f WHERE {base_sql} ORDER BY f.ts DESC, f.id DESC",
+            (sid, sid),
+        ).fetchall()
+
+        # 实时核验存在性（单对话一般几十个文件以内，极快）
+        changed_miss = []
+        checked = []
+        for r in all_rows:
+            fid, name, path, ext, ftype, size, ts, mtime, f_cwd, f_sid, kind, mine, is_scrap, missing = r
+            now_miss = 0 if os.path.exists(path) else 1
+            if now_miss != int(missing):
+                changed_miss.append((now_miss, fid))
+            checked.append((fid, name, path, ext, ftype, size, ts, mtime, f_cwd, f_sid, kind, mine, is_scrap, now_miss))
+        if changed_miss:
+            conn.executemany("UPDATE files SET missing=? WHERE id=?", changed_miss)
+            conn.commit()
+
+        if words:
+            def _hit(r):
+                hay = f"{r[1]}\n{short_path(r[8])}\n{r[2]}".lower()
+                return all(w in hay for w in words)
+            checked = [r for r in checked if _hit(r)]
+
+        counts = {"scrap": 0, "all": 0, "mine": 0, "image": 0, "sheet": 0, "doc": 0, "slide": 0, "web": 0, "media": 0, "pkg": 0}
+        for r in checked:
+            is_scrap, mine, ftype = bool(r[12]), bool(r[11]), r[4]
+            if is_scrap and not mine:
+                counts["scrap"] += 1
+            if scrap or not is_scrap or mine:
+                counts["all"] += 1
+                if mine:
+                    counts["mine"] += 1
+                if ftype in counts:
+                    counts[ftype] += 1
+
+        filtered = []
+        for r in checked:
+            is_scrap, mine, ftype = bool(r[12]), bool(r[11]), r[4]
+            if not scrap and is_scrap and not mine:
+                continue
+            if tab == "mine" and not mine:
+                continue
+            if tab and tab not in ("all", "mine") and ftype != tab:
+                continue
+            filtered.append(r)
+
+        need_ids = {r[0] for r in filtered}
+        file_sets = {}
+        if need_ids:
+            id_q = ",".join("?" * len(need_ids))
+            for sid_, fid in conn.execute(f"SELECT set_id, file_id FROM set_items WHERE file_id IN ({id_q})", tuple(need_ids)):
+                file_sets.setdefault(fid, []).append(sid_)
+    finally:
+        conn.close()
+
+    items = [_pack_item(r, titles, file_sets) for r in filtered]
+    return {"sid": sid, "items": items, "total": len(items), "counts": counts}
 
 
 def thumb(file_id, db_path=None):

@@ -45,7 +45,7 @@ object PairingClient {
         data object Failed : RelayFetchResult()
     }
 
-    private data class HttpResponse(val status: Int, val body: String)
+    internal data class HttpResponse(val status: Int, val body: String)
 
     /**
      * Executes PROTOCOL.md §3 steps 2–5 over LAN:
@@ -326,7 +326,7 @@ object PairingClient {
         return out
     }
 
-    private fun extractErrorString(body: String): String? {
+    internal fun extractErrorString(body: String): String? {
         return try {
             val obj = MiniJson.parseObject(body)
             (obj["error"] as? String)?.trim()?.takeIf { it.isNotEmpty() }
@@ -357,7 +357,7 @@ object PairingClient {
      * Uses `Connection: close` and supports both Content-Length and chunked responses.
      */
     @Throws(IOException::class)
-    private fun httpsJsonRequest(
+    internal fun httpsJsonRequest(
         address: HostPort,
         method: String,
         path: String,
