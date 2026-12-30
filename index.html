@@ -3833,7 +3833,7 @@ async function unsay(x){
   try{await api("/api/unsay",{id:x.id,...pack(x),rest});
     const y=sent.find(y=>y===x||y.id===x.id&&y.at===x.at&&y.text===x.text);
     if(view===x.id)putSentBack(y||x);else{sent=sent.filter(z=>z!==y);saveSent();draft(x.id,[draft(x.id),x.text].filter(Boolean).join("\n"));store[x.id]=[...held(x.id),...(x.files||[])]}
-    toast("已撤回，放回输入框了")}
+    if(view!==x.id)toast("已撤回，放回那个对话的输入框了")}
   catch(e){for(const y of sent)if(y.id===x.id&&y.at===x.at)delete y.undoing;if(view===x.id)showSending();toast(e.message,true)}}
 function dropSent(x){sent=sent.filter(y=>y!==x);saveSent();showSending();composer()}
 let recalling=false;
@@ -3881,7 +3881,6 @@ async function recallActive(explicitText=null,explicitFiles=null,sentItem=null){
       const len=tx.value.length;try{tx.setSelectionRange(len,len)}catch{}
       showSending();composer();refreshBars();
     }
-    toast(r.message||"已中断执行并撤回，内容已放回输入框");
     if(id===view)pull();
   }catch(e){toast(e.message,true);if(id===view)pull()}
   finally{recalling=false}
@@ -3895,7 +3894,6 @@ async function sendQueuedNow(q){
     await api("/api/queue-now",{id,qid:q.qid});
     if(view===id){
       chatQueue=chatQueue.filter(x=>x.qid!==q.qid);
-      toast("已提交到当前终端");
     }
   }catch(e){toast(e.message,true)}
   finally{
@@ -3921,9 +3919,6 @@ async function recallQueued(q,putBack=true){
         showFiles(id);
       }
       $("#text").focus();
-      toast("已撤回，内容已放回输入框");
-    }else{
-      toast("已取消排队");
     }
     showSending();composer();
   }catch(e){toast(e.message,true);pull()}
@@ -6792,7 +6787,7 @@ function tickBox(){const l=el("label"),c=el("input");c.type="checkbox";c.checked
 async function noteOut(run){await saveNote();const n=note;if(!n?.path)return toast("先写点内容",true);run(n)}
 const noteCarry=id=>async()=>{if(note&&(note.id||"new")===id){await saveNote();if(!note?.path)throw Error("先写点内容");return noteFile(note)}return noteFile(await api("/api/doc?id="+id))};
 const noteFresh=()=>noteOut(n=>{setDocFull(false);store.new=[...held("new").filter(f=>f.path!==n.path),noteFile(n)];fresh(newAt())});
-const noteAttach=()=>noteOut(n=>{setDocFull(false);store[view]=held(view).filter(f=>f.path!==n.path);attach(view,[noteFile(n)]);toast("已加到输入框，写上要做什么再发送");$("#text").focus()});
+const noteAttach=()=>noteOut(n=>{setDocFull(false);store[view]=held(view).filter(f=>f.path!==n.path);attach(view,[noteFile(n)]);$("#text").focus()});
 const noteMenu=()=>{const meta=note?.id?notes.find(x=>x.id===note.id):null,mv=meta?docMoveOptions(meta):[];return[["带着它新开对话",noteFresh],note?.id&&["下载文档",()=>noteOut(n=>downloadFile(n.path,noteTitle(n.text)+".md"))],meta&&[meta.pin?"取消置顶":"置顶",()=>pinDoc(meta.id,!meta.pin)],mv.length&&["移动到…",()=>popMenu(popEv,mv)],["插入图片或文件…",pickPic],!PHONE&&note?.id&&["在"+FM()+"中显示",()=>diskDo("reveal",note.path)],note?.id&&["复制路径",()=>copyText(note.path,"已复制路径")],["删除",dropNote,true]].filter(Boolean)};
 /* 这篇文档在哪些对话里用过，最近有动静的在前。旧后台不给 used，就没有“继续” */
 const docUsed=id=>(notes.find(n=>n.id===id)?.used||[]).map(allRowOf).filter(r=>r&&!r.side&&!r.trashed).sort((a,b)=>a.ts<b.ts?1:-1);
