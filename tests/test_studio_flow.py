@@ -300,12 +300,19 @@ class FlowTest(unittest.TestCase):
         self.assertEqual((r["title"], Path(r["engineDir"]).name, r["phase"], r["legacy"]), ("重做版", "剪辑工程_重做版", "edit", True))
         self.assertEqual(Path(studio.resolve_project(p["id"])["engineDir"]).name, "工程")
 
+    def test_06_picker_script(self):
+        self.assertIn('src="pick.js"', self.web(self.make("第6期")[1]["id"], "/studio/")[1])
+
     def test_06_picker_category(self):
         """从某一类点进动效窗，要停在那一类；原文变了这里会提醒。"""
         import studio_srv
+        rules = studio.rules_dir()
+        generator = rules / "02_代码工程模板" / "tools" / "storyboard" / "make_storyboard.py"
+        sample = rules / "样表_分镜表和播放器" / "播放器" / "fxlib.html"
+        if not generator.exists() and not sample.exists():
+            self.skipTest("未安装外部动效库面板，跳过分类定位检查")
         html = studio_srv._get_fxlib_html().decode("utf-8")
         self.assertIn("sel.filter((s) => s.k === m.cat)[m.nth || 0]", html)
-        self.assertIn('src="pick.js"', self.web(self.make("第6期")[1]["id"], "/studio/")[1])
 
 
 if __name__ == "__main__":
