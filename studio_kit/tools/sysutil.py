@@ -83,6 +83,35 @@ def pick_folder(start) -> str:
     return "" if r.returncode else out.rstrip("\r\n")
 
 
+_FILES_MAC = '''on run argv
+tell me to activate
+set L to choose file with prompt "选择音乐，可以按住 ⌘ 多选" of type {"public.audio"} default location (POSIX file (item 1 of argv)) with multiple selections allowed
+set R to ""
+repeat with f in L
+set R to R & POSIX path of f & linefeed
+end repeat
+return R
+end run'''
+
+_FILES_TK = '''import sys, tkinter as tk
+from tkinter import filedialog
+r = tk.Tk(); r.withdraw(); r.attributes("-topmost", True); r.update()
+L = filedialog.askopenfilenames(parent=r, title="选择音乐", initialdir=sys.argv[1], filetypes=[("音频", "*.mp3 *.wav *.m4a *.aac *.flac *.aif *.aiff *.ogg")])
+sys.stdout.buffer.write("\\n".join(L).encode("utf-8"))'''
+
+
+def pick_audio(start) -> list[str]:
+    """弹出系统选文件窗口，可多选；用户取消返回空列表。"""
+    cmd = [sys.executable, "-c", _FILES_TK, str(start)] if WIN else ["osascript", "-e", _FILES_MAC, str(start)]
+    r = subprocess.run(cmd, capture_output=True, **QUIET)
+    if r.returncode:
+        err = r.stderr.decode("utf-8", "replace")
+        if "-128" in err:
+            return []
+        raise RuntimeError(err.strip()[-160:])
+    return [x for x in r.stdout.decode("utf-8", "replace").splitlines() if x]
+
+
 def low_priority(cmd: list[str]) -> tuple[list[str], dict]:
     """低优先级执行导出，避免卡顿前台预览。"""
     if WIN:

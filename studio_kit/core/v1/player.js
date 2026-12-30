@@ -10,16 +10,24 @@
     catch (e) { ctx.reset(); if (drawErr !== e.message) { drawErr = e.message; warnEl.style.display = 'block'; warnEl.textContent = '这一镜画不出来，撤销刚才的修改试试：' + e.message; } }
     E.syncVideos(clock);
   }
-  function seek(t) { tCur = E.clamp(t, 0, DUR - 1 / FPS); au.currentTime = tCur; if (!playing) { E.setMode('seek'); draw(tCur); setTimeout(() => !playing && draw(tCur), 120); setTimeout(() => !playing && draw(tCur), 400); } ui(); }
+  // 拖时间轴时一秒会来几十上百次：每次屏幕刷新最多画一遍，声音等手停下再定位（播放时 play 会按 tCur 重新对准）；补画的两遍也只留最后一次的
+  let drew = false, need = false, late = [];
+  const paintSeek = () => { drew = true; need = false; draw(tCur); ui(); };
+  function seek(t) {
+    tCur = E.clamp(t, 0, DUR - 1 / FPS); if (playing) { au.currentTime = tCur; return ui(); }
+    E.setMode('seek'); late.forEach(clearTimeout); const again = () => !playing && !exporting && draw(tCur);
+    late = [setTimeout(() => { if (!playing) au.currentTime = tCur; again(); }, 120), setTimeout(again, 400)];
+    if (drew) need = true; else paintSeek();
+  }
   function play(a, b) { range = b ? [a, b] : null; if (range) tCur = a; if (tCur >= DUR - .05) tCur = 0; au.currentTime = tCur; playing = true; E.setMode('play'); au.play().catch(() => {}); ui(); }
   function pause() { if (!playing) return; playing = false; range = null; au.pause(); E.setMode('seek'); tCur = Math.min(au.currentTime, DUR - 1 / FPS); draw(tCur); ui(); }
   function loop() {
-    if (playing) {
+    drew = false; if (playing) {
       tCur = Math.min(au.currentTime, DUR); const v = E.shownTime('aroll');
       if (range && tCur >= range[1]) { const [a] = range; pause(); seek(a); }
       else if (au.ended || tCur >= DUR) { pause(); if (loopPlay) { seek(0); play(); } }
       else { draw(v !== null && Math.abs(v - tCur) < .12 ? v : tCur, tCur); ui(); }      // 画面跟着口播真正显示的那一帧走，切镜头不会差一帧
-    } else if (!exporting && E.busy()) draw(tCur);
+    } else if (!exporting) { if (need) paintSeek(); else if (E.busy()) { drew = true; draw(tCur); } }
     requestAnimationFrame(loop);
   }
   window.renderAt = async t => {                 // 导出和截图：等视频全部跳到位再画最终一遍；画不出来直接报错

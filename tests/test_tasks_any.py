@@ -99,6 +99,16 @@ class AnyParent(unittest.TestCase):
             cand = [(B, "agy", "2026-12-26T10:00:20Z", "检查后端代码里有没有漏洞"), (C, "agy", "2026-12-26T11:00:00Z", "检查后端代码里有没有漏洞")]
             self.assertEqual(tasks.match_history(A, p, cand, {}, fam=fam), {B: "agy"}, fam)
 
+    def test_codex_subagent_done_while_still_open(self):
+        """Codex 干完活不会马上关掉子 Agent：还开着也要算已完成。"""
+        info = {"first": "", "start": "2026-01-01T00:00:00Z", "at": "2026-01-01T00:00:09Z", "now": "", "last": "42", "lines": [], "interrupted": False}
+        for status, live, want in (("idle", {S: {}}, "done"), ("busy", {S: {}}, "run"), ("busy", {}, "run"), ("idle", {}, "done"), ("", {S: {}}, "run")):
+            with mock.patch.object(tasks.codex, "subagents", side_effect=lambda p: [{"id": S}] if p == A else []), \
+                    mock.patch.object(tasks.codex, "status", return_value=status), \
+                    mock.patch.object(tasks, "_get_cached_chat"), mock.patch.object(tasks, "_extract_from_chat", return_value=info):
+                got = tasks._codex_subagent_items(A, True, live, None, None, 0)
+            self.assertEqual([x["state"] for x in got], [want], (status, bool(live)))
+
 
 if __name__ == "__main__":
     unittest.main()

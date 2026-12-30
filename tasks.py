@@ -1057,8 +1057,9 @@ def _codex_subagent_items(parent_sid, parent_running, live_codex, chat_cls, agy_
         c = _get_cached_chat(sid, "codex", None, chat_cls, agy_chat_cls, sidechain=False)
         info = _extract_from_chat(c)
         in_live = sid in live_codex
-        busy = codex.status(sid) == "busy"
-        if in_live or (parent_running and busy):
+        st = codex.status(sid)
+        busy = st == "busy"
+        if (busy and (in_live or parent_running)) or (in_live and not st):  # Codex 干完活不会马上关掉子 Agent，开着不等于在跑
             state = "run"
         elif busy or info["interrupted"]:
             state = "stop"

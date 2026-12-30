@@ -5,6 +5,7 @@
 - 全局单槽导出队列 + 完整快照（edits.json + scenes.js + data.js + audio.json + project.json + 素材指纹）"""
 import base64
 import collections
+import hashlib
 import html as html_lib
 import http.server
 import io
@@ -26,7 +27,7 @@ if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
 
 import studio
-from studio_kit.tools import audio_mix, stale_check, sysutil
+from studio_kit.tools import audio_mix, media, stale_check, sysutil, undo_one
 
 PORT = int(os.environ.get("CS_STUDIO_PORT", "47824"))
 CCDESK_PORT = int(os.environ.get("CS_PORT", "47821"))
@@ -36,11 +37,12 @@ STUDIO_UI_DIR = HERE / "studio_kit" / "ui"
 STUDIO_CORE_DIR = HERE / "studio_kit" / "core"
 EXPORT_SCRIPT = HERE / "studio_kit" / "tools" / "export.py"
 
-UI_FILES = {"editor.css", "editor.js", "timeline.js", "marks.js", "fxpanel.js", "fontpick.js", "theme.js"}
+UI_FILES = {"editor.css", "editor.js", "timeline.js", "marks.js", "pick.js", "bgm.js", "fxpanel.js", "fontpick.js", "theme.js"}
 CORE_FILES = {"engine.js", "common.js", "fx.js", "fxscan.js", "fonts.js", "edits.js", "player.js", "hd.js"}
 SNAPSHOT_FILES = {"scenes.js", "data.js", "sources.js", "assets.js", "audio.json", "project.json", "links.js", "接口.js"}
 
 KEYS = {"rev", "texts", "theme", "colors", "subs", "subStyle", "markers", "audio", "fx", "base", "colorsLight", "fonts"}
+LAYER = ("texts", "theme", "colors", "colorsLight", "base", "subs", "subStyle", "audio", "fx", "fonts")
 BLANK = dict(rev=0, texts={}, theme="", colors={}, subs={}, subStyle={}, markers=[], audio={}, fx={}, base="", colorsLight={}, fonts={})
 MKEYS = {"id", "t", "end", "x", "y", "w", "h", "shapes", "shot", "text", "color", "files", "shot_img", "done", "reply", "created", "doneAt", "status", "statusAt", "note", "source"}
 STAT_FIELDS = ("status", "statusAt", "note", "reply", "done", "doneAt")
@@ -224,9 +226,11 @@ class ProjectCtx:
         )
         base_audio = {t["id"]: t for t in audio_mix.tracks(eng)}
         for k, e in d["audio"].items():
-            need(k in base_audio and isinstance(e, dict) and set(e) <= set(audio_mix.FIELDS), "音轨格式不对")
-            t = {**base_audio[k], **e}
-            need(all(num(t[x]) for x in ("start", "offset", "dur", "volume", "fadeIn", "fadeOut")) and isinstance(t.get("mute", False), bool), "音轨数值不对")
+            b = k if k in base_audio else audio_mix.base_id(k)
+            need(b in base_audio and isinstance(e, dict) and set(e) <= set(audio_mix.FIELDS), "音轨格式不对")
+            need(b == k or {"start", "offset", "dur"} <= set(e), "分割出来的音轨缺少起止时间")
+            t = {**base_audio[b], **e}
+            need(all(num(t[x]) for x in ("start", "offset", "dur", "volume", "fadeIn", "fadeOut")) and isinstance(t.get("mute", False), bool) and isinstance(t.get("cut", False), bool), "音轨数值不对")
             need(
                 t["start"] >= 0 and t["offset"] >= 0 and t["dur"] > 0 and t["offset"] + t["dur"] <= t["len"] + 0.01
                 and -60 <= t["volume"] <= 24 and 0 <= t["fadeIn"] <= 30 and 0 <= t["fadeOut"] <= 30,
@@ -234,21 +238,275 @@ class ProjectCtx:
             )
         return d
 
-    def snapshot(self, d: dict, name: str = "", include_code: bool = False) -> str:
+    @staticmethod
+    def base_files(eng: Path) -> list[str]:
+        """AI 会改的底稿：公共的几份，加上 project.json 里声明的本期脚本。"""
+        names = {"scenes.js", "data.js", "audio.json", "project.json", "sources.js", "assets.js", "links.js"}
+        try:
+            for s in json.loads((eng / "project.json").read_text(encoding="utf-8")).get("scripts") or []:
+                if isinstance(s, str) and s.endswith(".js"):
+                    sysutil.safe_subpath(eng, s)
+                    names.add(s)
+        except (OSError, ValueError, AttributeError):
+            pass
+        return sorted(names)
+
+    @staticmethod
+    def mix_file(eng: Path) -> Path | None:
+        try:
+            p = sysutil.safe_subpath(eng, json.loads((eng / "project.json").read_text(encoding="utf-8")).get("audio") or "")
+            return p if p.is_file() else None
+        except (OSError, ValueError, AttributeError):
+            return None
+
+    def keep_mix(self, eng: Path) -> dict | None:
+        """成片总音轨单独留一份，内容相同只存一次。"""
+        src = self.mix_file(eng)
+        if not src:
+            return None
+        h = hashlib.sha1(src.read_bytes()).hexdigest()[:16]
+        box = eng / "历史" / "声音"
+        box.mkdir(parents=True, exist_ok=True)
+        dst = box / f"{h}{src.suffix}"
+        if not dst.is_file():
+            tmp = dst.with_name(f".{h}.{os.getpid()}.tmp")
+            shutil.copy2(src, tmp)
+            sysutil.atomic_replace(tmp, dst)
+        os.utime(dst)
+        for f in sorted(box.glob("[0-9a-f]*"), key=lambda x: x.stat().st_mtime)[:-30]:
+            f.unlink(missing_ok=True)
+        return dict(rel=src.relative_to(eng.resolve()).as_posix(), keep=dst.name)
+
+    # ───────── 退回某一条意见 ─────────
+    # AI 接单时留一份“前”、改完时留一份“后”，两份的差别就是这一条的改动。
+    # 处理期间用户自己也可能在调：was-<编号>.json 是“改之前”的修改层，用户每存一次就把他的改动也搬上去，这样差别里只剩 AI 改的。
+
+    @staticmethod
+    def was_file(eng: Path, mid: str) -> Path:
+        need(bool(re.fullmatch(r"[\w-]{1,40}", mid)), "标记编号不对")
+        return eng / "历史" / f"was-{mid}.json"
+
+    @staticmethod
+    def carry_user(eng: Path, cur: dict, doc: dict) -> None:
+        a, b = {k: doc[k] for k in LAYER}, {k: cur[k] for k in LAYER}
+        if a == b:
+            return
+        for f in (eng / "历史").glob("was-*.json"):
+            try:
+                _dump(f, undo_one.layer(a, b, json.loads(f.read_text(encoding="utf-8")), force=True))
+            except (OSError, ValueError):
+                f.unlink(missing_ok=True)
+
+    @staticmethod
+    def _saves(eng: Path) -> list[dict]:
+        out = []
+        for f in (eng / "历史").glob("*-存档-*.json"):
+            try:
+                j = json.loads(f.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                continue
+            if isinstance(j, dict) and j.get("code"):
+                out.append({**j, "file": f.name})
+        return sorted(out, key=lambda j: j["time"])
+
+    @staticmethod
+    def _span(saves: list[dict], m: dict, now: dict) -> tuple[dict, dict] | None:
+        """这条意见的（改之前，改完后）。老记录没留“后”的，用改完之后最近的一份存档代替，标上 rough。"""
+        a = next((j for j in reversed(saves) if j.get("name") == f"AI处理标记{m['id']}前自动备份"), None)
+        if not a:
+            return None
+        z = next((j for j in reversed(saves) if j.get("name") == f"AI处理标记{m['id']}后自动备份" and j["time"] >= a["time"]), None)
+        return a, z or {**next((j for j in saves if j["time"] > a["time"] and j["time"] >= (m.get("doneAt") or 0)), now), "rough": True}
+
+    @staticmethod
+    def _pull(a: dict, z: dict, code: dict) -> dict:
+        """从 code 里抽掉 a→z 的改动，返回变了的文件；碰到同一处抛 Clash。"""
+        out = {}
+        for fn, was in a["code"].items():
+            done, now = z["code"].get(fn), code.get(fn)
+            if done is None or done == was:
+                continue
+            if now is None:
+                raise undo_one.Clash(f"{fn} 不见了")
+            new = undo_one.text(was, done, now)
+            if new == now:
+                continue
+            if fn.endswith(".json"):
+                try:
+                    json.loads(new)
+                except ValueError:
+                    raise undo_one.Clash(f"{fn} 合不起来")
+            out[fn] = new
+        rest = "\n".join(v for k, v in {**code, **out}.items() if k.endswith(".js"))
+        for fn, new in out.items():
+            if fn.endswith(".js") and (lost := undo_one.lost_names(code[fn], new, rest)):
+                raise undo_one.Clash(f"后面的画面还在用 {lost[0]}")
+        return out
+
+    @staticmethod
+    def _put(v, path, old):
+        """把修改层里 path 这一处写回 old。"""
+        if not path:
+            return old
+        m = {e["id"]: e for e in v} if isinstance(v, list) else dict(v)
+        x = ProjectCtx._put(m.get(path[0], undo_one.NONE), path[1:], old)
+        if x is undo_one.NONE:
+            m.pop(path[0], None)
+        else:
+            m[path[0]] = x
+        return list(m.values()) if isinstance(v, list) else m
+
+    def _one(self, eng: Path, m: dict, now: dict, saves: list[dict], byai: list[dict], row) -> dict:
+        """只退 m 这一条要改什么：{code, mix, hit, kept, clash, why}。"""
+        snap, after = self._span(saves, m, now)
+        r = dict(code={}, mix=None, hit=[], kept=[], clash="", why=[])
+        doc = lambda d: {k: d.get(k, BLANK[k]) for k in LAYER}
+        if after.get("rough"):      # 修改层每分钟都有自动存档，取改完后最早的一份，少混进后来的调整
+            for f in sorted((eng / "历史").glob("*-自动-*.json")):
+                if snap["time"] < f.stat().st_mtime < after["time"]:
+                    try:
+                        j = json.loads(f.read_text(encoding="utf-8"))
+                        if (m.get("doneAt") or 0) <= j["time"] < after["time"]:
+                            after = {**after, "doc": j["doc"]}
+                            break
+                    except (OSError, ValueError, KeyError):
+                        pass
+        r["layer"] = undo_one.layer(after.get("was") or doc(snap["doc"]), doc(after["doc"]), doc(now["doc"]), hit=r["hit"], kept=r["kept"])
+        try:
+            # 几条是交叉着改的：两份备份之间混着别条的改动，分不开
+            for x in byai:
+                s = self._span(saves, x, now)
+                if s and s[0]["time"] < (m.get("doneAt") or after["time"]) and (x.get("doneAt") or 0) > snap["time"]:
+                    r["why"].append(row(x))
+            if r["why"]:
+                raise undo_one.Clash("AI 是把这几条放在一起改的")
+            r["code"] = self._pull(snap, after, now["code"])
+            ma, mz, mn = ((j.get("mix") or {}).get("keep") for j in (snap, after, now))
+            if ma and mz and ma != mz and mn != ma:
+                if mn != mz:
+                    raise undo_one.Clash("总音轨后来又合成过")
+                r["mix"] = snap["mix"]
+        except undo_one.Clash as e:
+            r["clash"] = str(e)
+            if not r["why"]:      # 找出是后面哪一条：从这条改完起一条条往后套，第一条套不上的就是
+                for x in sorted(byai, key=lambda x: x.get("doneAt") or 0):
+                    s = self._span(saves, x, now)
+                    if s and s[0]["time"] >= (m.get("doneAt") or 0):
+                        try:
+                            self._pull(snap, after, s[1]["code"])
+                        except undo_one.Clash:
+                            r["why"] = [row(x)]
+                            break
+        return r
+
+    def revert(self, mid: str, dry: bool, mode: str = "one", sig: str = "", pick: list | None = None) -> dict:
+        """mode=one 只退这一条，别的意见和用户自己的调整都不动；mode=all 连同它之后 AI 改完的一起退（只动底稿）。"""
+        _, _, eng = self.paths()
+        with self.lock:
+            d = self.state()
+            m = next((x for x in d["markers"] if x["id"] == mid), None)
+            need(m is not None and bool(m.get("done")), "这条意见还没有改完")
+            saves = self._saves(eng)
+            now = dict(time=time.time(), doc=d, mix=self.keep_mix(eng), code={fn: (eng / fn).read_text(encoding="utf-8", errors="replace") for fn in self.base_files(eng) if (eng / fn).is_file()})
+            span = self._span(saves, m, now)
+            need(span is not None, "AI 改这条之前没有留下备份，退不回去")
+            need(not any(x.get("status") in ("doing", "seen") and not x.get("done") for x in d["markers"]), "AI 正在改别的，等它改完再退", 409)
+            snap, after = span
+            no = {x["id"]: i for i, x in enumerate(d["markers"], 1)}
+            row = lambda x: dict(id=x["id"], n=no[x["id"]], text=(x.get("text") or "")[:60])
+            byai = [x for x in d["markers"] if x["id"] != mid and x.get("done") and "reply" in x]
+            also = [row(x) for x in byai if (x.get("doneAt") or 0) > snap["time"]]
+            old = {k: d[k] for k in LAYER}
+            out = dict(ok=True, n=no[mid], time=snap["time"], also=also, rough=bool(after.get("rough")), files=[snap["file"], after.get("file") or ""], clash="", why=[], layer=[], kept=[])
+            if mode == "all":
+                code, mix, layer = {fn: t for fn, t in snap["code"].items() if now["code"].get(fn) != t}, snap.get("mix"), old
+            else:
+                r = self._one(eng, m, now, saves, byai, row)
+                code, mix, layer = r["code"], r["mix"], r["layer"]
+                if out["rough"] and not dry:      # 老记录分不清修改层里哪些是用户自己调的，只退用户勾上的
+                    good, layer = {json.dumps(p) for p in pick or []}, old
+                    for p, was, _ in r["hit"]:
+                        if json.dumps(p) in good:
+                            layer = self._put(layer, p, was)
+                word = lambda v: None if v is undo_one.NONE else v
+                out.update(clash=r["clash"], why=r["why"], layer=[dict(path=list(p), old=word(o), new=word(n)) for p, o, n in r["hit"]], kept=[list(p) for p in r["kept"]])
+                if layer != old and not out["clash"]:
+                    try:
+                        self.validate(eng, {**d, **layer})
+                    except Bad as e:
+                        out["clash"] = str(e)
+            if out["clash"]:
+                need(dry, "刚刚又有新的改动，这条现在没法单独退，请重新点一次", 409)
+                return {**out, "changed": True}
+            keep = eng / "历史" / "声音" / mix["keep"] if mix and re.fullmatch(r"[0-9a-f]{16}\.\w+", str(mix.get("keep"))) else None
+            mixp = sysutil.safe_subpath(eng, mix["rel"]) if keep else None
+            new_mix = bool(keep and keep.is_file() and (now["mix"] or {}).get("keep") != keep.name)
+            out["soundLost"] = not keep.is_file() if keep else "mix" not in snap and "audio.json" in code
+            out["changed"] = bool(code or new_mix or layer != old)
+            out["sig"] = hashlib.sha1(json.dumps([code, mix, now["code"], now["mix"], out["layer"]], ensure_ascii=False, sort_keys=True).encode()).hexdigest()
+            if dry:
+                return {**out, "code": {k: v for k, v in code.items() if k.endswith(".js")}}
+            need(not sig or sig == out["sig"], "刚刚又有新的改动，请重新点一次“退回”", 409)
+            if not out["changed"]:
+                return out
+            self.snapshot(d, name="退回前自动备份", include_code=True)
+            for fn, text in code.items():
+                p = sysutil.safe_subpath(eng, fn)
+                tmp = p.with_name(f".{p.name}.{os.getpid()}.tmp")
+                tmp.write_text(text, encoding="utf-8")
+                sysutil.atomic_replace(tmp, p)
+            if new_mix:
+                tmp = mixp.with_name(f".{mixp.name}.{os.getpid()}.tmp")
+                shutil.copy2(keep, tmp)
+                sysutil.atomic_replace(tmp, mixp)
+            d.update(layer)
+            back = {mid, *(x["id"] for x in also)} if mode == "all" else {mid}
+            for x in d["markers"]:
+                if x["id"] in back:
+                    for k in ("doneAt", "status", "reply", "note"):
+                        x.pop(k, None)
+                    x.update(done=False, statusAt=time.time())
+            d["rev"] += 1
+            _dump(eng / "edits.json", d)
+            return out
+
+    def bgm(self, b: dict) -> dict:
+        _, root, eng = self.paths()
+        do = b.get("do")
+        if do == "set":
+            return dict(list=media.bgm_order(eng, b.get("order")), missing=[])
+        at = b.get("at") if isinstance(b.get("at"), int) else None
+        if do == "drop":
+            r = studio.locate_audio(b.get("files"))
+            return dict(list=media.bgm_add(eng, [f["path"] for f in r["files"]], at), missing=r["missing"])
+        if do == "pick":
+            if not _PICK_LOCK.acquire(blocking=False):
+                raise Bad("选文件的窗口已经打开了，看看是不是被挡住了", 409)
+            try:
+                paths = sysutil.pick_audio(root)
+            except RuntimeError as e:
+                raise Bad(f"打不开选文件的窗口：{e}")
+            finally:
+                _PICK_LOCK.release()
+            return dict(list=media.bgm_add(eng, paths, at) if paths else media.bgm_list(eng), missing=[])
+        raise Bad("没有这个配乐操作")
+
+    def snapshot(self, d: dict, name: str = "", include_code: bool = False, extra: dict | None = None) -> str:
         _, _, eng = self.paths()
         hist = eng / "历史"
         hist.mkdir(exist_ok=True)
         ts = time.strftime("%Y%m%d-%H%M%S")
         kind = "存档" if name else "自动"
         p = hist / f"{ts}-{kind}-{d.get('rev', 0)}.json"
-        payload = dict(name=name, time=time.time(), doc=d)
+        payload = dict(name=name, time=time.time(), doc=d, **(extra or {}))
         if include_code:
             code_snap = {}
-            for fn in ("scenes.js", "data.js", "audio.json", "project.json"):
+            for fn in self.base_files(eng):
                 fp = eng / fn
                 if fp.is_file() and fp.stat().st_size < 2_000_000:
                     code_snap[fn] = fp.read_text(encoding="utf-8", errors="replace")
             payload["code"] = code_snap
+            payload["mix"] = self.keep_mix(eng)
         _dump(p, payload)
         for f in sorted(hist.glob("*-自动-*.json"))[:-100]:
             f.unlink(missing_ok=True)
@@ -284,6 +542,7 @@ class ProjectCtx:
             if cur["rev"] and (not autos or time.time() - autos[-1].stat().st_mtime > 60):
                 self.snapshot(cur)
             doc["rev"] = cur["rev"] + 1
+            self.carry_user(eng, cur, doc)
             _dump(eng / "edits.json", doc)
         if notify and newly_sent > 0:
             studio.enqueue_outbox(self.id, "studio", newly_sent, source="user")
@@ -373,6 +632,8 @@ class ProjectCtx:
         for f in sorted(hist.glob("*.json"), reverse=True) if hist.is_dir() else []:
             try:
                 j = json.loads(f.read_text(encoding="utf-8"))
+                if re.fullmatch(r"AI处理标记[\w-]+后自动备份", j["name"]):
+                    continue      # 只给“退回这一条”对照用，不在存档列表里占地方
                 r.append(dict(id=f.name, name=j["name"], time=j["time"], rev=j["doc"]["rev"]))
             except (ValueError, KeyError, OSError):
                 pass
@@ -775,22 +1036,25 @@ def _render_studio_html(rec: dict, eng: Path) -> bytes:
 <body>
 <header id="top">
   <strong id="title">剪辑工作台</strong><span id="proj"></span><span id="saved" role="status"></span><span id="link" role="status"></span><span class="grow"></span><div id="exchip" role="status" hidden></div>
-  <button id="undo" class="ico" aria-label="撤销" title="撤销"></button><button id="redo" class="ico" aria-label="重做" title="重做"></button>
+  <button id="bgmBtn">BGM</button><button id="undo" class="ico" aria-label="撤销" title="撤销"></button><button id="redo" class="ico" aria-label="重做" title="重做"></button>
   <button id="goExport" class="pri"></button>
 </header>
 <main id="work">
   <section id="viewer" aria-label="监视器">
     <div id="stage"><div id="frame"><canvas id="c" width="1920" height="1080"></canvas><svg id="anno" viewBox="0 0 1920 1080"></svg></div></div>
-    <div id="meta"><span id="shotName"></span><button id="fxBtn" class="mini">换动效</button><span class="grow"></span><span id="fps"></span><span id="frameNo"></span></div>
-    <div id="dock"><div id="slot"></div>
-      <div id="view"><button id="hand" class="ico" aria-label="拖动画面" title="拖动画面"></button><button id="fit" class="mini">适合</button><input id="zoom" type="range" min="50" max="400" value="100" aria-label="画面缩放"><span id="zoomV">100%</span><button id="cog" class="ico" aria-label="预览设置" title="预览设置"></button></div></div>
+    <div id="meta"><span id="shotName"></span><button id="fxBtn" class="mini">换动效</button><button id="bgBtn" class="mini">换底图</button><button id="sayBtn" class="mini" title="也可以直接在画面上拖一个框，或按 M">提意见</button><span class="grow"></span><span id="fps"></span><span id="frameNo"></span></div>
+    <div id="done" role="status" hidden></div>
+    <div id="dock"><div id="slot"></div></div>
+    <div id="toast" role="status" hidden></div>
   </section>
   <aside id="side" aria-label="编辑面板"><div id="tabs" role="tablist"></div><div id="panel"></div><div id="foot"></div></aside>
 </main>
 <section id="tl" aria-label="时间轴">
-  <div id="trans"><button id="play" class="ico round" aria-label="播放"></button><input id="time" type="text" aria-label="当前时间"><span id="dur"></span><span class="grow"></span>
+  <div id="trans"><button id="play" class="ico round" aria-label="播放"></button><input id="time" type="text" aria-label="当前时间"><span id="dur"></span><button id="loopOff" class="pri mini" title="Esc 也可以停" hidden></button><span class="grow"></span>
     <button id="speed" class="mini" title="预览倍速"></button><span class="grp"><button id="zout" class="ico" aria-label="缩小时间轴"></button><input id="tzoom" type="range" min="0" max="100" value="0" aria-label="时间轴缩放"><button id="zin" class="ico" aria-label="放大时间轴"></button><button id="zfit" class="mini">全片</button></span>
-    <button id="lock" class="mini"></button><span class="grp"><button id="mute" class="ico" aria-label="预览静音"></button><input id="vol" type="range" min="0" max="100" value="100" aria-label="预览音量"></span><button id="fold" class="ico" aria-label="收起时间轴"></button></div>
+    <button id="viewBtn" class="mini" aria-expanded="false">视图</button>
+    <button id="lock" class="mini"></button><span class="grp"><button id="mute" class="ico" aria-label="预览静音"></button><input id="vol" type="range" min="0" max="100" value="100" aria-label="预览音量"></span><button id="fold" class="ico" aria-label="收起时间轴"></button>
+    <div id="view" hidden><button id="hand" class="ico" aria-label="拖动画面" title="拖动画面"></button><button id="fit" class="mini">适合</button><input id="zoom" type="range" min="50" max="400" value="100" aria-label="画面缩放"><span id="zoomV">100%</span><button id="cog" class="ico" aria-label="预览设置" title="预览设置"></button></div></div>
   <div id="lanes"><canvas id="tc"></canvas><div id="ph"></div></div>
 </section>
 <svg id="wire"><path/></svg>
@@ -817,6 +1081,8 @@ def _render_studio_html(rec: dict, eng: Path) -> bytes:
 <script src="marks.js"></script>
 <script src="fontpick.js"></script>
 <script src="fxpanel.js"></script>
+<script src="bgm.js"></script>
+<script src="pick.js"></script>
 <script src="editor.js"></script>
 <script src="player.js"></script>
 </body>
@@ -838,6 +1104,8 @@ def _clean_fxlib(raw: str) -> str:
         )
         return "data:image/svg+xml;base64," + base64.b64encode(svg.encode()).decode()
 
+    # 从“换底图、换花字”点进来，直接停在那一类、选中那一处
+    raw = raw.replace("cur = sel[0] || null; cat = m.cat ||", "cur = (m.cat ? sel.filter((s) => s.k === m.cat)[m.nth || 0] : sel[0]) || null; cat = m.cat ||", 1)
     return re.sub(
         r"""data:image/[^"'()\x60\s,]+,[^"'\x60)]*|(?<![\w:./%+-])(?:[\w:./%+-]*/)?demo_img/[^"'\x60)\s>]+""",
         placeholder, raw, flags=re.I,
@@ -867,6 +1135,18 @@ def _get_fxlib_html() -> bytes:
             _FXLIB_CACHE = _clean_fxlib(fb.read_text(encoding="utf-8", errors="replace"))
             return _FXLIB_CACHE.encode("utf-8")
         return b"<!doctype html><meta charset=utf-8><body style='font-family:sans-serif;padding:24px'>\xe6\x9c\xaa\xe6\x89\xbe\xe5\x88\xb0\xe5\x8a\xa8\xe6\x95\x88\xe5\xba\x93\xe9\x9d\xa2\xe6\x9d\xbf\xef\xbc\x8c\xe8\xaf\xb7\xe6\xa3\x80\xe6\x9f\xa5\xe8\xa7\x84\xe5\x88\x99\xe4\xb8\x8e\xe6\xb2\x89\xe6\xb7\x80\xe7\x9b\xae\xe5\xbd\x95\xe3\x80\x82</body>"
+
+
+# 分镜表和工作台停在同一镜：外壳告诉这里看到第几镜；每一镜多一个“去工作台看这镜”
+BOARD_LINK = """<style>.row.ccd-at{outline:3px solid #ffb000;outline-offset:2px}.ccd-go{width:100%}</style><script>(function(){
+if(parent===window)return;
+const ok=o=>/^http:\\/\\/(127\\.0\\.0\\.1|localhost)(:\\d+)?$/.test(o),rows=[...document.querySelectorAll('article.row[id^="s"]')].filter(r=>/^s\\d+$/.test(r.id));
+rows.forEach(r=>{const b=document.createElement('button');b.className='ccd-go';b.textContent='去工作台看这镜';b.onclick=()=>parent.postMessage({type:'ccdesk-goto',shot:+r.id.slice(1)},'*');(r.querySelector('.fb')||r).append(b)});
+addEventListener('pointerdown',()=>parent.postMessage({type:'ccdesk-touch'},'*'));
+addEventListener('message',e=>{if(!ok(e.origin)||!e.data||e.data.type!=='ccdesk-shot'||!rows.length)return;const n=+e.data.shot;
+let r=rows[0];for(const x of rows)if(+x.id.slice(1)<=n)r=x;rows.forEach(x=>x.classList.toggle('ccd-at',x===r));
+if(!r.offsetParent){const a=document.querySelector('[data-k=all]');if(a)a.click()}r.scrollIntoView({block:'center'})});
+parent.postMessage({type:'ccdesk-ready'},'*');})();</script>"""
 
 
 def _rewrite_board_html(raw: str, readonly: bool, ui: str = "") -> bytes:
@@ -904,6 +1184,8 @@ def _rewrite_board_html(raw: str, readonly: bool, ui: str = "") -> bytes:
         s = s.replace("</head>", theme_block + "</head>", 1)
     else:
         s = theme_block + s
+    at = s.rfind("</body>")
+    s = s[:at] + BOARD_LINK + s[at:] if at >= 0 else s + BOARD_LINK
     if readonly and "readonly')==='1'" not in s:
         inject = (
             "<script>(function(){"
@@ -982,9 +1264,11 @@ def internal_dispatch(action: str, body: dict) -> dict:
                 if changed:
                     d["rev"] += 1
                     _dump(eng / "edits.json", d)
-            open_studio = [m for m in ctx.state()["markers"] if not m.get("done")]
+            left = [m for m in ctx.state()["markers"] if not m.get("done")]
+            open_studio = [m for m in left if m.get("status")]      # 没有状态的是用户先攒着、还没发出来的，不交给 AI
+            held = len(left) - len(open_studio)
         else:
-            open_studio = []
+            open_studio, held = [], 0
 
         studio.ack_outbox(pid, None if ch == "all" else ch)
         prog_md = (eng / "进度.md").read_text(encoding="utf-8", errors="replace")[:4000] if (eng / "进度.md").is_file() else ""
@@ -993,10 +1277,13 @@ def internal_dispatch(action: str, body: dict) -> dict:
             "project": {"id": pid, "title": rec["title"], "phase": rec["phase"], "root": str(root), "engineDir": str(eng), "board": rec.get("board")},
             "rulesDoc": str(studio.rules_dir() / "00_剪辑规则与经验沉淀.md"),
             "progressMd": prog_md,
+            "materials": media.scan(root),
+            "bgm": [{**x, "src": f"bgm:{x['id']}", "path": media.registry(eng)["files"][x["id"]]["path"]} for x in media.bgm_list(eng)],
             "takenBoard": taken_board,
             "openBoard": open_board,
             "takenStudio": taken_studio,
             "openStudio": open_studio,
+            "heldStudio": held,
         }
 
     if action == "board-ai":
@@ -1022,6 +1309,7 @@ def internal_dispatch(action: str, body: dict) -> dict:
             d = ctx.state()
             if act == "start":
                 ctx.snapshot(d, name=f"AI处理标记{mid}前自动备份", include_code=True)
+                _dump(ctx.was_file(eng, mid), {k: d[k] for k in LAYER})
             m = next((x for x in d["markers"] if x["id"] == mid), None)
             need(m is not None, "这条标记已经被用户删掉了", 404)
             now = time.time()
@@ -1033,6 +1321,14 @@ def internal_dispatch(action: str, body: dict) -> dict:
                     m.update(done=True, doneAt=now, reply=msg)
                     m.pop("status", None)
                     m.pop("note", None)
+                    wf = ctx.was_file(eng, mid)
+                    try:
+                        was = json.loads(wf.read_text(encoding="utf-8"))
+                    except (OSError, ValueError):
+                        was = None
+                    if was is not None:
+                        ctx.snapshot(d, name=f"AI处理标记{mid}后自动备份", include_code=True, extra={"was": was})
+                        wf.unlink(missing_ok=True)
             elif act == "ask":
                 m.update(status="ask", statusAt=now, note="AI：" + msg)
             else:
@@ -1204,7 +1500,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if sp.is_file():
                 return sp
         # 老项目：前端原样使用项目自带文件，确保画面一像素不差
-        if rec.get("legacy"):
+        if studio.own_ui(rec):
             try:
                 cand = sysutil.safe_subpath(eng, rel)
                 if cand.is_file():
@@ -1327,9 +1623,17 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 if api_name == "export":
                     return self._reply_json(ctx.ex)
                 if api_name == "claude":
-                    return self._reply_json(dict(online=time.time() - ctx.listen[0] < 10, working=time.time() - ctx.listen[1] < 10))
+                    r = ctx.rec()
+                    ob = None if r.get("isSample") else studio.project_outbox(pid)
+                    return self._reply_json(dict(online=time.time() - ctx.listen[0] < 10, working=time.time() - ctx.listen[1] < 10, bound=bool(r.get("primarySid")), sample=bool(r.get("isSample")), outbox=ob))
+                if api_name == "bgm":
+                    return self._reply_json(dict(list=media.bgm_list(eng)))
                 if api_name == "exportdir":
                     return self._reply_json(ctx.exdir())
+                if api_name == "outfile":
+                    out = ctx.ex.get("out") or ""
+                    need(out and out in {x["path"] for x in ctx.exports()} and Path(out).is_file(), "成片不在了", 404)
+                    return self._serve_file(Path(out))
                 if api_name == "exports":
                     return self._reply_json(ctx.exports())
                 if api_name == "fonts":
@@ -1356,7 +1660,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return self._reply_json({"error": "没有这个接口"}, 404)
 
             if u.path in ("/studio/", "/studio/index.html"):
-                if rec.get("legacy") and (eng / "index.html").is_file():
+                if studio.own_ui(rec) and (eng / "index.html").is_file():
                     raw = (eng / "index.html").read_text(encoding="utf-8", errors="replace")
                     # 给老项目也注入 4K 支持、隐藏独立昼夜按钮、并跟随 CCDesk 外观（不改动磁盘文件）
                     if "hd.js" not in raw:
@@ -1381,7 +1685,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if u.path.startswith("/studio/"):
                 rel = urllib.parse.unquote(u.path[len("/studio/") :]).lstrip("/")
                 if rel == "fxlib.html":
-                    if rec.get("legacy") and (eng / "fxlib.html").is_file():
+                    if studio.own_ui(rec) and (eng / "fxlib.html").is_file():
                         return self._serve_file(eng / "fxlib.html")
                     return self._reply_bytes(_get_fxlib_html(), "text/html; charset=utf-8")
                 if rel == "__local_hd_status__":
@@ -1455,6 +1759,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     return self._reply_json(dict(ok=True))
                 if sub == "upload":
                     return self._reply_json(ctx.upload(b))
+                if sub == "bgm":
+                    return self._reply_json(ctx.bgm(b))
+                if sub == "revert":
+                    return self._reply_json(ctx.revert(str(b.get("id") or ""), b.get("dry") is True, "all" if b.get("mode") == "all" else "one", str(b.get("sig") or ""), b.get("pick") if isinstance(b.get("pick"), list) else None))
+                if sub == "resend":
+                    return self._reply_json(studio.retry_outbox(pid, "studio"))
                 if sub == "font":
                     return self._reply_json(ctx.font_use(b))
                 if sub == "checkpoint":

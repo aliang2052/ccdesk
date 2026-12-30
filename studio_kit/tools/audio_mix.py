@@ -2,16 +2,26 @@
 import hashlib
 import json
 import os
+import re
+import shutil
 import subprocess
 from pathlib import Path
 
-from . import sysutil
+from . import media, sysutil
 
-FIELDS = ("start", "offset", "dur", "volume", "fadeIn", "fadeOut", "mute")
+FIELDS = ("start", "offset", "dur", "volume", "fadeIn", "fadeOut", "mute", "cut")
+PIECE = re.compile(r"(.+)~\d{1,4}")      # 时间轴上分割出来的一段：bgm1~2 = bgm1 的又一段，记在 edits.audio 里，audio.json 不动
 
 
 def _audio_path(root: Path, src: str) -> Path:
+    if isinstance(src, str) and src.startswith("bgm:"):
+        return media.bgm_path(root, src[4:])      # 只认登记过的配乐原文件，不接受任意外部路径
     return sysutil.safe_subpath(root, src)
+
+
+def base_id(k: str) -> str:
+    m = PIECE.fullmatch(k)
+    return m[1] if m else k
 
 
 def tracks(root: Path, edits=None) -> list[dict]:
@@ -22,8 +32,10 @@ def tracks(root: Path, edits=None) -> list[dict]:
     out = []
     for t in raw:
         _audio_path(root, t["src"])  # 校验不得指向工程目录外部
-        merged = {**t, **{k: v for k, v in (edits or {}).get(t["id"], {}).items() if k in FIELDS}}
-        out.append(merged)
+        for k, e in [(t["id"], (edits or {}).get(t["id"], {})), *((k, e) for k, e in (edits or {}).items() if base_id(k) == t["id"] != k)]:
+            merged = {**t, **{x: v for x, v in e.items() if x in FIELDS}, "id": k}
+            if not merged.pop("cut", False):      # cut = 这一段删掉了
+                out.append(merged)
     return out
 
 
@@ -86,6 +98,19 @@ def build(root: Path, edits=None, project_json: Path | None = None) -> str:
     for f in sorted(out.parent.glob("[0-9a-f]*.m4a"), key=lambda x: x.stat().st_mtime)[:-20]:
         f.unlink(missing_ok=True)
     return f"mixes/{key}.m4a"
+
+
+def rebuild(root: Path) -> Path:
+    """按 audio.json 重新合成工程的总音轨（project.json 里 audio 指的文件）。先写临时文件，成功才替换。"""
+    if not tracks(root):
+        raise ValueError("audio.json 里还没有音轨")
+    P = json.loads((root / "project.json").read_text(encoding="utf-8"))
+    out = sysutil.safe_subpath(root, P.get("audio") or "mix.m4a")
+    made = root / build(root, {"": {}})
+    tmp = out.with_name(f".{out.name}.{os.getpid()}")
+    shutil.copyfile(made, tmp)
+    os.replace(tmp, out)
+    return out
 
 
 def peaks(root: Path) -> dict:

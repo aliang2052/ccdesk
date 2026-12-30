@@ -12,7 +12,7 @@ const FONTS = (() => {
   // 镜号后来变了也认得：原文相同、镜号有重叠
   const saved = (d, q) => { const F = d.fonts || {}; if (F[q.key]) return q.key; return Object.keys(F).find(k => { const i = k.lastIndexOf('|'); return i > 0 && k.slice(0, i) === q.text && k.slice(i + 1).split(',').some(n => q.shots.includes(+n)); }); };
   o.items = (d = ED.doc) => [...list.map(q => { const k = saved(d, q); return {...q, now: d.texts[q.text] ?? q.text, font: k ? d.fonts[k] : base(d)}; }),
-    ...Object.entries(d.fx || {}).flatMap(([i, l]) => l.map((e, j) => e.k === 'text' && !e.id ? {key: `+${i}/${j}`, text: e.o.s, now: e.o.s || '', shots: [+i], font: e.o.font || base(d), add: [i, j]} : null).filter(Boolean))];
+    ...Object.entries(d.fx || {}).flatMap(([i, l]) => l.map((e, j) => (e.k === 'text' && !e.id) || (e.k === 'bg' && (e.o || {}).font) ? {key: `+${i}/${j}`, text: e.o.s, now: e.o.s || '', shots: [+i], font: e.o.font || base(d), add: [i, j]} : null).filter(Boolean))];
   o.item = (text, i, d) => o.items(d).find(q => !q.add && q.text === text && q.shots.includes(+i));
   o.base = base; o.same = (f, d) => o.items(d).filter(q => q.font === f);
   const put = (d, q, f) => { if (q.add) { const e = d.fx[q.add[0]][q.add[1]]; if (f === base(d)) delete e.o.font; else e.o.font = f; return; } d.fonts = d.fonts || {}; const k = saved(d, q); if (k) delete d.fonts[k]; if (f !== base(d)) d.fonts[q.key] = f; };

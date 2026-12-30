@@ -944,6 +944,60 @@ def ask_daemon(method, params, limit=5):
         s.close()
 
 
+def shared_status(sid, limit=2):
+    """Only join a live thread. Never resume, fork, or change its settings here."""
+    if not daemon():
+        return None
+    cursor = None
+    while True:
+        page = ask_daemon("thread/loaded/list", {"cursor": cursor}, limit)
+        if sid in page["data"]:
+            break
+        cursor = page.get("nextCursor")
+        if not cursor:
+            return None
+    thread = ask_daemon("thread/read", {"threadId": sid}, limit)["thread"]
+    state = thread["status"]
+    if state["type"] == "notLoaded":
+        return None
+    if thread.get("canAcceptDirectInput") is False:
+        return "error"
+    if state["type"] == "idle":
+        # The status notification can lag behind the persisted turn.
+        return "busy" if status(sid) == "busy" else "idle"
+    if state["type"] != "active":
+        return "error"
+    return "waiting" if state.get("activeFlags") else "busy"
+
+
+def shared_send(sid, state, text, images, now=False):
+    """A failed RPC may already have reached the server. Never retry via a TTY."""
+    if state not in ("idle", "busy"):
+        raise OSError("请先在原 Codex 窗口处理确认或错误")
+    if text.startswith("/"):
+        raise OSError("请在原 Codex 窗口执行斜杠命令")
+    params = {"threadId": sid, "clientUserMessageId": str(uuid.uuid4()),
+              "input": [*({"type":"localImage", "path":p} for p in images),
+                        *([{"type":"text", "text":text, "text_elements":[]}] if text else [])]}
+    if state == "busy" and not now:
+        ask_daemon("thread/queue/add", params)
+        return True
+    if state == "busy":
+        turns = ask_daemon("thread/turns/list", {"threadId":sid, "limit":1, "deferImages":True})["data"]
+        if not turns or turns[0]["status"] != "inProgress":
+            raise OSError("当前轮次已变化，请刷新后再发")
+        params["expectedTurnId"] = turns[0]["id"]
+        ask_daemon("turn/steer", params)
+    else:
+        ask_daemon("turn/start", params)
+        # Give the daemon a moment to publish the new turn before another send.
+        for _ in range(5):
+            time.sleep(.03)
+            if status(sid) == "busy":
+                break
+    return False
+
+
 def set_live(sid, model="", effort=""):
     """直接改后台服务里这个对话的模型和等级：正在做的不受影响，下一句起生效，不用重开。
     后台没在管这个对话时返回 False。（它还记着这个对话时，重新打开所带的新模型会被忽略，所以打开前也要先这样改。）"""

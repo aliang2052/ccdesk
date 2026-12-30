@@ -1714,6 +1714,20 @@ def chat(sid, epoch, since):
     is_pi = not is_sub and not is_codex and is_pi_id(sid)
     is_dsh = not is_sub and not is_codex and not is_pi and is_dsh_id(sid)
     live = {"on": False} if is_sub else term.state(sid)
+    if is_codex and not live.get("moved"):
+        try:
+            shared = codex.shared_status(sid)
+        except (OSError, KeyError):
+            shared = None
+        if shared and not live.get("on"):
+            live = {"on":False, "shared":True, "kind":"codex", "status":shared}
+        elif shared:
+            live["shared"] = True
+            if shared in ("waiting","error") or live.get("status") in ("idle","busy"):
+                live["status"] = shared
+        elif not live.get("on") and (codex.ROOT / "thread-writer-locks" / (sid+".lock")).exists():
+            if codex.running().get(sid, {}).get("app"):
+                live = {"on":False, "desktop":True, "kind":"codex"}
     aside = None if is_sub else side.of(sid)
     br = None if is_sub else branch.of(sid)
     if live.get("moved"): _queue_move(sid,live["moved"])
@@ -1745,7 +1759,7 @@ def chat(sid, epoch, since):
             aside_out = dict(aside, kind=aside.get("kind") or kind_of(aside["parent"]) or "claude") if aside else None
             return {"epoch": "new", "rev": 0, "blocks": [], "live": live, "side": aside_out, "branch": br, "doing": doing_val, "queue": _queue_public(sid)}
         raise
-    card = None if is_sub or is_dsh else ask_card(sid, live)
+    card = None if is_sub or is_dsh or (live.get("shared") and not live["on"]) else ask_card(sid, live)
     if card and live["on"] and live.get("status") == "busy":
         live = dict(live, status="waiting")
     now = dsh_now if is_dsh else (glance(sid, live) if not is_sub and not is_codex and not is_pi and path.endswith(agy.LOG) else "")
@@ -2291,9 +2305,12 @@ def _ensure_queue_worker(sid):
                         if not q:
                             _msg_queue.pop(cur_sid, None)
                             return
-                        item = q.pop(0)
+                        item = None if any(x.get("sending") for x in q) else q.pop(0)
                         if not q:
                             _msg_queue.pop(cur_sid, None)
+                    if item is None:
+                        time.sleep(0.25)
+                        continue
                     try:
                         if has_swap:
                             say(cur_sid, item["send_text"], item["skip"], files=item["images"])
@@ -2317,6 +2334,46 @@ def _ensure_queue_worker(sid):
     threading.Thread(target=run, daemon=True).start()
 
 
+def send_queued_now(sid, qid):
+    """只提交指定消息。终端写入期间保留原位，阻止自动出队和重复提交。"""
+    if not isinstance(sid, str) or not isinstance(qid, str) or not qid:
+        raise Fail("请求无效")
+    with start_lock:
+        t = term.of(sid)
+        if not t or not t.alive or t.sid != sid or t.opening or t.typed:
+            raise Fail("请先检查终端状态和未发送的输入")
+        if t.info().get("status") not in ("busy", "idle") or pending(t):
+            raise Fail("当前无法插话，请先处理终端确认或等待切换完成")
+        with _q_lock:
+            q = _msg_queue.get(sid, [])
+            item = next((x for x in q if x["qid"] == qid), None)
+            if not item or item.get("sending"):
+                raise Fail("这条消息已出队或正在发送")
+            item["sending"] = True
+        sent = False
+        try:
+            if agents.family(t.kind) == "claude":
+                t.say(item["send_text"], item["images"])
+            else:
+                t.say(with_paths(item["send_text"], item["images"]))
+            sent = True
+        except OSError as e:
+            raise Fail("提交失败，请检查终端和排队状态") from e
+        finally:
+            with _q_lock:
+                item.pop("sending", None)
+                if sent:
+                    for key, queue in _msg_queue.items():
+                        if item in queue:
+                            queue.remove(item)
+                            if not queue:
+                                _msg_queue.pop(key)
+                            break
+        drop_lost(sid)
+        unread.clear(sid)
+    return {"ok": True}
+
+
 def unqueue(sid, qid):
     if not isinstance(sid, str) or not isinstance(qid, str) or not qid:
         raise Fail("请求无效")
@@ -2325,6 +2382,8 @@ def unqueue(sid, qid):
         idx = next((i for i, x in enumerate(q) if x["qid"] == qid), -1)
         if idx < 0:
             raise Fail("这条消息已经发给 AI 了，无法撤回")
+        if q[idx].get("sending"):
+            raise Fail("这条消息正在发送")
         item = q.pop(idx)
         if not q:
             _msg_queue.pop(sid, None)
@@ -2412,7 +2471,7 @@ def set_model(sid, model="", effort=None):
         else:
             box.pop(sid, None)
     idle = t and t.info().get("status") == "idle" and not t.opening is True
-    if kind == "codex" and t and (model or effort) and codex.set_live(sid, model, effort):
+    if kind == "codex" and (model or effort) and codex.set_live(sid, model, effort):
         if wanted.pop(sid, ""):
             swapped[sid] = (recorded(sid, kind)[0], model)
         if wanted_effort.pop(sid, ""):
@@ -2570,10 +2629,24 @@ def say_tty(sid, kind, run, text, images):
 queued_now = set()  # 刚放进 Codex 排队里的对话，告诉网页这一句可以撤回
 
 
-def say_other(sid, kind, text, skip, images, now=False):
+def say_other(sid, kind, text, skip, images, now=False, require_shared=False):
     """Codex、agy、pi 和 dsh：网页里开着就打进去，终端里开着就送过去，都没开就在网页里接上。
     Codex 忙的时候放进它自己的排队里；now 是用户点了“现在就插话”，直接打进去，它马上会看到，不能撤回。"""
     t = term.of(sid)
+    if kind == "codex" and (not t or (not t.opening and not pending(t) and not text.startswith("/"))):
+        try:
+            shared = codex.shared_status(sid)
+            if require_shared and not shared:
+                raise Fail("共享连接已断开，请刷新确认后重新发送")
+            if shared:
+                if t and t.info().get("status") == "waiting":
+                    raise Fail("请先处理终端确认")
+                held = codex.shared_send(sid, shared, text, images, now)
+                drop_lost(sid)
+                unread.clear(sid)
+                return {"id":sid, "shared":True, "held":held}
+        except (OSError, KeyError) as e:
+            raise Fail("共享会话未确认提交，请先检查消息记录：" + str(e))
     closed = False
     if t and pending(t):
         if kind == "dsh":
@@ -2727,7 +2800,7 @@ def say(sid, text, skip, files=None, now=False, meta=None):
             side.begin(sid,text)
             return sid
         if agents.family(kind) != "claude" and not (aside and not aside.get("at")):
-            return say_other(sid, kind, text, skip, images, now)
+            return say_other(sid, kind, text, skip, images, now, bool(meta and meta.get("shared")))
         if aside and not claude_file(sid) and agents.family(side_kind(aside)) != "claude":
             if (TRASH / sid).exists():
                 raise Fail("这个侧聊在回收站里，恢复后才能接着聊" if WIN else "这个侧聊在废纸篓里，恢复后才能接着聊")
@@ -2800,14 +2873,15 @@ def say(sid, text, skip, files=None, now=False, meta=None):
 
 def unsay(d):
     """撤回一条还在排队、没被看到的话。"""
-    t = term.of(d.get("id"))
-    if not t:
+    sid = d.get("id")
+    t = term.of(sid)
+    if not t and not is_codex_id(sid):
         raise Fail("这个对话没有在网页里运行")
-    cc = agents.family(t.kind) == "claude"
-    if t.kind == "codex":
+    cc = t and agents.family(t.kind) == "claude"
+    if not t or t.kind == "codex":
         text, images = message(d.get("text"), d.get("files"))
         try:
-            gone = codex.queue_drop(t.sid, text, images)
+            gone = codex.queue_drop(t.sid if t else sid, text, images)
         except (OSError, sqlite3.Error):
             raise Fail("Codex 的后台没有回应，请稍后再试")
         if not gone:
@@ -3803,8 +3877,9 @@ def studio_chat_meta(sid):
         "kind": (t.kind if t else "") or meta.get("kind") or "",
         "cwd": meta.get("cwd") or "",
         "missing": False,
-        "running": bool(run or (t and t.alive())),
-        "status": run.get("status") or ("running" if (t and t.alive()) else "idle"),
+        "running": bool(run or (t and t.alive)),
+        "status": run.get("status") or ("running" if (t and t.alive) else "idle"),
+        "doneAt": (unread.records().get(sid) or {}).get("at", 0),      # 做完了还没看过的时间；看过对话就清掉
     }
 
 
@@ -3819,7 +3894,7 @@ def studio_chat_idle(sid):
     if run and run.get("status") in ("running", "busy", "waiting"):
         return False, "负责对话正在处理中，排队等待空闲"
     t = term.of(sid)
-    if t and t.alive():
+    if t and t.alive:
         st = getattr(t, "state", "") or ""
         if st in ("busy", "waiting", "starting"):
             return False, "负责对话正忙，排队等待空闲"
@@ -3847,6 +3922,7 @@ def studio_dispatch(sid, text):
 
 
 studio.configure(dispatch_cb=studio_dispatch, idle_cb=studio_chat_idle, chat_meta_cb=studio_chat_meta)
+library.skip_auto = studio.is_project_file
 
 
 def lib_add_chat_image(d):
@@ -4281,17 +4357,24 @@ class Handler(BaseHTTPRequestHandler):
                 ))
             except (ValueError, library.Problem) as e:
                 return self.send(400, {"error": str(e)})
-        if (u.path.startswith("/lib-thumb/") or (self.is_phone and u.path.startswith("/studio-media/"))) and self.allowed(False):
+        if (u.path.startswith(("/lib-thumb/", "/studio-cover/")) or re.match(r"/studio-media/[^/]+/export/", u.path) or (self.is_phone and u.path.startswith("/studio-media/"))) and self.allowed(False):
             q = {k: v[0] for k, v in parse_qs(u.query).items()}
             tok = self.headers.get("X-Token") or q.get("token") or ""
             if not secrets.compare_digest(tok.encode("utf-8"), self.thumb_token().encode("utf-8")):
                 return self.send(403, {"error": "请刷新页面"})
             if u.path.startswith("/studio-media/"):
                 return self.studio_media(u.path)
-            raw_id = u.path[len("/lib-thumb/"):]
-            if not raw_id.isdigit():
-                return self.send(404, "not found", "text/plain")
-            got = library.thumb(int(raw_id))
+            if u.path.startswith("/studio-cover/"):
+                try:
+                    pic = studio.cover(unquote(u.path[len("/studio-cover/"):]))
+                except studio.Problem:
+                    pic = None
+                got = pic and ("image/jpeg", pic)
+            else:
+                raw_id = u.path[len("/lib-thumb/"):]
+                if not raw_id.isdigit():
+                    return self.send(404, "not found", "text/plain")
+                got = library.thumb(int(raw_id))
             if not got:
                 return self.send(404, "not found", "text/plain")
             mime, data = got
@@ -4437,7 +4520,7 @@ class Handler(BaseHTTPRequestHandler):
         if self.path == "/api/upload":
             return self.upload()
         if self.path not in ("/api/open", "/api/new", "/api/delete", "/api/restore", "/api/purge", "/api/mark", "/api/rename", "/api/autoname", "/api/file", "/api/rules", "/api/side", "/api/side-drop", "/api/branch",
-                             "/api/say", "/api/unsay", "/api/unqueue", "/api/recall", "/api/doc-pin", "/api/doc-folder", "/api/doc-import", "/api/preview", "/api/start", "/api/key", "/api/size", "/api/stop", "/api/model", "/api/origin", "/api/doc", "/api/doc-delete", "/api/dirs", "/api/disk", "/api/place", "/api/paths", "/api/agents", "/api/lib", "/api/studio", "/api/worktree", "/api/shell", "/api/lost", "/api/seen", "/api/nap", "/api/prefs", "/api/phone", "/api/answer"):
+                             "/api/say", "/api/unsay", "/api/unqueue", "/api/queue-now", "/api/recall", "/api/doc-pin", "/api/doc-folder", "/api/doc-import", "/api/preview", "/api/start", "/api/key", "/api/size", "/api/stop", "/api/model", "/api/origin", "/api/doc", "/api/doc-delete", "/api/dirs", "/api/disk", "/api/place", "/api/paths", "/api/agents", "/api/lib", "/api/studio", "/api/worktree", "/api/shell", "/api/lost", "/api/seen", "/api/nap", "/api/prefs", "/api/phone", "/api/answer"):
             return self.send(404, {"error": "不可用"})
         try:
             if WIN:
@@ -4504,6 +4587,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(200, {"id": at, **({"held": True} if held else {})})
             if self.path == "/api/unsay":
                 return self.send(200, unsay(d))
+            if self.path == "/api/queue-now":
+                return self.send(200, send_queued_now(d.get("id"), d.get("qid")))
             if self.path == "/api/unqueue":
                 return self.send(200, unqueue(d.get("id"), d.get("qid")))
             if self.path == "/api/recall":
@@ -4548,6 +4633,12 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(200, {"dirs": disk.many(d.get("paths"), d.get("hidden") is True)})
             if self.path == "/api/paths":
                 return self.send(200, disk.check_paths(d.get("cwd"), d.get("paths")))
+            if self.path == "/api/studio" and d.get("do") == "save-output":
+                try:
+                    out, root = studio.last_output(d.get("id") or "")
+                except studio.Problem as e:
+                    return self.send(e.code, {"error": str(e)})
+                return self.send(200, library.act({"do": "add", "paths": [out], "cwd": root}, known_dirs=lib_known_dirs()))
             if self.path == "/api/studio":
                 return self.send(200, studio.action(d, known_dirs=lib_known_dirs(), ccdesk_port=PORT))
             if self.path == "/api/lib":

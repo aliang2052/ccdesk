@@ -26,7 +26,44 @@ const FXE = (() => {
     return g.n === '涂抹' && pic ? smear(c, t, a, b, draw, col, r) : popHL(c, t, a, b, draw, col, r, p);
   };
   const smear = (c, t, a, b, draw, col, [x, y, w, h]) => { if (t <= a || t >= b + .3) return false; draw(c); c.save(); c.globalCompositeOperation = 'multiply'; c.globalAlpha = 1 - clamp((t - b) / .3); c.fillStyle = col; c.fillRect(x, y, w * ease.io(clamp((t - a) / .45)), h); c.restore(); return true; };   // 画面里的字没法单独改色，只刷一道
-  o.bg = (id, c, t) => { const g = o.get(id); if (!g) { c.fillStyle = PAL.dark; c.fillRect(0, 0, W, H); return; } FX.bg[g.n](c, t, {word: g.o.s || '工作流'}); };
+  // ───────── 底图：没调过参数的照动效库原样画；调过的（o.bgp、o.font）多走一层 ─────────
+  const D8 = {左: [-1, 0], 右: [1, 0], 上: [0, -1], 下: [0, 1], 左上: [-.7071, -.7071], 右上: [.7071, -.7071], 左下: [-.7071, .7071], 右下: [.7071, .7071]}, ALL8 = Object.keys(D8);
+  o.BG0 = {speed: 1, dir: '', flow: 60, size: 1, deep: 1, fade: '', per: 2, low: 0, y: 0, col: ''};
+  // 每种底图能调什么：anim 自己会动（能调快慢），dirs 能往哪流动，own 方向由它自己的动画管（不另给流动速度），size 能调大小（数字是最小倍数），rep 流动时隔多远重复一次 [横, 竖]，wide 渐变要铺出边界，gray 不能换颜色（里面有阴影）
+  o.BGK = {细网格: {dirs: ALL8, size: .4}, 光带灰雾: {anim: 1, dirs: ['左', '右'], size: 1, rep: [1.5 * W, 0], wide: 1}, 纸纹: {dirs: ALL8, size: .4}, 流动渐变: {anim: 1, dirs: ALL8, size: 1, rep: [1.5 * W, 1.6 * H], wide: 1}, 淡大字: {anim: 1, dirs: ALL8, size: .4, word: 1}, 角标点阵: {}, 斜色带: {anim: 1, dirs: ['左', '右'], size: .4},
+    星空地平线: {anim: 1, dirs: ['前进', '后退'], own: 1}, 等高线: {anim: 1, dirs: ALL8, size: .4}, 几何拼贴: {anim: 1, dirs: ALL8, size: .4, rep: [W, H]}, 同类物散落: {anim: 1, dirs: ALL8, size: .4, rep: [2030, 1160]}, 聚光台面: {gray: 1}, 视差纵深: {anim: 1, dirs: ['左', '右'], own: 1, size: 1, rep: [0, 0]}};
+  let bgRec = null, bgMap = null;
+  // 每一镜实际用的是哪一处底图（几镜常共用一处）：不出画面地走一遍，只记名字
+  o.bgScan = () => {
+    if (bgMap) return bgMap; const M = {}, c = Object.assign(document.createElement('canvas'), {width: 32, height: 18}).getContext('2d'), ids = Object.keys(slots).filter(k => slots[k].k === 'bg'); if (!ids.length) return bgMap = M;
+    for (const s of D.shots) { if (!VIS[s.i]) continue; const n = {}; bgRec = id => { n[id] = (n[id] || 0) + 1; }; try { dry(() => FONTS.at(s.i, () => { for (const k of [.03, .3, .5, .7, .97]) { c.reset(); c.setTransform(1 / 60, 0, 0, 1 / 60, 0, 0); try { VIS[s.i](c, s.start + (s.end - s.start) * k); } catch (_) {} } })); } finally { bgRec = null; } const top = Object.keys(n).sort((x, y) => n[y] - n[x])[0]; if (top && n[top] > 2) M[s.i] = top; }      // 只在转场时露一下的不算
+    return bgMap = M;
+  };
+  o.bgReset = () => { bgMap = null; };
+  o.bgOf = i => { const id = slots[i + '/bg'] ? i + '/bg' : bgMap && bgMap[i]; return id && slots[id] ? id : null; };
+  o.bgIds = () => Object.keys(slots).filter(k => slots[k].k === 'bg');
+  o.bgSpan = (id, t) => { const own = D.shots.find(s => String(s.i) === slots[id].shot), on = s => s && o.bgOf(s.i) === id; let i = D.shots.findIndex(s => s.start <= t && t < s.end); if (!on(D.shots[i])) i = D.shots.indexOf(own); let j = i; while (on(D.shots[i - 1])) i--; while (on(D.shots[j + 1])) j++; return [D.shots[i].start, D.shots[j].end]; };
+  o.bg = (id, c, t) => {
+    if (bgRec) return bgRec(id); const g = o.get(id); if (!g) { c.fillStyle = PAL.dark; c.fillRect(0, 0, W, H); return; }
+    if (!g.o.bgp && !g.o.font) return FX.bg[g.n](c, t, {word: g.o.s || '工作流'}); bgDraw(id, g, c, t);
+  };
+  function bgDraw(id, g, c, t) {
+    const p = {...o.BG0, ...g.o.bgp}, K = o.BGK[g.n] || {}, [a, b] = o.bgSpan(id, t), u = t - a, dir = (K.dirs || []).includes(p.dir) ? p.dir : '', v = !K.own && D8[dir] || [0, 0], dx = v[0] * p.flow * u, dy = v[1] * p.flow * u, z = K.size ? Math.max(K.size, p.size) : 1, T = dir === '后退' ? 25000 + a - u * p.speed : a + u * p.speed, mod = (x, m) => ((x % m) + m) % m;
+    const f = p.fade === '淡入' ? sm(clamp(u / p.per)) : p.fade === '淡出' ? sm(clamp((b - t) / p.per)) : p.fade === '呼吸' ? .5 + .5 * Math.cos(6.28318 * u / p.per) : 1, A = p.deep * (p.low + (1 - p.low) * f);
+    c.save(); c.fillStyle = PG().bg; c.fillRect(0, 0, W, H); c.restore(); if (A < .004) return;
+    let done = z === 1 && !v[0] && !v[1], L = layers.bgA; const mk = (k, fn) => { layer(k, fn); return layers[k]; };
+    if (g.n === '细网格' && !done) { done = true; const s = 90 * z; L = mk('bgA', q => { q.strokeStyle = palA(PG().fg, .11); q.lineWidth = 1.5; q.beginPath(); for (let x = mod(W / 2 + (60 - W / 2) * z + dx, s); x < W; x += s) { q.moveTo(x, 0); q.lineTo(x, H); } for (let y = mod(H / 2 + (45 - H / 2) * z + dy, s); y < H; y += s) { q.moveTo(0, y); q.lineTo(W, y); } q.stroke(); }); }
+    else if (g.n === '淡大字') { done = true; L = mk('bgA', q => FONTS.use(g.o.font, () => { const s = g.o.s || '工作流', e = Math.min(760, 190000 / fxW(q, s, 100)) * z, X = W / 2 - 20 * Math.sin(T * .3), Y = H * (.5 + p.y), PX = Math.max(W, fxW(q, s, e) + e * .4), PY = Math.max(H, e * 1.3), put = (x, y) => fxT(q, s, x, y, e, palA(PG().fg, .06)); if (!v[0] && !v[1]) return put(X, Y); const x0 = v[0] ? mod(X + dx, PX) : X, y0 = v[1] ? mod(Y + dy, PY) : Y; for (const i of v[0] ? [-1, 0, 1] : [0]) for (const j of v[1] ? [-1, 0, 1] : [0]) put(x0 + i * PX, y0 + j * PY); })); }
+    else if (g.n === '斜色带' && !done) { done = true; const P = 1.3 * W * z; L = mk('bgA', q => { q.transform(1, 0, -.45, 1, 240, 0); [[.02, .16, .16], [.24, .05, .1], [.72, .26, .1], [1.04, .08, .18]].forEach(([x, w, k], i) => { q.fillStyle = palA(PG().ac, k); for (let X = mod(W / 2 + (x - .5) * W * z + dx + 30 * Math.sin(T * .3 + i), P) - 2 * P; X < W * 1.5; X += P) q.fillRect(X, 0, W * w * z, H); }); }); }
+    else if (g.n === '等高线' && !done) { done = true; L = mk('bgA', q => { q.strokeStyle = palA(PG().fg, .1); q.lineWidth = 3; q.translate(W / 2, H / 2); q.scale(z, z); const x0 = -W / 2 / z, y0 = -H / 2 / z, X = dx / z - W / 2, Y = dy / z - H / 2; for (let j = Math.floor((y0 - Y - 60) / 80); j * 80 - 180 + Y < -y0; j++) { q.beginPath(); for (let x = x0 - 40; x <= -x0 + 40; x += 40) { const w = x - X; q.lineTo(x, Y + j * 80 - 60 + 70 * Math.sin(w * .0028 + j * .32 + T * .15) + 34 * Math.sin(w * .007 - j * .5)); } q.stroke(); } }); }
+    else if (K.rep && !done) { done = true; const [PX, PY] = K.rep, ax = PX && v[0] ? mod(dx / z, PX) : 0, ay = PY && v[1] ? mod(dy / z, PY) : 0, nx = PX ? Math.ceil((W / z + W) / 2 / PX) + 1 : 0, ny = PY ? Math.ceil((H / z + H) / 2 / PY) + 1 : 0;      // 同一个图案隔一段重复画一遍，不切边，所以流到哪都接得上
+      L = mk('bgA', q => { q.translate(W / 2, H / 2); q.scale(z, z); q.translate(-W / 2 + ax, -H / 2 + ay); const fr = q.fillRect; for (let i = -nx; i <= nx; i++) for (let j = -ny; j <= ny; j++) { let first = true; q.fillRect = (x, y, w, h) => { if (first) { first = false; return; } K.wide && !x && !y && w === W && h === H ? fr.call(q, -W, -H, 3 * W, 3 * H) : fr.call(q, x, y, w, h); }; q.save(); q.translate(i * PX, j * PY); try { FX.bg[g.n](q, T, g.n === '视差纵深' && dir ? {dir: dir === '右' ? 1 : -1} : {}); } finally { delete q.fillRect; q.restore(); } } }); }
+    else L = mk('bgA', q => { q.fillRect = () => { delete q.fillRect; }; FX.bg[g.n](q, T, {word: g.o.s || '工作流', ...(g.n === '视差纵深' && dir ? {dir: dir === '右' ? 1 : -1} : {})}); });      // 第一笔是铺底色，跳过，只留图案
+    if (!done) { const A0 = L, w = W * z, hh = H * z, X = mod(W / 2 - w / 2 + dx, 2 * w) - 2 * w, Y = mod(H / 2 - hh / 2 + dy, 2 * hh) - 2 * hh;      // 纸纹：左右、上下镜像着拼，流到边上接得住；lighter 让接缝处正好补满
+      L = mk('bgB', q => { q.globalCompositeOperation = 'lighter'; for (let i = 0; X + i * w < W; i++) for (let j = 0; Y + j * hh < H; j++) { const x = X + i * w, y = Y + j * hh; if (x + w <= 0 || y + hh <= 0) continue; q.save(); q.translate(i % 2 ? x + w : x, j % 2 ? y + hh : y); q.scale(i % 2 ? -1 : 1, j % 2 ? -1 : 1); q.drawImage(A0, 0, 0, w, hh); q.restore(); } }); }
+    if (!K.gray && /^#[0-9a-f]{6}$/i.test(p.col)) { const q = L.getContext('2d'); q.save(); q.setTransform(1, 0, 0, 1, 0, 0); q.globalCompositeOperation = 'source-in'; q.fillStyle = p.col; q.fillRect(0, 0, W, H); q.restore(); }
+    c.save(); const m = c.globalAlpha; for (let k = A; k > .004; k--) { c.globalAlpha = m * Math.min(1, k); c.drawImage(L, 0, 0); } c.restore();
+  }
 
   // ───────── 用户给这一镜新加的 ─────────
   const layers = {}, layer = (k, fn) => { const v = layers[k] = layers[k] || Object.assign(document.createElement('canvas'), {width: W, height: H}), g = v.getContext('2d'); g.reset(); fn(g); return c => c.drawImage(v, 0, 0); };
@@ -108,7 +145,7 @@ const FXE = (() => {
   function aside(k, s, t, seen) { const V = E.video; side = true; E.video = (key, ts, r, sl = 0) => { const w = seen[key + ':' + sl]; return w ? V(key, ...w, sl) : V(key, ts, r, sl); }; try { return layer(k, g => content(g, s, t)); } finally { side = false; E.video = V; } }
   function main(s, t) { const V = E.video, seen = {}; E.video = (key, ts, r = 1, sl = 0) => { seen[key + ':' + sl] = [ts, r]; return V(key, ts, r, sl); }; try { return [layer('now', g => content(g, s, t)), seen]; } finally { E.video = V; } }
   o.render = (c, s, t) => {
-    if (!VIS[s.i]) return; const l = added(s), all = D.shots, i = all.indexOf(s), prev = all[i - 1], next = all[i + 1];
+    if (!VIS[s.i]) return; if (!bgMap && Object.values(ED.doc.fx || {}).some(q => q.some(e => e.k === 'bg' && (e.o || {}).bgp))) o.bgScan(); const l = added(s), all = D.shots, i = all.indexOf(s), prev = all[i - 1], next = all[i + 1];
     const io = l.find(e => ['cut', 'in'].includes(e.k) && prev && VIS[prev.i]), out = l.find(e => e.k === 'out' && (!next || VIS[next.i])), dur = e => Math.min((e.o || {}).dur || .9, (s.end - s.start) * .8);
     if (io) { const du = dur(io), h = o.hit(s.i, (io.o || {}).word), a = Math.max(s.start, h === null ? s.start : h - du * .5), k = (t - a) / du;
       if (k < 1) { const [B, seen] = main(s, t), A = aside('side', prev, t, seen), q = io.o || {}; if (io.k === 'cut') fxCut(io.n, c, k, A, B, {...q, text: q.s}); else { A(c); fxIn(io.n, c, FB, t, a, B, {...q, dur: du}); } return; } }

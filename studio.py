@@ -1,6 +1,7 @@
 """CCDesk 原生剪辑工作台控制面：项目管理、阶段状态机、对话绑定、发件箱队列、独立预览守护进程调度。仅用标准库。"""
 import base64
 import functools
+import hashlib
 import json
 from html.parser import HTMLParser
 import os
@@ -16,7 +17,7 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
-from studio_kit.tools import stale_check, sysutil
+from studio_kit.tools import media, stale_check, sysutil
 
 HERE = Path(__file__).resolve().parent
 HOME = Path.home()
@@ -254,6 +255,9 @@ def resolve_project(proj_id: str) -> dict:
         rec = dict(rec)
     root = Path(rec["root"]).expanduser().resolve()
     mf = _read_manifest(root)
+    # 同一个文件夹里可能有两个工程：登记文件写的是另一个项目时不采用，否则会打开别人的工程
+    if mf and mf.get("id") != proj_id and _valid_id(mf.get("id") or ""):
+        mf = None
     if mf:
         rec["title"] = mf.get("title") or rec.get("title") or root.name
         if mf.get("phase") in PHASES:
@@ -326,6 +330,108 @@ def _blank_engine_files(engine_dir: Path, title: str) -> None:
         f"# {title}\n\n- 当前阶段：准备素材\n- 下一步：确认口播与素材位置，生成第一版分镜表\n",
         encoding="utf-8",
     )
+
+
+def _check_material_dir(dir_path: str) -> Path:
+    if not dir_path or not isinstance(dir_path, str):
+        raise Problem("请选择备好素材的文件夹")
+    root = Path(dir_path).expanduser().resolve()
+    if not root.is_dir():
+        raise Problem("找不到这个文件夹")
+    if root == HERE or HERE in root.parents:
+        raise Problem("项目目录不能放在 CCDesk 程序目录里")
+    if root in {HOME, Path(root.anchor), *(HOME / x for x in ("Desktop", "Documents", "Downloads", "Movies", "Music", "Pictures"))}:
+        raise Problem("这个范围太大了，请选这一期单独的素材文件夹")
+    return root
+
+
+def inspect_dir(dir_path: str) -> dict:
+    """选好文件夹后先看一眼：有哪些素材、是不是已经建过工程。只读。"""
+    root = _check_material_dir(dir_path)
+    with _lock:
+        db = _load_db()
+    known = next((k for k, v in db["projects"].items() if Path(v["root"]).expanduser().resolve() == root), "")
+    has = (root / "视频项目.json").is_file() or (root / "工程" / "project.json").is_file() or (root / "project.json").is_file() and (root / "scenes.js").is_file()
+    return {"path": str(root), "name": media.nfc(root.name), "known": known, "hasProject": has, "found": media.scan(root)}
+
+
+def create_inplace(dir_path: str, title: str, bgm=None, agent: str = "", bind_sid: str = "") -> dict:
+    """直接用已备好素材的文件夹开工：不复制、不改动素材，只在里面新建“工程”文件夹。"""
+    title = (title or "").strip()
+    if not title or len(title) > 80:
+        raise Problem("请填写 1–80 字的项目名称")
+    info = inspect_dir(dir_path)
+    root = Path(info["path"])
+    if info["known"]:
+        raise Problem("这个文件夹已经在项目列表里了，直接打开就行")
+    if info["hasProject"]:
+        raise Problem("这个文件夹里已经有剪辑工程了，请用“导入已有项目”")
+    eng = root / "工程"
+    if eng.exists() and (not eng.is_dir() or any(eng.iterdir())):
+        raise Problem("里面已经有一个“工程”文件夹，为了不覆盖它，请先改名或换个文件夹")
+    paths = [str(x) for x in (bgm or [])]
+    try:
+        for x in paths:
+            media.describe(x)
+    except ValueError as e:
+        raise Problem(str(e))
+    eng.mkdir(exist_ok=True)
+    _blank_engine_files(eng, title)
+    if paths:
+        media.bgm_add(eng, paths)
+    now, pid = time.time(), _new_id()
+    rec = {
+        "id": pid, "title": title, "root": str(root), "engineRel": "工程", "phase": "prep",
+        "coreVersion": CORE_DEFAULT, "legacy": False, "board": {"current": "", "all": []}, "outputs": [],
+        "createdAt": now, "addedAt": now, "primarySid": bind_sid or "", "linkedSids": [bind_sid] if bind_sid else [],
+        "phaseRequest": None, "agentKind": str(agent or "")[:30],
+    }
+    _write_manifest(root, rec)
+    with _lock:
+        db = _load_db()
+        db["projects"][pid] = rec
+        _save_db(db)
+    return project_summary(pid)
+
+
+def materials(proj_id: str) -> dict:
+    rec = resolve_project(proj_id)
+    if rec["missing"]:
+        raise Problem("项目目录不存在或已被移动")
+    return {"found": media.scan(Path(rec["root"])), "bgm": media.bgm_list(Path(rec["engineDir"]))}
+
+
+def kickoff_text(proj_id: str) -> str:
+    """让 AI 出第一版分镜表的开工说明。"""
+    rec = resolve_project(proj_id)
+    cli = HERE / "studio_cli.py"
+    songs = "，再到".join(f"《{b['name']}》" for b in media.bgm_list(Path(rec["engineDir"])))
+    return (
+        f"请负责剪辑项目「{rec['title']}」（ID: {rec['id']}），先出第一版分镜表。\n"
+        f"素材文件夹：{rec['root']}（原始素材不要移动、改名或改动，工程文件都放在里面的“工程”文件夹）\n"
+        + (f"配乐按这个顺序用：{songs}，每首在哪里切换按内容定，引用原文件，不要复制\n" if songs else "")
+        + f"先运行下面的命令读取剪辑规则位置、素材和配乐说明，再开始：\npython3 \"{cli}\" take {rec['id']}\n"
+        "分镜表写好后放在素材文件夹根目录，文件名以“分镜表”开头，CCDesk 会自动显示。做完停下来等我确认，不要直接进入精剪。"
+    )
+
+
+def wake_text(proj_id: str) -> str:
+    rec = resolve_project(proj_id)
+    with _lock:
+        L = [x for x in _load_db()["outbox"] if x["projId"] == proj_id and x["status"] in ("queued", "sent", "failed")]
+    n = sum(int(x.get("count") or 0) for x in L)
+    cli = HERE / "studio_cli.py"
+    return f"请负责剪辑项目「{rec['title']}」（ID: {proj_id}，目录：{rec['root']}）" + (f"，有 {n} 条新的修改要求" if n else "") + f"。\n请先运行接单命令读取完整上下文和要求：\npython3 \"{cli}\" take {proj_id}"
+
+
+def mark_handed(proj_id: str) -> None:
+    """新开的对话第一句话已经带上接单命令，排队中的提醒不用再发一遍；没接单仍会按超时提示。"""
+    with _lock:
+        db = _load_db()
+        for x in db["outbox"]:
+            if x["projId"] == proj_id and x["status"] == "queued":
+                x.update(status="sent", dispatchedAt=time.time(), lastError="")
+        _save_db(db)
 
 
 def create_project(dir_path: str, title: str, from_sample: bool = False, bind_sid: str = "") -> dict:
@@ -692,7 +798,7 @@ def enqueue_outbox(proj_id: str, channel: str, count: int, source: str = "user")
             None,
         )
         if existing:
-            existing["count"] = max(int(count), int(existing.get("count", 0)))
+            existing["count"] = int(count) + int(existing.get("count", 0))      # 传进来的是这次新增的条数，要累加
             existing["updatedAt"] = now
             existing["source"] = source
             existing["sid"] = sid
@@ -801,7 +907,7 @@ def dispatch_outbox_once(force: bool = False) -> None:
         for x in db["outbox"]:
             if x["status"] == "sent":
                 if now - (x.get("dispatchedAt") or 0) > OUTBOX_ACK_TIMEOUT:
-                    x["lastError"] = "超过 2 分钟未见 AI 接单，可点重试或去对话里看看"
+                    x["lastError"] = "超过 2 分钟 AI 还没开始修改，可点重试或去对话里看看"
                     changed = True
                 continue
             if x["status"] != "queued":
@@ -986,11 +1092,11 @@ def daemon_request(method: str, path: str, body: dict | None = None, timeout: fl
 def _live_counts(rec: dict) -> dict:
     """从项目磁盘直接读取待处理分镜数、待处理标记数和导出文件数。"""
     if rec.get("missing"):
-        return {"boardPending": 0, "boardTotal": 0, "markersOpen": 0, "markersSent": 0, "exportsCount": 0, "hasBoard": False}
+        return {"boardPending": 0, "boardTotal": 0, "markersOpen": 0, "markersSent": 0, "markersAi": 0, "markersAsk": 0, "exportsCount": 0, "hasBoard": False}
     eng = Path(rec["engineDir"])
     # 标记统计
     markers_open = 0
-    markers_sent = 0
+    markers_sent = markers_ai = markers_ask = 0
     ef = eng / "edits.json"
     if ef.is_file():
         try:
@@ -1000,6 +1106,8 @@ def _live_counts(rec: dict) -> dict:
                     markers_open += 1
                     if m.get("status") == "sent":
                         markers_sent += 1
+                    markers_ai += bool(m.get("status"))      # 已交给 AI、还没改完的；先攒着的不算
+                    markers_ask += m.get("status") == "ask"
         except (OSError, ValueError):
             pass
     # 分镜修改统计
@@ -1032,6 +1140,8 @@ def _live_counts(rec: dict) -> dict:
         "boardTotal": board_total,
         "markersOpen": markers_open,
         "markersSent": markers_sent,
+        "markersAi": markers_ai,
+        "markersAsk": markers_ask,
         "exportsCount": exports_count,
         "hasBoard": bool((rec.get("board") or {}).get("current")),
     }
@@ -1306,6 +1416,11 @@ def _project_outbox_status(proj_id: str, db: dict) -> dict | None:
     }
 
 
+def project_outbox(proj_id: str) -> dict | None:
+    with _lock:
+        return _project_outbox_status(proj_id, _load_db())
+
+
 def _daemon_export_map() -> dict:
     meta = _read_srv_meta()
     if not _ping_daemon(meta):
@@ -1319,6 +1434,131 @@ def _daemon_export_map() -> dict:
             return json.loads(r.read().decode("utf-8")).get("projects") or {}
     except (OSError, ValueError):
         return {}
+
+
+def own_ui(rec: dict) -> bool:
+    """老工程用自带的工作台页面，保持原样；示例虽是老格式，但跟着公共新界面走。"""
+    return bool(rec.get("legacy")) and not rec.get("isSample")
+
+
+def _board_ver(rec: dict) -> int:
+    """分镜表文件的修改时间：AI 重新生成后，网页据此只刷新分镜表那一页。"""
+    cur = (rec.get("board") or {}).get("current") or ""
+    try:
+        return int(sysutil.safe_subpath(Path(rec["root"]), cur).stat().st_mtime) if cur else 0
+    except (OSError, ValueError):
+        return 0
+
+
+# ───────── 项目封面、时长、最后修改时间 ─────────
+COVER_DIR = HERE / "thumbs"
+_cover_sem = threading.Semaphore(2)
+_cover_fail: dict = {}
+
+
+def _mtime(p: Path) -> float:
+    try:
+        return p.stat().st_mtime
+    except OSError:
+        return 0
+
+
+def _engine_sources(eng: Path) -> list[Path]:
+    src = _mobile_json(eng, "project.json").get("sources")
+    out = []
+    for v in _mapping(src).values():
+        try:
+            p = sysutil.safe_subpath(eng, _text(v))
+        except (OSError, ValueError):
+            continue
+        if _text(v) and p.is_file():
+            out.append(p)
+    return out
+
+
+def _last_export(eng: Path) -> Path | None:
+    files = _items(_mobile_json(eng, "导出位置.json").get("files"))
+    return next((Path(f) for f in reversed(files) if _text(f) and Path(f).suffix.lower() in (".mp4", ".mov") and Path(f).is_file()), None)
+
+
+def _look(rec: dict) -> dict:
+    """列表上要显示的：封面版本号（变了才重取图）、时长、最后修改时间。只看文件信息，不解码。"""
+    if rec.get("missing"):
+        return {"cover": "", "duration": 0, "updatedAt": 0, "lastVideo": -1}
+    root, eng = Path(rec["root"]), Path(rec["engineDir"])
+    src, out = _engine_sources(eng), _last_export(eng)
+    board = root / ((rec.get("board") or {}).get("current") or "?")
+    dur = 0.0
+    if src:
+        try:
+            with (eng / "data.js").open(encoding="utf-8", errors="replace") as f:
+                m = re.search(r'"?\bDUR"?\s*:\s*([\d.]+)', f.read(4000))
+            dur = float(m[1]) if m else 0.0
+        except (OSError, ValueError):
+            pass
+    first = out or (src[0] if src else board if board.is_file() else root)
+    ver = hashlib.sha256(f"{first}\0{_mtime(first)}".encode()).hexdigest()[:16]
+    times = [_mtime(eng / n) for n in ("edits.json", "scenes.js", "data.js", "audio.json", "project.json", f"分镜修改_{rec['id']}.json")]
+    return {"cover": ver, "duration": dur, "updatedAt": int(max([*times, _mtime(board), _mtime(out) if out else 0])),
+            "lastVideo": max((i["index"] for f, i in _mobile_exports(eng) if f.suffix.lower() in (".mp4", ".mov", ".webm")), default=-1)}      # 主页“播放成片”用；-1 是没有
+
+
+def _frame(src, dst: Path) -> bool:
+    """视频取开头几秒里最有代表性的一帧，图片直接缩小；src 也可以是图片内容。"""
+    raw = src if isinstance(src, bytes) else None
+    video = raw is None and Path(src).suffix.lower() in media.VIDEO
+    cmd = ["ffmpeg", "-v", "error", "-y", *(["-t", "6"] if video else []), "-i", "-" if raw else str(src), "-an",
+           "-vf", ("thumbnail=90," if video else "") + "scale=480:480:force_original_aspect_ratio=increase:force_divisible_by=2", "-frames:v", "1", "-q:v", "4", str(dst)]
+    try:
+        subprocess.run(cmd, input=raw, stdin=None if raw else subprocess.DEVNULL, capture_output=True, timeout=25)
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return dst.is_file() and dst.stat().st_size > 0
+
+
+def cover(proj_id: str) -> bytes | None:
+    """项目封面：成片 → 工程里的视频 → 分镜图 → 素材文件夹。都没有就返回 None，由页面画占位图。"""
+    rec = resolve_project(proj_id)
+    if rec.get("missing"):
+        return None
+    ver = _look(rec)["cover"]
+    f = COVER_DIR / f"studio-{ver}.jpg"
+    if f.is_file():
+        return f.read_bytes()
+    if time.time() - _cover_fail.get(ver, 0) < 300:
+        return None
+    root, eng = Path(rec["root"]), Path(rec["engineDir"])
+
+    def candidates():
+        out = _last_export(eng)
+        if out:
+            yield out
+        yield from _engine_sources(eng)[:2]
+        images = _mobile_board(root, eng, rec.get("board") or {})
+        if images[2]:
+            start, end = next(iter(images[2].values()))
+            with images[0].open("rb") as h:
+                h.seek(start)
+                yield base64.b64decode(b"".join(h.read(end - start).split()))
+        found = media.scan(root)
+        yield from (root / n for n in (found["voice"] + found["video"] + found["image"])[:3] if Path(n).suffix.lower() not in media.AUDIO)
+
+    with _cover_sem:
+        if f.is_file():
+            return f.read_bytes()
+        COVER_DIR.mkdir(mode=0o700, parents=True, exist_ok=True)
+        tmp = COVER_DIR / f"studio-{ver}.{threading.get_ident()}.tmp.jpg"
+        try:
+            for c in candidates():
+                if _frame(c, tmp):
+                    sysutil.atomic_replace(tmp, f)
+                    return f.read_bytes()
+        except (OSError, ValueError, RuntimeError):
+            pass
+        finally:
+            tmp.unlink(missing_ok=True)
+    _cover_fail[ver] = time.time()
+    return None
 
 
 def project_summary(proj_id: str, db: dict | None = None, daemon_map: dict | None = None) -> dict:
@@ -1342,11 +1582,14 @@ def project_summary(proj_id: str, db: dict | None = None, daemon_map: dict | Non
         "phase": rec["phase"],
         "phaseLabel": PHASE_LABELS.get(rec["phase"], rec["phase"]),
         "legacy": bool(rec.get("legacy")),
+        "newUi": not own_ui(rec),
         "isSample": bool(rec.get("isSample")),
         "missing": bool(rec.get("missing")),
         "coreVersion": rec.get("coreVersion") or CORE_DEFAULT,
         "board": rec.get("board") or {"current": "", "all": []},
+        "boardVer": _board_ver(rec),
         "primarySid": rec.get("primarySid") or "",
+        "agentKind": rec.get("agentKind") or "",
         "linkedSids": rec.get("linkedSids") or [],
         "chat": chat,
         "phaseRequest": rec.get("phaseRequest"),
@@ -1358,6 +1601,7 @@ def project_summary(proj_id: str, db: dict | None = None, daemon_map: dict | Non
         "studioUrl": f"http://{rec['id']}.localhost:{port}/studio/",
         "boardUrl": f"http://{rec['id']}.localhost:{port}/board/",
         **counts,
+        **_look(rec),
     }
 
 
@@ -1409,11 +1653,77 @@ def open_project(proj_id: str, step: str = "auto", ccdesk_port: int | None = Non
     }
 
 
+def last_output(proj_id: str) -> tuple[str, str]:
+    """这个项目最近导出、还在的那个文件，和项目目录。"""
+    rec = resolve_project(proj_id)
+    for raw in reversed(_items(_mobile_json(Path(rec["engineDir"]), "导出位置.json").get("files"))):
+        if os.path.isabs(_text(raw)) and os.path.isfile(raw):
+            return raw, rec["root"]
+    raise Problem("没找到导出的成片，可能被移走了", 404)
+
+
+def is_project_file(path: str) -> bool:
+    """在剪辑项目目录里，或是项目用到的配乐原文件。"""
+    real = os.path.realpath(path)
+    with _lock:
+        projects = _load_db()["projects"]
+    roots, regs = set(), []
+    broad = {os.path.realpath(p) for p in (HOME, HOME / "Desktop", HOME / "Documents", HOME / "Downloads")}
+    for rec in projects.values():
+        root = os.path.realpath(rec.get("root") or "/")
+        if root != "/" and root not in broad:
+            roots.add(root + os.sep)
+        regs.append(Path(root) / (rec.get("engineRel") or "."))
+    if real.startswith(tuple(roots)):
+        return True
+    if Path(real).suffix.lower() not in media.AUDIO:
+        return False
+    for eng in regs:
+        try:
+            if any(os.path.realpath(f.get("path") or "") == real for f in media.registry(eng)["files"].values()):
+                return True
+        except (OSError, ValueError, KeyError, AttributeError):
+            continue
+    return False
+
+
+def locate_audio(files) -> dict:
+    """拖进来的音乐按文件名和大小找回原文件。返回找到的（按拖入顺序）和没找到的名字。"""
+    if not isinstance(files, list) or len(files) > 60:
+        raise Problem("一次最多加 60 首")
+    out, miss = [], []
+    for f in files:
+        name, size = str((f or {}).get("name") or ""), (f or {}).get("size")
+        p = media.locate(name, size) if isinstance(size, int) else ""
+        if p:
+            out.append(media.describe(p))
+        else:
+            miss.append(name)
+    return {"files": out, "missing": miss}
+
+
 def action(body: dict, known_dirs=(), ccdesk_port: int | None = None) -> dict:
     """CCDesk /api/studio POST 统一入口（仅限 PC 本机调用）。"""
     do = body.get("do") or ""
     if do == "create":
         return {"project": create_project(body.get("dir") or "", body.get("title") or "", body.get("fromSample") is True, body.get("sid") or "")}
+    if do == "create-here":
+        return {"project": create_inplace(body.get("dir") or "", body.get("title") or "", body.get("bgm"), body.get("agent") or "", body.get("sid") or "")}
+    if do == "inspect-dir":
+        return inspect_dir(body.get("dir") or "")
+    if do == "materials":
+        return materials(body.get("id") or "")
+    if do == "kickoff-text":
+        return {"text": kickoff_text(body.get("id") or "")}
+    if do == "wake-text":
+        return {"text": wake_text(body.get("id") or "")}
+    if do == "handed":
+        mark_handed(body.get("id") or "")
+        return {"ok": True}
+    if do == "bgm-locate":
+        return locate_audio(body.get("files"))
+    if do == "bgm-pick":
+        return {"files": [media.describe(p) for p in sysutil.pick_audio(body.get("start") or str(HOME / "Desktop"))]}
     if do == "import":
         return {"project": import_project(body.get("dir") or "", body.get("title") or "", body.get("sid") or "")}
     if do == "scan":

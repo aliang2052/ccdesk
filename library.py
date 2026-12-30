@@ -719,6 +719,10 @@ def _pick_claude_cwd(path, cwds):
     return cwds[0]
 
 
+# 由 server 接上：剪辑项目的素材、工程、配乐不自动收，成片由用户点了才存
+skip_auto = None
+
+
 def _record_auto_file(conn, real_path, st, sid, kind, cwd, mention_ts, now_ts, force_owner=False):
     """登记或更新自动收集的文件，并按最接近生成时间维护主归属与相关对话。"""
     ext = Path(real_path).suffix.lower().lstrip(".")
@@ -746,6 +750,8 @@ def _record_auto_file(conn, real_path, st, sid, kind, cwd, mention_ts, now_ts, f
             "UPDATE files SET size=?, mtime=?, mtime_ns=?, missing=0, scrap=? WHERE id=?",
             (st.st_size, mtime_int, st.st_mtime_ns, new_scrap, fid),
         )
+    elif skip_auto and skip_auto(real_path):
+        return None
     else:
         cur = conn.execute(
             "INSERT INTO files(path, dir, orig_path, copied, name, ext, type, size, mtime, mtime_ns, ts, "

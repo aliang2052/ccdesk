@@ -14,6 +14,7 @@
   python3 studio_cli.py board-set <proj_id> <相对路径.html> 换新版本分镜表（严格限制在项目目录内）
   python3 studio_cli.py request-phase <proj_id> <board|edit|done> [说明]
                                                            向用户申请进入下一阶段（绝不擅自推进）
+  python3 studio_cli.py mix <proj_id>                      按 audio.json 重新合成总音轨 mix.m4a（BGM 引用原文件）
   python3 studio_cli.py stale <proj_id>                    运行失效修改检查（检查 edits.json 与当前底稿是否失配）
   python3 studio_cli.py capture <proj_id> <分镜.json> <输出目录> [--cur]
                                                            从预览服务截帧生成分镜素材
@@ -36,7 +37,7 @@ if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
 
 import studio
-from studio_kit.tools import stale_check
+from studio_kit.tools import audio_mix, stale_check
 
 CHECKS = ("查定格", "查动效", "查花字时长", "查口播卡顿", "查删动效", "对帧", "截图", "全片播放")
 
@@ -129,6 +130,9 @@ def main(argv=None):
     p_take.add_argument("--studio", action="store_true")
     p_take.add_argument("--json", action="store_true")
 
+    p_mix = sub.add_parser("mix", help="按 audio.json 重新合成总音轨 mix.m4a")
+    p_mix.add_argument("proj_id")
+
     p_start = sub.add_parser("start", help="开始处理某条分镜或标记（自动备份底稿）")
     p_start.add_argument("proj_id")
     p_start.add_argument("item_id")
@@ -204,6 +208,17 @@ def main(argv=None):
             if r.get("progressMd"):
                 print("\n--- 进度.md ---")
                 print(r["progressMd"].strip())
+            found = r.get("materials") or {}
+            if any(found.get(k) for k in ("voice", "video", "image", "audio")):
+                print("\n--- 素材（原文件，不要移动或改动）---")
+                for k, name in (("voice", "口播"), ("video", "录屏/视频"), ("image", "图片"), ("audio", "其他音频")):
+                    if found.get(k):
+                        print(f"{name} {len(found[k])} 个：" + "、".join(found[k][:12]) + (" …" if len(found[k]) > 12 else ""))
+            if r.get("bgm"):
+                print("\n--- BGM（按这个顺序用，每首在哪里切换按内容定；引用原文件，不要复制）---")
+                for i, b in enumerate(r["bgm"], 1):
+                    print(f"  {i}. {b['name']}  audio.json 里 src 写 \"{b['src']}\"" + ("  （原文件暂时找不到）" if b["missing"] else f"\n     原文件：{b['path']}"))
+                print(f"  改完 audio.json 后运行 python3 \"{HERE / 'studio_cli.py'}\" mix {p['id']} 重新合成总音轨")
             if r["takenBoard"] or r["openBoard"]:
                 print(f"\n--- 分镜修改（本次新接 {len(r['takenBoard'])} 条，未完共 {len(r['openBoard'])} 条）---")
                 for it in r["openBoard"]:
@@ -212,6 +227,8 @@ def main(argv=None):
                 print(f"\n--- 工作台标记（本次新接 {len(r['takenStudio'])} 条，未完共 {len(r['openStudio'])} 条）---")
                 for idx, m in enumerate(r["openStudio"], 1):
                     _print_marker(idx, m, eng)
+            if r.get("heldStudio"):
+                print(f"\n另有 {r['heldStudio']} 条标记用户还没发出来，先不要处理。")
             if not (r["openBoard"] or r["openStudio"]):
                 print("\n当前没有待处理的分镜修改或工作台标记。")
             return
@@ -256,6 +273,11 @@ def main(argv=None):
         if a.cmd == "request-phase":
             _call("request-phase", {"projId": a.proj_id, "phase": a.phase, "note": a.note})
             print(f"已向用户发起阶段推进申请（目标阶段：{a.phase}），请等待用户在 CCDesk 界面确认。")
+            return
+
+        if a.cmd == "mix":
+            eng = Path(studio.resolve_project(a.proj_id)["engineDir"])
+            print("已重新合成总音轨：", audio_mix.rebuild(eng))
             return
 
         if a.cmd == "stale":

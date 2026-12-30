@@ -30,7 +30,7 @@ const FXT = (() => {
     const end = []; let grp = []; items.sort((p, q) => p.a - q.a || p.b - q.b).forEach(q => { q.a = r3(q.a); q.b = r3(q.b); if (end.every(v => v <= q.a)) grp = []; let l = end.findIndex(v => v <= q.a); if (l < 0) l = end.length; end[l] = q.b; q.lane = Math.min(l, 2); grp.push(q); q.grp = grp; });
     items.forEach(q => { q.rows = Math.max(2, ...q.grp.map(p => p.lane + 1)); }); items.forEach(q => { delete q.grp; });
   }
-  o.reset = () => { sig = null; };
+  o.reset = () => { sig = null; FXE.bgReset(); };
   o.list = () => { const fx = ED.doc.fx || {}, s = Object.keys(fx).length ? JSON.stringify([fx, ED.doc.subs]) : ''; if (s !== sig) { sig = s; build(); } return items; };
   return o;
 })();

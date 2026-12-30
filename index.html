@@ -512,6 +512,8 @@ textarea{display:block;width:100%;border:0;background:none;color:inherit;font:15
 
 @container chat (max-width:560px){#keys{gap:4px!important}#skillgo,#squeeze{font-size:0!important;gap:0!important}#model{max-width:170px}#send{margin-left:auto}}
 @container chat (max-width:640px){#keys{flex-wrap:wrap}#hint{flex-basis:100%;order:9}#keys .btn{padding:0 11px}#squeeze{margin-right:auto}#squeeze[hidden]~#freshterm:not([hidden]),#squeeze[hidden]~#freshterm[hidden]+#send{margin-left:auto}}
+#keys:has(#sendNow:not([hidden])){flex-wrap:wrap}
+#sendNow[hidden]{display:none!important}
 #keys .btn{height:32px}#box[hidden]+#why{padding:4px 0}#why{color:var(--mid);font-size:13px;white-space:pre-wrap;overflow-wrap:anywhere}#why:empty{display:none}#why.err{color:var(--err);padding-bottom:8px}
 #sending{max-width:840px;margin:auto;padding:0 40px;font-size:15px;line-height:1.8}#sending .u{margin:0 0 20px auto;opacity:.65}#sending .u.queued{opacity:.88}#sending:not(:empty){padding-bottom:20px}
 #flow.tight{padding-bottom:20px}
@@ -739,6 +741,9 @@ body.atlib :is(#sort,#multi),body.atstudio :is(#sort,#multi){display:none}
 #studionav{flex:none;margin:0 0 4px}
 /* 剪辑工作台 */
 body.atstudio-open #bar,body.atstudio-open #mini{display:none!important}
+/* 进了剪辑项目，左侧列换成剪辑用的：新建项目、打开项目 */
+#stnav{display:none}body.atstudio-open #stnav{display:flex;flex:1;min-height:0;overflow-y:auto;scrollbar-width:thin}body.atstudio-open #nav :is(#src,#side){display:none}
+#stnav .item{flex:none}#stnav .item:has(.run){height:auto;padding-top:7px;padding-bottom:7px}#stnav .run{flex:1;min-width:0;display:grid;gap:3px;text-align:left}#stnav .run b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#stnav .run i{font-style:normal;font-size:11.5px;line-height:1.3;color:light-dark(#16825a,#5fcf96);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#stnav .run i.wait{color:var(--busy)}#stnav [aria-pressed=true] .run i{color:inherit;opacity:.8}#stnav .run u{height:3px;border-radius:2px;background:linear-gradient(90deg,currentColor var(--p),color-mix(in srgb,currentColor 18%,transparent) var(--p))}#stnav h3{margin:18px 10px 6px;font-size:12px;font-weight:500;color:var(--dim)}#stnav .item:disabled{opacity:.45;cursor:default}
 body.atstudio-open #main{padding:0!important;overflow:hidden!important;display:flex;flex-direction:column}
 /* 手机只读工作台 */
 .st-mobile{width:100%;max-width:760px;margin:auto;overflow-wrap:anywhere}
@@ -793,7 +798,77 @@ body.atstudio-open #main{padding:0!important;overflow:hidden!important;display:f
 .st-empty p{margin:0;color:var(--mid);font-size:13.5px;max-width:520px;line-height:1.6}
 /* 单项目两步工作区 */
 .st-ws{display:flex;flex-direction:column;height:100%;min-height:0;width:100%}
-.st-bar{flex:none;display:flex;align-items:center;gap:8px;padding:7px 12px;border-bottom:1px solid var(--line);background:var(--nav);min-height:46px;flex-wrap:wrap}
+.st-bar{flex:none;display:flex;align-items:center;gap:8px;padding:0 10px;border-bottom:1px solid var(--line);background:var(--nav);height:40px;box-sizing:border-box}
+.st-bar .btn,.st-bar .st-chat{height:28px;padding:0 10px;font-size:13px;white-space:nowrap}
+.st-bar .ic{flex:none;width:30px;height:28px}.st-bar .ic svg{stroke-width:2}.st-bar .st-bar-r>.ic svg{stroke-width:3}
+.st-bar .st-chat{padding:0 10px 0 6px}.st-bar .st-chat img,.st-bar .st-chat svg,.st-bar .st-chat .src{width:18px;height:18px;flex:none;border-radius:5px}
+.st-bar .st-chat.solo{width:32px;padding:0;justify-content:center}
+.st-bar .st-chat[aria-pressed=true]{background:var(--sel)}
+.st-bar .st-chat.wait{background:var(--busy);color:#fff}
+/* 进到项目里，左侧导航先收起来，点 ☰ 再展开 */
+@media(min-width:761px){body.atstudio-open:not(.st-nav){grid-template-columns:minmax(0,1fr)}body.atstudio-open:not(.st-nav) :is(#nav,#navgrip){display:none!important}}
+/* AI 对话从右边滑出来，盖在画面上，不挤画面 */
+.st-side{position:absolute;top:0;right:0;bottom:0;z-index:5;width:var(--stside,360px);max-width:92%;display:flex;flex-direction:column;background:var(--bg);border-left:1px solid var(--line);box-shadow:-14px 0 40px rgb(0 0 0/.18);transition:transform .18s ease-out,visibility .18s}
+.st-side.off{transform:translateX(102%);visibility:hidden}
+@media(prefers-reduced-motion:reduce){.st-side{transition:none}}
+.st-side header{flex:none;display:flex;align-items:center;gap:6px;height:36px;padding:0 6px 0 12px;border-bottom:1px solid var(--line);font-size:13px}
+.st-side header b{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600}
+.st-side iframe{flex:1;min-height:0;width:100%;border:0}
+.st-side>i{position:absolute;left:-4px;top:0;bottom:0;width:9px;cursor:col-resize;touch-action:none}
+body.sizing .st-body iframe{pointer-events:none}
+/* 主页：标题、搜索和按钮在顶栏一行；最近在剪的放最大；下面按阶段分类 */
+#sttl,#stbtns{display:none}
+body.atstudio #list{--pad:max(36px,calc((100% - 1240px)/2))}
+body.atstudio #sttl{display:block;margin:0 auto 0 0;font-size:22px;line-height:38px;font-weight:700;white-space:nowrap}body.atstudio #stbtns{display:flex;gap:8px;flex:none}body.atstudio #stbtns .btn{height:38px;border-radius:10px;white-space:nowrap}
+body.atstudio #find{flex:0 1 240px}
+.st-hero{display:grid;grid-template-columns:minmax(0,clamp(300px,42%,460px)) minmax(0,1fr);gap:32px;align-items:center;margin:8px 0 28px}.st-hero>.st-pic{border-radius:16px;cursor:pointer}.st-hero .st-pic>svg{width:44px;height:44px}.st-hero .st-pic time{font-size:13px;line-height:22px;padding:0 8px;right:12px;bottom:12px}
+.st-hero h2{margin:0 0 6px;font-size:27px;line-height:1.3;font-weight:700;overflow-wrap:anywhere;text-wrap:balance}.st-hero p{margin:0;color:var(--mid);font-size:14px}.st-home .st-hero .st{margin-top:6px;font-size:14px}.st-hero .st-acts{margin-top:20px}.st-hero .st-acts .btn{height:42px;padding:0 16px;border-radius:11px}.st-hero .st-acts .go{padding:0 24px;font-size:15px}
+.st-way{display:grid;grid-template-columns:repeat(4,1fr);gap:5px;max-width:420px;margin-top:18px;font-size:12px;color:var(--soft)}.st-way span{border-top:3px solid var(--line);padding-top:6px;white-space:nowrap}.st-way .ok{border-color:var(--soft);color:var(--mid)}.st-way .now{border-color:var(--ink);color:var(--ink);font-weight:600}
+.st-tabs{display:flex;align-items:center;gap:4px;flex-wrap:wrap;margin-bottom:14px}.st-tab,.st-order{height:32px;padding:0 12px;border-radius:8px;color:var(--mid);font-size:13.5px;white-space:nowrap}.st-tab small{margin-left:5px;font-size:12px}.st-tab:hover,.st-order:hover{background:var(--hover)}.st-tab[aria-pressed=true]{background:var(--sel);color:var(--ink);font-weight:600}.st-tabs h3{margin:0;font-size:16px}.st-order{margin-left:auto}
+.st-dlg.st-play{width:min(1100px,92vw)}.st-play h3{margin:0 0 12px;font-size:16px}.st-play .st-acts{justify-content:flex-end;margin-top:14px}.st-play video{display:block;width:100%;max-height:74vh;background:#000;border-radius:10px}
+/* 项目墙：封面和列表两种显示 */
+.st-views{flex:none}.st-views button{width:34px;padding:0;display:grid;place-items:center}
+.st-item{cursor:pointer}.st-item.gone{cursor:default;opacity:.55}.st-item b{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.st-pic{position:relative;aspect-ratio:16/9;border-radius:10px;overflow:hidden;background:var(--nav);box-shadow:inset 0 0 0 1px var(--line);display:grid;place-items:center;color:var(--soft)}.st-pic>svg{width:30px;height:30px}.st-pic.ok>svg{visibility:hidden}
+.st-pic time{position:absolute;right:7px;bottom:7px;padding:0 6px;border-radius:5px;background:rgb(0 0 0/.66);color:#fff;font-size:11.5px;line-height:18px;font-variant-numeric:tabular-nums}
+.st-pic img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;opacity:0;transition:opacity .15s}.st-pic.ok img{opacity:1}
+.st-item .ic svg{stroke-width:3;stroke-linecap:round}
+.st-wall{display:grid;grid-template-columns:repeat(auto-fill,minmax(218px,1fr));gap:24px 18px;margin:0 0 28px}
+.st-wall .st-item{min-width:0;border-radius:12px}.st-wall .st-pic{transition:box-shadow .15s}.st-wall .st-item:hover .st-pic{box-shadow:0 0 0 2px var(--soft)}
+.st-wall .st-line{display:flex;align-items:center;gap:4px;height:28px;margin-top:8px}.st-line b{flex:1;min-width:0;font-size:14px}.st-line .ic{width:28px;height:28px;min-width:0;flex:none;opacity:0}.st-wall .st-item:is(:hover,:focus-within) .st-line .ic,.st-line .ic.aimed{opacity:1}
+.st-item .st,.st-hero .st{display:block;font-style:normal;overflow:hidden;text-overflow:ellipsis;font-size:12.5px;line-height:1.5}
+.st-pic>u{position:absolute;left:0;right:0;bottom:0;height:4px;background:linear-gradient(90deg,#5fcf96 var(--p),rgb(0 0 0/.5) var(--p))}
+.st-table{width:100%;border-collapse:separate;border-spacing:0;table-layout:fixed;margin:0 0 28px;font-size:14px}
+.st-table th{font-size:12.5px;font-weight:500;color:var(--mid);text-align:left;padding:7px 10px;border-bottom:1px solid var(--line)}.st-table th button{all:unset;cursor:pointer}.st-table th button:hover{color:var(--ink)}.st-table th button:focus-visible{outline:2px solid var(--ink);outline-offset:3px;border-radius:3px}
+.st-table td{padding:9px 10px;vertical-align:middle}.st-table .k-pic{width:114px}.st-table .k-time{width:150px;color:var(--mid);font-variant-numeric:tabular-nums}.st-table .k-path{width:34%;color:var(--mid)}.st-table th:is(.k-time,.k-path){color:var(--mid)}.st-table .k-more{width:52px}
+.st-table td.k-path span{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.st-table .st-pic{width:94px;border-radius:7px}.st-table .st-pic>svg{width:20px;height:20px}.st-table td.k-name b{display:block}.st-table .st{margin-top:2px}
+.st-table tbody tr:hover td{background:var(--hover)}.st-table tbody td:first-child{border-radius:10px 0 0 10px}.st-table tbody td:last-child{border-radius:0 10px 10px 0}
+@media(max-width:900px){.st-table .k-path{display:none}}
+.st-dlg.st-new{width:min(440px,94vw);box-sizing:border-box;padding:16px 18px}
+.st-dlg.st-new h3{margin:0 0 12px;font-size:16px}
+.st-new.drop{outline:2px solid var(--agy);outline-offset:-2px}
+.st-g2{display:grid;grid-template-columns:52px minmax(0,1fr);gap:11px 10px;align-items:start;font-size:13px}
+.st-g2>em{font-style:normal;color:var(--mid);line-height:30px}
+.st-g2 .r{display:flex;align-items:center;gap:6px;min-height:30px;flex-wrap:wrap}
+.st-g2 .r b{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.st-g2 small{color:var(--mid);font-size:12px}
+.st-g2 input[type=text]{width:100%;box-sizing:border-box;height:30px;padding:0 9px;border-radius:8px;border:1px solid var(--line);background:var(--nav);color:var(--ink);font-size:13px}
+.st-new .btn{height:30px;padding:0 11px;font-size:13px}
+.st-pick{height:28px;padding:0 10px;border-radius:8px;border:1px solid var(--line);font-size:13px;color:var(--mid)}
+.st-pick[aria-pressed=true]{background:var(--sel);color:var(--ink);font-weight:600;border-color:var(--soft)}
+.st-g2 select,.st-dlg .st-sel{width:100%;height:30px;border-radius:8px;border:1px solid var(--line);background:var(--nav);color:var(--ink);font-size:13px}
+.st-songs{display:flex;flex-wrap:wrap;gap:6px;padding:5px;border:1.5px dashed var(--line);border-radius:9px;background:var(--nav);max-height:132px;overflow:auto}
+.st-song{position:relative;display:inline-flex;align-items:center;height:26px;max-width:100%;padding:0 9px;box-sizing:border-box;border:1px solid var(--line);border-radius:6px;background:var(--card);cursor:grab}
+.st-song>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.st-song button{position:absolute;right:0;top:0;bottom:0;padding:0 7px;border-radius:0 5px 5px 0;background:var(--sel);opacity:0}
+.st-song:hover button,.st-song button:focus-visible{opacity:1}
+.st-songs .add{height:26px;padding:0 9px;color:var(--mid)}
+.st-ready{max-width:560px;margin:7vh auto 40px;padding:0 24px}
+.st-ready h3{margin:0 0 4px;font-size:20px}
+.st-ready p{margin:0 0 18px;color:var(--mid);font-size:13.5px;line-height:1.6}
+.st-ready dl{display:grid;gap:0;grid-template-columns:72px minmax(0,1fr);margin:0 0 20px;border-top:1px solid var(--line);font-size:13.5px}
+.st-ready :is(dt,dd){margin:0;padding:9px 0;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
+.st-ready dt{color:var(--mid)}
 .st-bar-name{font-size:14px;font-weight:700;max-width:200px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .st-seg{display:inline-flex;align-items:center;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:2px;gap:2px}
 .st-seg button{height:28px;padding:0 11px;border-radius:7px;font-size:13px;font-weight:500;color:var(--mid);display:inline-flex;align-items:center;gap:5px}
@@ -802,7 +877,10 @@ body.atstudio-open #main{padding:0!important;overflow:hidden!important;display:f
 .st-seg select{height:26px;font-size:12px;border:0;background:transparent;color:var(--mid);padding:0 4px;max-width:140px}
 .st-bar-r{margin-left:auto;display:flex;align-items:center;gap:6px;flex-wrap:wrap}
 .st-banner{flex:none;display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 14px;border-bottom:1px solid var(--line);background:color-mix(in srgb,var(--busy) 10%,var(--card));font-size:13px}
-.st-frame{flex:1;width:100%;min-height:0;border:0;background:var(--card)}
+.st-wshead{flex:none}
+.st-body{flex:1;position:relative;min-height:0;overflow:auto}
+.st-frame{position:absolute;inset:0;width:100%;height:100%;border:0;background:var(--card)}
+.st-frame.off{visibility:hidden;pointer-events:none}
 .st-dlg{width:min(520px,92vw);padding:20px 22px;border-radius:16px;border:1px solid var(--line);background:var(--card);color:var(--ink)}
 .st-dlg::backdrop{background:rgb(0 0 0/.45)}
 .st-dlg h3{margin:0 0 14px;font-size:17px}
@@ -1010,6 +1088,8 @@ main h2.todoh .todo-all{margin-left:auto;font-weight:500;font-size:12.5px}
 #sending .time.stuck{color:var(--busy);font-weight:500}
 #sending .sacts{display:flex;flex-wrap:wrap;gap:6px;justify-content:flex-end;margin-top:6px}
 #sending .sact{height:26px;padding:0 9px;border-radius:7px;font-size:12px;font-weight:500;color:var(--mid);background:var(--card);box-shadow:inset 0 0 0 1px var(--line)}
+#sending .sact.sendnow{color:var(--bg);background:var(--ink);box-shadow:none}
+#sending .sact.sendnow:hover:not(:disabled){background:var(--ink);color:var(--bg);opacity:.82}
 #sending .sact:hover:not(:disabled){background:var(--hover);color:var(--ink)}
 #findbar{position:absolute;top:10px;right:18px;z-index:2;display:flex;align-items:center;gap:2px;max-width:min(360px,calc(100% - 36px));padding:4px 6px 4px 12px;border-radius:11px;background:var(--card);box-shadow:0 0 0 1px var(--line),var(--float);font-size:13px}
 #findbar[hidden]{display:none}#findbar:not([hidden])+#scroll{padding-top:44px}
@@ -1223,10 +1303,20 @@ main h2.todoh .todo-all{margin-left:auto;font-weight:500;font-size:12.5px}
   #mplus svg{width:22px;height:22px;stroke-width:2}
   #text{grid-column:2;font-size:16px!important;line-height:1.45;min-height:44px;max-height:136px;padding:10px 4px;overflow-y:auto}
   #keys{display:contents}
-  #keys>:not(#send){display:none!important}
+  #keys>:not(#send):not(#sendNow){display:none!important}
+  #box:has(#sendNow:not([hidden])){grid-template-columns:44px minmax(0,1fr) auto 44px}
+  #keys #sendNow:not([hidden]){grid-column:3;height:40px;align-self:center;padding:0 9px;border-radius:20px;font-size:13px}
+  #sendNow:not([hidden])~#send{grid-column:4}
   #send{grid-column:3;width:44px;height:44px;min-width:44px;min-height:44px;padding:0;border-radius:50%;display:grid;place-items:center;flex:none}
   #send.mstop{background:var(--err)!important;color:#fff!important;opacity:1!important}
   #send svg{width:20px;height:20px;stroke-width:2.2}
+  /* 电脑上的侧边对话也窄，但按钮是文字的：输入框独占一行，按钮放下面一行 */
+  body.inside #box,body.inside #box:has(#sendNow:not([hidden])){display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:8px;border-radius:16px}
+  body.inside #files{flex:0 0 100%;padding:0}body.inside #files:empty{display:none}
+  body.inside #text{flex:0 0 100%;order:1;font-size:15px!important;line-height:1.55;min-height:72px;max-height:34vh;padding:4px 6px}
+  body.inside #mplus{order:2;width:34px;height:34px;margin-right:auto}
+  body.inside #keys#keys#keys #esc:not([hidden]){display:inline-flex!important;align-items:center}
+  body.inside #keys :is(#esc,#sendNow:not([hidden]),#send){order:3;width:auto;min-width:0;height:34px;min-height:34px;padding:0 11px;border-radius:9px;font-size:13px;white-space:nowrap;flex:none;margin-left:0}
   body.isnew #saycard{border-radius:24px}
   body.isnew #box{border-radius:24px;padding:4px}
   body.isnew #newmeta{display:none!important}
@@ -1320,6 +1410,7 @@ main h2.todoh .todo-all{margin-left:auto;font-weight:500;font-size:12.5px}
 <div id="netbar" role="status" hidden>连不上电脑，正在重试</div>
 <div id="mdrawer-mask" aria-hidden="true"></div>
 <aside id="nav">
+<div id="stnav" class="nav" role="group" aria-label="剪辑项目"></div>
 <div id="src" class="nav" role="group" aria-label="来源"></div>
 <div id="side"><div id="projh" class="part"></div>
 <div id="proj" class="nav" role="group" aria-label="项目"></div>
@@ -1334,7 +1425,7 @@ main h2.todoh .todo-all{margin-left:auto;font-weight:500;font-size:12.5px}
 <nav id="ticks" aria-label="你的提问"></nav><button id="down" aria-label="到最新" title="到最新" hidden></button><div id="ujump" aria-label="快速定位我的消息" hidden><button id="uprev" type="button" title="定位到上一条我的消息" aria-label="上一条我的消息"></button><button id="unext" type="button" title="定位到下一条我的消息" aria-label="下一条我的消息"></button></div></div>
 <div id="screen" hidden><header><button id="termback" type="button" class="ic" aria-label="返回对话"></button><div id="tabs" role="group" aria-label="开着的终端"></div><span></span><button id="toapp" class="text" hidden></button><div class="seat" role="group" aria-label="终端画面放哪"></div><button id="tall" class="text">放大</button><button id="fold" class="text">收起</button></header><div id="xt"></div><div id="termkeys" role="toolbar" aria-label="终端快捷键"></div></div>
 <div id="say" hidden><div id="where" hidden><select id="dir" aria-label="在哪个目录" title="在哪个目录开始"></select><button id="dirgo" class="text" title="从本机选一个文件夹">浏览…</button></div><div id="askbox" role="group" aria-label="等你确认" hidden></div><div id="editnote" hidden>改好后发送，原来的对话不受影响</div><div id="saycard"><div id="box"><div id="files" class="files"></div><button id="mplus" type="button" aria-label="更多输入操作"></button><textarea id="text" rows="1" aria-label="发给 Claude 的内容" placeholder="接着聊，打 @ 引用别的对话，可以粘贴或拖入图片、文件"></textarea>
-<div id="keys"><button id="model" class="mpbtn" type="button" aria-haspopup="menu"></button><span id="hint"></span><button id="stop" class="text" title="结束这个对话的后台程序，记录会保留">结束</button><button id="show" class="btn">终端画面</button><button id="esc" class="btn" title="和在终端里按 Esc 一样">中断</button><button id="freshterm" class="btn" hidden>在终端打开</button><button id="send" class="btn go">发送</button></div></div><div id="newmeta" hidden></div></div><div id="why" role="status"></div></div>
+<div id="keys"><button id="model" class="mpbtn" type="button" aria-haspopup="menu"></button><span id="hint"></span><button id="stop" class="text" title="结束这个对话的后台程序，记录会保留">结束</button><button id="show" class="btn">终端画面</button><button id="esc" class="btn" title="和在终端里按 Esc 一样">中断</button><button id="sendNow" type="button" class="btn" title="跳过 CCDesk 排队，直接提交到当前终端" hidden>立即发送</button><button id="freshterm" class="btn" hidden>在终端打开</button><button id="send" class="btn go">发送</button></div></div><div id="newmeta" hidden></div></div><div id="why" role="status"></div></div>
 </section>
 <aside id="note" aria-label="文档"><div id="grip" title="拖动调整宽度，双击还原"></div><div id="notetop"></div><div id="notebody"></div><div id="notefoot" hidden></div></aside>
 <aside id="rail" aria-label="右侧工具栏"></aside><button id="rail-peek" type="button" title="展开右侧工具栏" aria-label="展开右侧工具栏" hidden></button>
@@ -2333,7 +2424,8 @@ function aimFind(id){const q=huntQ();findAim=q&&id!==view?{id,q}:null;if(q&&id==
 /* 对话的右键菜单。终端继续、恢复、删除直接借用原来的按钮，提示和限制都一样 */
 function chatMenu(e,r){
   const at=r.id;r=rows.find(x=>x.id===at)||trash.find(x=>x.id===at)||r;if(at===view)r=current();const main=!PHONE&&!r.trashed&&mainBtn(r),del=!r.trashed&&delBtn(r),off={};
-  popMenu(e,[at!==view&&["打开",()=>goHash(at)],["在新标签页打开",()=>window.open("#"+at)],main&&!main.disabled&&[main.textContent,()=>main.click()],
+  popMenu(e,[at!==view&&["打开",()=>goHash(at)],["在新标签页打开",()=>window.open("#"+at)],
+    !PHONE&&!r.trashed&&r.kind==="codex"&&/^[0-9a-f-]{36}$/i.test(at)&&["在 Codex 中打开同一会话",()=>{location.href="codex://threads/"+at}],main&&!main.disabled&&[main.textContent,()=>main.click()],
     (unread.has(at)||unreadN.has(at))&&["标为已看",()=>markUnreadSeen([at])],lostOk&&lostIds.includes(at)&&["标为已看",()=>markLostSeen(at)],
     ...(r.trashed?[null,["恢复",()=>binBtns(r)[1].click()],["彻底删除",()=>purge(r),true]]:[null,
       [r.pin?"取消置顶":"置顶",()=>mark(r,"pin")],[r.star?"取消收藏":"收藏",()=>mark(r,"star")],archOk()&&[r.arch?"取消归档":"归档",()=>mark(r,"arch")],["改标题",()=>renameChat(r)],!naming.has(at)&&["AI 起标题",()=>{toast("正在读这个对话，起标题…");autoName(r)}],null,
@@ -2737,8 +2829,10 @@ function head(){
   const [tkTot,tkRun]=taskCountOf(r.id),asCnt=assetsCountOf(r.id),br=branchOf(r.id),gCnt=gitCountOf(r.cwd),gRepo=isGitDir(r.cwd);
   const brPar=br&&(allRows.find(x=>x.id===br.parent)||rows.find(x=>x.id===br.parent)||trash.find(x=>x.id===br.parent));
   const brTitle=br?(brPar?.title||br.parent.slice(0,8)):"";
-  const key=[r.id,r.title,r.named,r.running,r.web,r.status,r.mem,r.nap,r.trashed,r.pin,r.star,r.arch,mb(r.size),when(r.ts),r.ctx,r.cwd,r.missing,r.side,sidesOf(r.id).length,doc==="side",tkTot,tkRun,doc==="tasks",asCnt,doc==="assets",doc==="preview",br?.parent,br?.at,br?.n,brTitle,gRepo,gCnt,doc==="git",gitDir,magnet(),shellOk,!!xt,shellHere(r.cwd),live.on].join();if(key===headKey)return;headKey=key;
+  const key=[live.shared,live.desktop,r.id,r.title,r.named,r.running,r.web,r.status,r.mem,r.nap,r.trashed,r.pin,r.star,r.arch,mb(r.size),when(r.ts),r.ctx,r.cwd,r.missing,r.side,sidesOf(r.id).length,doc==="side",tkTot,tkRun,doc==="tasks",asCnt,doc==="assets",doc==="preview",br?.parent,br?.at,br?.n,brTitle,gRepo,gCnt,doc==="git",gitDir,magnet(),shellOk,!!xt,shellHere(r.cwd),live.on].join();if(key===headKey)return;headKey=key;
   const box=el("div","info"),m=el("div","m"),th=el("div","th");
+  if(live.shared)m.append(el("span","st","共享会话")," · ");
+  else if(live.desktop)m.append("Codex 独立窗口 · 只读 · ");
   if(r.running){const[t,c]=state(r.status),me=memEl(r);m.append(el("span",c,t));if(me)m.append(" · ",me);m.append(" · ")}else{const ne=napEl(r);if(ne)m.append(ne," · ")}if(r.arch&&!r.trashed)m.append("已归档 · ");
   if(br){const fl=el("button","fromlink","从「"+(brTitle.length>20?brTitle.slice(0,20)+"…":brTitle)+"」第 "+(br.n||1)+" 句分出");fl.type="button";fl.title="回到原对话："+brTitle;fl.onclick=()=>{jumpTo={id:br.parent,at:br.at};location.hash=br.parent};m.append(fl," · ")}
   const pCtx=pct(r);if(pCtx!=null){m.append(el("span","mctx"+heat(pCtx),"上下文 "+pCtx+"% · "))}
@@ -3462,7 +3556,7 @@ function route(){const isDoc=/^#doc(-|$)/.test(location.hash);if(isDoc){const d=
   const dir=page==="files"?decodeURIComponent(id.slice(6))||"~":"",moved=dir!==where;where=dir;
   const libSubMoved=page==="lib"&&syncLibHash(id);
   const stSubMoved=page==="studio"&&syncStudioHash(id);
-  document.body.classList.toggle("atdisk",!!dir);document.body.classList.toggle("atlib",page==="lib");document.body.classList.toggle("atstudio",page==="studio");document.body.classList.toggle("atstudio-open",page==="studio"&&!!stOpenId);if(moved||page!==old&&(page==="lib"||old==="lib"||page==="studio"||old==="studio")){part=PART;if(dir||page==="lib"||old==="files"||old==="lib"||page==="studio"||old==="studio")$("#q").value="";$("#q").placeholder=page==="lib"?"搜索文件名、项目或对话标题":page==="studio"?(PHONE?"筛选剪辑项目名称":"筛选剪辑项目名称或目录"):dir?"筛选这个文件夹里的名字":"搜索标题、项目或说过的话";if(dir)showDirs([dir,...(folders["~"]?[]:["~"])])}const nk=id.match(/^new-([a-z0-9][a-z0-9_-]{0,30})$/)?.[1],turn=nk&&nk!==freshKind;if(nk){freshKind=nk;rememberKind(nk)}view=isTaskViewId(id,peek)?id:nk?"new":"";
+  document.body.classList.toggle("atdisk",!!dir);document.body.classList.toggle("atlib",page==="lib");document.body.classList.toggle("atstudio",page==="studio");document.body.classList.toggle("atstudio-open",page==="studio"&&!!stOpenId);if(moved||page!==old&&(page==="lib"||old==="lib"||page==="studio"||old==="studio")){part=PART;if(dir||page==="lib"||old==="files"||old==="lib"||page==="studio"||old==="studio")$("#q").value="";$("#q").placeholder=page==="lib"?"搜索文件名、项目或对话标题":page==="studio"?(PHONE?"筛选剪辑项目名称":"搜索项目"):dir?"筛选这个文件夹里的名字":"搜索标题、项目或说过的话";if(dir)showDirs([dir,...(folders["~"]?[]:["~"])])}const nk=id.match(/^new-([a-z0-9][a-z0-9_-]{0,30})$/)?.[1],turn=nk&&nk!==freshKind;if(nk){freshKind=nk;rememberKind(nk)}view=isTaskViewId(id,peek)?id:nk?"new":"";
   document.body.classList.toggle("view",!!view);if(view!==was&&view!=="new")syncHomeMode();fit();
   if(view!==was)todoKeep=null;
   if(!inside&&view&&view!=="new"&&!document.hidden&&(unread.has(view)||unreadN.has(view))){if(src==="todo"&&unread.has(view))todoKeep={id:view,group:"done"};unread.delete(view);unreadN.delete(view);goneOnce.delete(view);if(unreadOk)sendSeen([view]);else saveUnread()}
@@ -3479,7 +3573,7 @@ $("#scroll").addEventListener("scroll",()=>{const s=$("#scroll");stick=s.scrollH
 $("#down").onclick=()=>{stick=true;bottom()};
 addEventListener("hashchange",route);
 /* 网页里开着的对话刷新快一些，其他的每 3 秒看一次 */
-let pulled=0;setInterval(()=>{if(document.hidden||String(getSelection())||!live.on&&!sent.some(x=>x.id===view)&&Date.now()-pulled<(current()?.running?1200:3000))return;pulled=Date.now();pull()},600);
+let pulled=0;setInterval(()=>{if(document.hidden||String(getSelection())||!live.on&&!live.shared&&!sent.some(x=>x.id===view)&&Date.now()-pulled<(current()?.running?1200:3000))return;pulled=Date.now();pull()},600);
 /* ---------- 在网页里聊 ---------- */
 /* SENT_RULES_START */
 const sentSquash=t=>String(t||"").replace(/\s+/g," ").trim();
@@ -3626,7 +3720,7 @@ function woke(r){if(fam(r.kind)!=="claude")return 0;
   for(let i=blocks.length-1;i>=0&&blocks[i].k!=="user";i--)if(blocks[i].k==="text"&&blocks[i].ts){const n=blocks.slice(i+1).find(b=>b.k==="steps"),t=n?n.start:doing?.last>blocks[i].ts?doing.last:"";return t?+new Date(t):0}
   return 0}
 function pulse(){
-  const box=$("#pulse"),r=view&&view!=="new"?current():null,mine=sent.filter(x=>x.id===view&&!x.queued&&!x.stuck),st=r&&(live.on?live.status||"start":r.running?r.status:""),last=blocks.at(-1),now=Date.now();
+  const box=$("#pulse"),r=view&&view!=="new"?current():null,mine=sent.filter(x=>x.id===view&&!x.queued&&!x.stuck),st=r&&((live.on||live.shared)?live.status||"start":r.running?r.status:""),last=blocks.at(-1),now=Date.now();
   let word="",tail=[],cls="",out="";if(mine[0])began={id:view,at:mine[0].at};
   if(!r||r.trashed)wasBusy="";
   else if(st==="waiting"){cls="ask still";word=r.kind==="dsh"&&doing?.ask?.title?"等待确认："+doing.ask.title:agentName(r.kind)+" 在等你确认";tail=live.on&&r.kind==="dsh"&&doing?.ask?.title?[]:[doing?.card&&(live.on||!PHONE)?askAt():live.on?(isPhoneUI()?"点这里打开终端处理":askAt()):PHONE?"请在电脑端处理":"要到终端里选一下"];wasBusy=view}
@@ -3716,7 +3810,7 @@ function putSentBack(x){
 }
 /* 排队的话还在工具自己的队列里，能取回来；Codex 的要真放进了它的排队里（held）才行，直接插进去的取不回来 */
 const pack=y=>({text:y.raw||y.text,files:(y.files||[]).map(f=>f.path)});
-const canUnsay=x=>{const k=live.kind||current()?.kind||"claude";return x.queued&&!x.posting&&live.on&&(k==="codex"?!!x.held:!x.stuck&&(fam(k)==="claude"||k==="agy"||k==="dsh"))};
+const canUnsay=x=>{const k=live.kind||current()?.kind||"claude";return x.queued&&!x.posting&&(live.on||live.shared)&&(k==="codex"?!!x.held:!x.stuck&&(fam(k)==="claude"||k==="agy"||k==="dsh"))};
 /* Codex 排着队的话要等这一轮做完才轮到；急的话先从排队里撤出来，再直接插进去，它马上会看到 */
 async function cutIn(x){
   if(x.undoing)return;x.undoing=true;showSending();
@@ -3785,6 +3879,23 @@ async function recallActive(explicitText=null,explicitFiles=null,sentItem=null){
   }catch(e){toast(e.message,true);if(id===view)pull()}
   finally{recalling=false}
 }
+const sendingNow=new Set();
+async function sendQueuedNow(q){
+  const id=view;
+  if(!id||!q.qid||sendingNow.has(q.qid))return;
+  sendingNow.add(q.qid);showSending();
+  try{
+    await api("/api/queue-now",{id,qid:q.qid});
+    if(view===id){
+      chatQueue=chatQueue.filter(x=>x.qid!==q.qid);
+      toast("已提交到当前终端");
+    }
+  }catch(e){toast(e.message,true)}
+  finally{
+    sendingNow.delete(q.qid);
+    if(view===id){showSending();composer();pull()}
+  }
+}
 async function recallQueued(q,putBack=true){
   const id=view;if(!id||!q?.qid)return;
   try{
@@ -3816,11 +3927,11 @@ function showSending(){const list=sent.filter(x=>x.id===view),qlist=chatQueue||[
     const d=el("div","u"+(x.stuck?" stuck":""));
     const tx=el("div","x",x.text);tx.append(...sentFiles(x.files||[]));d.append(tx);
     const tm=el("div","time"+(x.stuck?" stuck":""),x.stuck?"还没确认送到":x.held?"排队中，这一轮做完就发给它":x.queued?"排队中，忙完这一步就会看到":"发送中");d.append(tm);
-    if(canUnsay(x)){const b=el("button","unsay",x.undoing?"撤回中…":"撤回");b.type="button";b.disabled=!!x.undoing;b.title="趁它还没看到，收回到输入框里";b.onclick=()=>unsay(x);tm.append(b);if(x.held&&live.status==="busy"){const c=el("button","unsay","现在就插话");c.type="button";c.disabled=!!x.undoing;c.title="不等这一轮做完，它马上就会看到；插进去就撤不回来了";c.onclick=()=>cutIn(x);tm.append(c)}}
+    if(canUnsay(x)){const b=el("button","unsay",x.undoing?"撤回中…":"撤回");b.type="button";b.disabled=!!x.undoing;b.title="趁它还没看到，收回到输入框里";b.onclick=()=>unsay(x);tm.append(b);if(x.held&&live.status==="busy"){const c=el("button","unsay","立即发送");c.type="button";c.disabled=!!x.undoing;c.title="不等这一轮做完，它马上就会看到；插进去就撤不回来了";c.onclick=()=>cutIn(x);tm.append(c)}}
     if(x.stuck){
       const acts=el("div","sacts");
       const b1=el("button","sact","看终端画面");b1.type="button";b1.disabled=!live.on;if(!live.on)b1.title="这个对话没有在网页里运行";b1.onclick=()=>{if(live.on)showTab("")};
-      const b2=el("button","sact","放回输入框");b2.type="button";b2.onclick=()=>x.held&&live.on?unsay(x):putSentBack(x);
+      const b2=el("button","sact","放回输入框");b2.type="button";b2.onclick=()=>x.held&&(live.on||live.shared)?unsay(x):putSentBack(x);
       const b3=el("button","sact","不用管了");b3.type="button";b3.onclick=()=>dropSent(x);
       acts.append(b1,b2,b3);d.append(acts);
     }else if(live.on&&!canUnsay(x)){
@@ -3838,7 +3949,12 @@ function showSending(){const list=sent.filter(x=>x.id===view),qlist=chatQueue||[
     const acts=el("div","sacts");
     const b1=el("button","sact","撤回");b1.type="button";b1.onclick=()=>recallQueued(q,true);
     const b2=el("button","sact","取消排队");b2.type="button";b2.onclick=()=>recallQueued(q,false);
-    acts.append(b1,b2);d.append(acts);
+    const busy=sendingNow.has(q.qid);
+    const now=el("button","sact sendnow",busy?"发送中…":"立即发送");
+    now.type="button";now.title="跳过本地排队，直接提交到当前终端，不中断任务";
+    now.onclick=()=>sendQueuedNow(q);
+    b1.disabled=b2.disabled=now.disabled=busy;
+    acts.append(b1,b2,now);d.append(acts);
     nodesOut.push(d);
   }
   $("#sending").replaceChildren(...nodesOut)}
@@ -3868,7 +3984,7 @@ function reconcileCurrentSent(){
   if(!view||view==="new")return;
   const mine=sent.filter(x=>x.id===view);
   if(!mine.length)return;
-  const cur=current(),status=live.on?(live.status||""):(cur?.running?(cur.status||""):(epoch?"idle":""));
+  const cur=current(),status=(live.on||live.shared)?(live.status||""):(cur?.running?(cur.status||""):(epoch?"idle":""));
   const{keep}=reconcileSent(mine,blocks,{epoch,live,status,now:Date.now()});
   const changed=keep.length!==mine.length||keep.some((k,i)=>k.stuck!==mine[i].stuck||k.idleAt!==mine[i].idleAt);
   if(!changed)return;
@@ -3882,13 +3998,15 @@ function composer(){
   if(peek||SUBAGENT_ID_RE.test(view)){$("#say").hidden=true;return}
   docFoot();if(view==="new")return drawNew();const r=current(),bar=$("#say");$("#where").hidden=$("#newmeta").hidden=$("#freshterm").hidden=true;$("#skillgo").hidden=squeeze.hidden=false;$("#text").placeholder=inside?"在旁边问一句，不影响主对话":isPhoneUI()?"接着聊，@ 引用对话":"接着聊，打 @ 引用别的对话，可以粘贴或拖入图片、文件";if(!r||r.trashed){bar.hidden=true;return}
   const cc=fam(r.kind)==="claude",canMod=hasModel(r.kind),who=agentName(r.kind);const other=r.kind==="codex"||r.kind==="agy";$("#skillgo").hidden=!hasSkill(r.kind);squeeze.hidden=!hasCompact(r.kind);
-  const away=!live.on&&r.running&&!r.web&&!r.bg,block=r.missing&&!r.running?"原目录已不存在，不能接着聊":"";
+  const away=!live.on&&r.running&&!r.web&&!r.bg,block=live.desktop?"此窗口使用独立的 Codex 后台，当前仅同步记录，请在原窗口发送":live.shared&&live.status==="error"?"Codex 暂不接受输入，请检查原窗口":r.missing&&!r.running?"原目录已不存在，不能接着聊":"";
   const shut=bar.hidden||$("#box").hidden;bar.hidden=false;$("#box").hidden=!!block;$("#editnote").hidden=inside||!editBanner[view]||!!block;if(shut)grow();$("#why").textContent=block||why;$("#why").className=!block&&why?"err":"";
   if(focusEnd===view&&!block){focusEnd="";const tx=$("#text");tx.focus();const len=tx.value.length;try{tx.setSelectionRange(len,len)}catch{}}
-  const busy=live.on&&live.status==="busy";$("#esc").hidden=!busy;$("#stop").hidden=!live.on;$("#show").hidden=!live.on||!inside;$("#show").textContent=xt&&!xt.sh?"收起画面":"终端画面";
+  const busy=!!(live.on||live.shared)&&live.status==="busy";$("#esc").hidden=!busy||!live.on;$("#stop").hidden=!live.on;$("#show").hidden=!live.on||!inside;$("#show").textContent=xt&&!xt.sh?"收起画面":"终端画面";
   const sb=$("#send"),hasIn=ready(view,$("#text"));
+  $("#sendNow").hidden=!busy;
+  $("#sendNow").disabled=!hasIn;
   if(isPhoneUI()){
-    const asStop=busy&&!hasIn;
+    const asStop=live.on&&busy&&!hasIn;
     sb.classList.toggle("mstop",asStop);
     sb.disabled=asStop?false:!hasIn;
     sb.setAttribute("aria-label",asStop?"中断":busy?"排队发送":"发送");
@@ -3899,7 +4017,7 @@ function composer(){
   }
   const shell=live.on&&live.status==="shell",full=busy||live.on&&live.status!=="idle"&&!shell||sent.some(x=>x.id===view);drawPick(r,away,full||shell);squeeze.disabled=full||!r.ctx?.[0];squeeze.title=full?"等 "+who+" 做完再压缩":r.ctx?.[0]?"把前面的内容总结成摘要，腾出上下文":"还没有可压缩的内容";
   $("#text").setAttribute("aria-label","发给 "+who+" 的内容");
-  $("#hint").textContent=squeezing()&&live.status!=="waiting"?"正在压缩前面的内容，可能要一两分钟":away?r.status==="waiting"?who+" 在等你确认，"+(doing?.card?askAt():"要到终端里处理"):(r.status==="busy"?who+" 正在处理，":"")+"终端里开着，发的话会直接送进那个窗口":!live.on?r.bg?"在 "+who+" 后台开着，发消息会接到网页里":r.nap&&!r.running?"已休眠，发消息会自动接上":"Enter 发送，Shift+Enter 换行":live.status==="waiting"?who+" 在等你确认，"+askAt():busy?who+" 正在处理"+(r.want||r.want_effort?"，新选的等这一轮做完、下一句起用":""):shell?"这一轮说完了，还有后台命令在跑":live.guests?"网页和终端同时开着，在哪边说都行":live.status?who+" 在后台开着，关掉网页也不会停":live.age>slow()?who+" 在等你确认，"+askAt():"正在启动 "+who+"…"}
+  $("#hint").textContent=live.shared?(live.status==="waiting"?"请在原 Codex 窗口处理确认":busy?"共享会话 · 回车排队，可立即发送":"共享会话 · 与 Codex 同步"):squeezing()&&live.status!=="waiting"?"正在压缩前面的内容，可能要一两分钟":away?r.status==="waiting"?who+" 在等你确认，"+(doing?.card?askAt():"要到终端里处理"):(r.status==="busy"?who+" 正在处理，":"")+"终端里开着，发的话会直接送进那个窗口":!live.on?r.bg?"在 "+who+" 后台开着，发消息会接到网页里":r.nap&&!r.running?"已休眠，发消息会自动接上":"Enter 发送，Shift+Enter 换行":live.status==="waiting"?who+" 在等你确认，"+askAt():busy?who+" 正在处理"+(r.want||r.want_effort?"，新选的等这一轮做完、下一句起用":""):shell?"这一轮说完了，还有后台命令在跑":live.guests?"网页和终端同时开着，在哪边说都行":live.status?who+" 在后台开着，关掉网页也不会停":live.age>slow()?who+" 在等你确认，"+askAt():"正在启动 "+who+"…"}
 const askAt=()=>doing?.card?"在下面选一下就行":xt&&!xt.sh?"在终端画面里选一下，按回车":inside?"点“终端画面”处理":"点右上角的终端图标处理";
 /* 等多久还没就绪就当它在等人确认：Codex、agy、pi 启动比 Claude 慢 */
 let noCard=0,needWas="",shutBy="";/* shutBy：这一轮等确认时，终端已被手动关掉的对话，不再自动弹开 */const slow=()=>fam(live.kind||"claude")==="claude"?4:12;
@@ -3928,18 +4046,20 @@ function setLive(d,fresh){
   if(!live.on&&xt&&!xt.sh)closeScreen();
   if(was.on!==live.on||was.status!==live.status){if(sent.some(x=>x.id===view))showSending();if(!peek)load(true);if(inside&&!peek)parent.sideSaid?.(view);refreshBars();if((was.status==="busy"&&live.status!=="busy")||(was.on&&!live.on)){const rc=current();if(rc?.cwd&&!rc.missing)fetchGit(rc.cwd,true)}}
   drawTabs();const shut=$("#say").hidden;head();composer();if(inside&&shut&&!$("#say").hidden)$("#text").focus()}
-async function send(){
+async function send(now=false){
+  if(now&&(!(live.on||live.shared)||live.status!=="busy"||view==="new"))return;
   if(view==="new")return startNew();
   const t=$("#text"),files=held(view);if(!ready(view,t)){if(files.length)toast("文件还在读取，稍等一下");return}
-  await say(t.value.trim(),files)}
+  await say(t.value.trim(),files,false,now)}
 /* files 为空，或者 quiet：点按钮发的，不动输入框里没发出去的内容 */
-async function say(text,files,quiet){
+async function say(text,files,quiet,now=false){
   const t=$("#text"),id=view,typed=!!files&&!quiet,original=t.value||text;files??=[];
+  if(live.shared&&!live.on&&live.status==="waiting")return toast("请先在原 Codex 窗口处理确认",true);
   if(live.on&&live.status==="waiting"){toast(agentName(live.kind||"claude")+" 正在等你确认，"+(inside?"请先在终端画面里处理":doing?.card?"请先在上面选一下":"请先点右上角的终端图标处理"),true);return}
   const lastB=blocks.length?blocks[blocks.length-1]:null;
-  const x={id,text,files,at:Date.now(),epoch:epoch||"",after:lastB?/*手机*/lastB.abs??/*完*/lastB.i:-1,queued:!!(live.on&&live.status==="busy"),idleAt:0,stuck:false,posting:true},raw=withTick(text,files);if(raw!==text)x.raw=raw;const posted=()=>{for(const y of sent)if(y.at===x.at&&y.text===x.text)delete y.posting;if(view===x.id)showSending()};why="";slash=text[0]==="/";
+  const x={id,text,files,at:Date.now(),epoch:epoch||"",after:lastB?/*手机*/lastB.abs??/*完*/lastB.i:-1,queued:!!(!now&&(live.on||live.shared)&&live.status==="busy"),idleAt:0,stuck:false,posting:true},raw=withTick(text,files);if(raw!==text)x.raw=raw;const posted=()=>{for(const y of sent)if(y.at===x.at&&y.text===x.text)delete y.posting;if(view===x.id)showSending()};why="";slash=text[0]==="/";
   sent.push(x);sentOwned.add(id);saveSent();if(typed){t.value="";draft(id,"");delete editBanner[id];grow();store[id]=[];showFiles(id)}stick=true;showSending();composer();refreshBars();bottom();
-  try{const r=await api("/api/say",{id,text:raw,raw_text:text,files:files.map(f=>f.path),files_meta:files.map(f=>({name:f.name,size:f.size,path:f.path,dir:!!f.dir,copy:!!f.copy})),skip:$("#skip").checked});if(r.held)for(const y of sent)if(y.at===x.at&&y.text===x.text)y.held=true;posted();    if(r.queued&&r.qid){
+  try{const r=await api("/api/say",{id,now,shared:!!live.shared,text:raw,raw_text:text,files:files.map(f=>f.path),files_meta:files.map(f=>({name:f.name,size:f.size,path:f.path,dir:!!f.dir,copy:!!f.copy})),skip:$("#skip").checked});if(r.shared||r.held){for(const y of sent)if(y.at===x.at&&y.id===id&&y.text===x.text){y.queued=!!r.held;if(r.held)y.held=true;}saveSent()}posted();    if(r.queued&&r.qid){
       sent=sent.filter(y=>y!==x);saveSent();
       if(id===view&&!chatQueue.some(q=>q.qid===r.qid))chatQueue=[...chatQueue,{qid:r.qid,text,files,at:Date.now()}];
       if(id===view){showSending();composer();bottom()}
@@ -4088,6 +4208,7 @@ $("#mplus").onclick=e=>{
   }
   popMenu(e,items);
 };
+$("#sendNow").onclick=()=>send(true);
 $("#send").onclick=()=>{if(isPhoneUI()&&$("#send").classList.contains("mstop")){key("\x1b");return}send()};$("#esc").onclick=()=>key("\x1b");
 $("#stop").onclick=()=>{const id=view,run=async()=>{try{toast((await api("/api/stop",{id})).message)}catch(e){toast(e.message,true)}pull()};
   live.status==="idle"?run():ask(agentName(live.kind||"claude")+" 还在忙，现在结束？",current()?.title||"","","正在做的事和后台命令会中断，已有记录会保留。","结束",run)};
@@ -5202,11 +5323,18 @@ function taskCountOf(id){
   if(c)return[c.tasks.length,c.run];
   return m||[0,0];
 }
+PATHS.subtaskOutline="M8.6 4H22 M12.3 12H22 M15.2 20H22";
 function taskBtn(r){
   if(inside||r.side||r.trashed)return"";
   const[total,run]=taskCountOf(r.id),on=doc==="tasks";
   if(!total&&!on)return"";
-  const b=ib("task",taskBadgeTip(total,run),()=>on?openDoc(""):openTasks(r.id),"cnt");
+  const b=ib("subtaskOutline",taskBadgeTip(total,run),()=>on?openDoc(""):openTasks(r.id),"cnt");
+  const svg=b.querySelector("svg"),labels=document.createElementNS(svg.namespaceURI,"path");
+  svg.setAttribute("viewBox","-1.5 -1.5 27 27");
+  if(run){svg.style.transform="translate(-3px, 3px)";svg.firstChild.setAttribute("d","M8.6 4H16 M12.3 12H22 M15.2 20H22")}
+  labels.setAttribute("d","M5.6 4a2.2 2.2 0 1 1-4.4 0 2.2 2.2 0 1 1 4.4 0Z M6.8 9.5l2.5 4.5h-5Z M8.1 18h4v4h-4Z");
+  labels.setAttribute("stroke-width","1.55");
+  svg.append(labels);
   b.setAttribute("aria-pressed",on);
   if(run)b.append(el("i","busy",run));
   return b;
@@ -7002,6 +7130,7 @@ function drawHomeExtra(){
   ex.hidden=!cols.length;ex.classList.toggle("one",cols.length===1);
   ex.replaceChildren(...cols)}
 function drawNew(){
+  $("#sendNow").hidden=true;
   const kinds=activeKinds(),multi=freshMulti&&kinds.length>1;
   const isCC=fam(freshKind)==="claude",canMod=hasModel(freshKind),who=agentName(freshKind),mine=latest[freshKind]||"",t=$("#text"),d=$("#dir"),shut=$("#say").hidden||$("#box").hidden,at=freshAt||defAt()||latest.cwd||"~";
   $("#say").hidden=$("#box").hidden=$("#newmeta").hidden=false;$("#where").hidden=true;$("#editnote").hidden=inside||!editBanner.new;if(shut)grow();$("#why").textContent="";
@@ -8003,19 +8132,31 @@ if(peek&&window===top&&!PHONE&&"__PAIR_V2__"==="1"){
 Object.assign(PATHS,{
   studio:"M3 6.5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zM3 10h18M8 4.5l-1.5 5.5M14 4.5l-1.5 5.5M10.5 13l4 2.2-4 2.2z",
 });
-let stData=null,stLoaded=false,stBadge=null,stOpenId="",stStep="board",stOpenInfo=null,stPoll=0,stKey="",stStale=null,stFrameOrigin="",stDraftTimer=0,stDraftLast="";
+let stData=null,stLoaded=false,stBadge=null,stOpenId="",stStep="board",stOpenInfo=null,stPoll=0,stKey="",stStale=null,stFrameOrigin="",stDraftTimer=0,stDraftLast="",stDraftBeat=0,stShell=null,stNavFor="",stSideOn=false;
+const stShot={},stMats={};
+const stMem=(k,v)=>{try{if(v===undefined)return localStorage["st."+k]||"";localStorage["st."+k]=v}catch{return""}};
+// 剪辑工作台右侧抽屉里的对话也要报草稿，不然字写到一半会被自动派单打断
+const inStudio=/[?&]studio=1\b/.test(location.search);
 const studioThemeMode=()=>night()?"dark":"light";
 function syncStudioTheme(){
-  const fr=$("#main")?.querySelector("iframe.st-frame");
-  if(!fr||!fr.contentWindow||!stFrameOrigin)return;
-  try{fr.contentWindow.postMessage({type:"ccdesk-theme",mode:studioThemeMode()},stFrameOrigin)}catch{}
+  for(const fr of document.querySelectorAll("#main iframe.st-frame"))stFrameSend(fr,{type:"ccdesk-theme",mode:studioThemeMode()});
+}
+function stFrameSend(fr,msg){
+  if(!fr?.contentWindow||!stFrameOrigin)return;
+  try{fr.contentWindow.postMessage(msg,stFrameOrigin)}catch{}
 }
 function studioReportDraft(sid,val){
-  if(PHONE||inside||!sid||sid==="new"||!stBadge)return;
+  if(PHONE||!sid||sid==="new"||(inside?!inStudio:!stBadge))return;
   const has=!!String(val||"").trim(),k=sid+":"+has;
   if(k===stDraftLast)return;
-  stDraftLast=k;clearTimeout(stDraftTimer);
-  stDraftTimer=setTimeout(()=>{api("/api/studio",{do:"draft",sid,has}).catch(()=>{})},300);
+  stDraftLast=k;clearTimeout(stDraftTimer);clearInterval(stDraftBeat);stDraftBeat=0;
+  const send=()=>api("/api/studio",{do:"draft",sid,has}).catch(()=>{});
+  stDraftTimer=setTimeout(send,300);
+  // 后端 30 秒没收到就当草稿不在了；字还留在输入框里就一直续报，换了对话或清空时停
+  if(has)stDraftBeat=setInterval(()=>{
+    if(view===sid&&$("#text").value.trim())return void send();
+    clearInterval(stDraftBeat);stDraftBeat=0;stDraftLast="";
+  },12000);
 }
 function studioPageTitle(){
   if(stOpenId&&stOpenInfo?.project)return stOpenInfo.project.title+" · 剪辑工作台";
@@ -8026,10 +8167,38 @@ function syncStudioHash(id){
   const nid=parts[1]?decodeURIComponent(parts[1]):"";
   const nstep=parts[2]==="board"||parts[2]==="edit"?parts[2]:"";
   const changed=nid!==stOpenId||(nstep&&nstep!==stStep);
+  if(nid&&nid!==stOpenId)stMem("open."+nid,Date.now());      // 左侧列表按最后一次打开排
   stOpenId=nid;if(nstep)stStep=nstep;
   return changed;
 }
+const stGoProject=p=>{const last=stMem("step."+p.id);stSwitchStep(p.id,last==="board"||last==="edit"?last:p.phase==="prep"||p.phase==="board"?"board":"edit")};
+// 正在跑的项目，名字下面用一行小字说明进度：[文字, 类别, 百分比]
+function stRunning(p){
+  const x=p.export||{},st=p.chat&&!p.chat.missing?p.chat.status:"",left=(p.markersAi||0)+(p.boardPending||0);
+  if(x.running){const n=Math.floor(x.pct||0);return["正在导出 "+n+"%","",n]}
+  if(x.queued)return["排队等导出"+(x.queuePos>1?"，第 "+x.queuePos+" 个":""),""];
+  if(st==="waiting"||(p.markersAsk&&!p.isSample))return["AI 在等你回答","wait"];
+  if(st==="busy"||st==="shell")return[left?"AI 正在改，还剩 "+left+" 条":!p.hasBoard?"AI 正在出分镜表":"AI 正在处理",""];
+  return null;
+}
+const stPhase=p=>String(p.phaseLabel||"").replace(/^[①②③]\s*/,"");      // 列表里只写阶段名，不带序号圆圈
+function drawStudioSide(){
+  const box=$("#stnav");if(!box||PHONE||inside)return;
+  const at_=p=>+stMem("open."+p.id)||0;      // 没打开过的排在后面，保持原来的顺序
+  const L=[...(stData?.projects||[]),...(stData?.sample?[stData.sample]:[])].sort((a,b)=>at_(b)-at_(a)),key=JSON.stringify([stOpenId,L.map(p=>[p.id,p.title,p.missing,p.phase,p.phaseLabel,stRunning(p)])]);
+  if(box.dataset.key===key)return;box.dataset.key=key;
+  const row=(ic,t,run,note)=>{const b=el("button","item");b.type="button";b.append(icon(ic),el("b","",t));if(note)b.append(el("small","",note));b.onclick=()=>{closeDrawer(true);run()};return b};
+  const at=box.scrollTop,out=[row("add","新建项目",()=>stCreateDialog()),el("h3","","打开项目")];
+  for(const p of L){
+    const b=row("folder",p.title,()=>{if(p.id!==stOpenId)stGoProject(p)},p.missing?"目录缺失":"");
+    const run=!p.missing&&stRunning(p);
+    if(run){const w=el("span","run"),t=el("i",run[1],run[0]);b.querySelector("b").replaceWith(w);w.append(el("b","",p.title),t);if(run[2]!=null){const g=el("u");g.style.setProperty("--p",run[2]+"%");w.append(g)}}
+    b.title=(p.isSample?p.title:p.title+"\n"+p.root)+(run?"\n"+run[0]:"");b.disabled=!!p.missing;b.setAttribute("aria-pressed",p.id===stOpenId);out.push(b);
+  }
+  box.replaceChildren(...out);box.scrollTop=at;
+}
 function drawStudioNav(){
+  drawStudioSide();
   const box=$("#studionav");if(!box)return;
   if(inside){box.replaceChildren();return}
   const n=stBadge!=null&&stBadge>0?stBadge:"",on=page==="studio",key=JSON.stringify([on,n]);
@@ -8052,12 +8221,12 @@ async function fetchStudio(openCur=false){
       if(page==="studio")setTitle(studioPageTitle());
     }
     const d=await api("/api/studio");
-    stData=d;stLoaded=true;stBadge=d.counts?.all??0;drawStudioNav();
+    stData=d;stLoaded=true;if(stOpenId&&page==="studio"&&!document.hidden)stSeen(stOpenId);stBadge=d.counts?.all??0;drawStudioNav();
     if(stOpenId){
       const fresh=stOpenId==="sample"?d.sample:(d.projects||[]).find(p=>p.id===stOpenId);
       if(fresh&&stOpenInfo)stOpenInfo.project=fresh;
     }
-    if(page==="studio")drawStudio(true);
+    if(page==="studio")drawStudio(!!stOpenId);
   }catch(e){if(page==="studio")toast(e.message,true)}
 }
 function enterStudio(){
@@ -8067,16 +8236,17 @@ function enterStudio(){
   const tick=()=>{if(page!=="studio"||stopped)return;stPoll=setTimeout(async()=>{if(page==="studio"&&!document.hidden)await fetchStudio(false);tick()},4000)};
   tick();
 }
-function leaveStudio(){clearTimeout(stPoll);stOpenInfo=null;stFrameOrigin="";stStale=null;document.body.classList.remove("atstudio-open")}
+function leaveStudio(){clearTimeout(stPoll);stShell=null;stOpenInfo=null;stFrameOrigin="";stStale=null;stNavFor="";stSideOn=false;document.body.classList.remove("atstudio-open","st-nav")}
 function onStudioSubChange(){
   if(PHONE)return loadMobileStudio();
   document.body.classList.toggle("atstudio-open",page==="studio"&&!!stOpenId);
   stKey="";stStale=null;
-  if(stOpenId){if(stOpenInfo?.project?.id!==stOpenId)stOpenInfo=null;fetchStudio(true)}else{stOpenInfo=null;stFrameOrigin="";drawStudio(true)}
+  if(stOpenId){if(stOpenInfo?.project?.id!==stOpenId)stOpenInfo=null;else drawStudio(true);fetchStudio(true)}else{stOpenInfo=null;stShell=null;stFrameOrigin="";stSideOn=false;drawStudio(true)}
 }
 function stPhaseCls(ph){return ph==="board"?"board":ph==="edit"?"edit":ph==="done"?"done":""}
 async function stSwitchStep(pid,step){
   stStep=step;goHash("studio:"+encodeURIComponent(pid)+":"+step);
+  setTimeout(stFocus,60);
 }
 async function stSetPhase(p,targetPhase){
   try{
@@ -8090,62 +8260,129 @@ async function stSetPhase(p,targetPhase){
     if(stOpenId&&stOpenId===p.id)goHash("studio:"+encodeURIComponent(p.id)+":"+nextStep);
   }catch(e){toast(e.message,true)}
 }
-function stPickChatDialog(p){
-  const dlg=el("dialog","st-dlg");
-  const title=el("h3","","绑定负责对话 · "+p.title);
-  const sel=el("select");
-  sel.append(el("option","","（不绑定）"));
-  sel.firstChild.value="";
-  const list=(allRows.length?allRows:rows).filter(r=>!r.side).slice(0,120);
-  list.forEach(r=>{
-    const opt=el("option","",`[${agentName(r.kind)}] ${bare(r.title)||r.id.slice(0,8)}`);
-    opt.value=r.id;if(r.id===p.primarySid)opt.selected=true;sel.append(opt);
-  });
-  const form=el("div","st-form");
-  const f1=el("div","st-field");f1.append(el("label","","选择负责剪这个片的对话（Claude / Codex / agy / DSH）"),sel);
-  const tip=el("p","m","绑定后，你在分镜表提交修改或在工作台发标记，CCDesk 会等该对话空闲且无草稿时自动派单提醒。");
-  form.append(f1,tip);
-  const foot=el("div","st-dlg-foot");
-  const newBtn=el("button","btn","在项目目录开新对话");
-  newBtn.type="button";
-  newBtn.onclick=()=>{dlg.close();fresh(p.root)};
-  const cancel=el("button","btn","取消");cancel.type="button";cancel.onclick=()=>dlg.close();
-  const ok=el("button","btn go","保存绑定");ok.type="button";
-  ok.onclick=async()=>{
-    try{await api("/api/studio",{do:"bind",id:p.id,sid:sel.value,primary:true});dlg.close();toast("已更新负责对话");fetchStudio(false)}
-    catch(e){toast(e.message,true)}
-  };
-  foot.append(newBtn,cancel,ok);
-  dlg.append(title,form,foot);dlg.onclose=()=>dlg.remove();document.body.append(dlg);dlg.showModal();
+// 点过外壳上的按钮后，把键盘还给下面的画面，空格照样是播放
+function stFocus(){
+  if(page!=="studio"||document.querySelector("dialog[open]"))return;
+  const fr=stShell&&Object.values(stShell.frames).find(x=>!x.classList.contains("off"));
+  if(!fr||stSideOn)return;
+  if(document.activeElement===fr)fr.blur();
+  window.focus();fr.focus();fr.contentWindow?.focus();
 }
-function stCreateDialog(fromSample=false){
-  const dlg=el("dialog","st-dlg");
-  dlg.append(el("h3","",fromSample?"用样表新建视频项目":"新建视频项目"));
-  const form=el("div","st-form");
-  const nameIn=el("input");nameIn.type="text";nameIn.placeholder="例如：第 18 期 AI 剪辑实测";nameIn.maxLength=80;
-  const fName=el("div","st-field");fName.append(el("label","","项目名称"),nameIn);
-  const dirIn=el("input");dirIn.type="text";dirIn.placeholder="选择存放位置（会在下面建统一项目目录）";
-  const pickBtn=el("button","btn","选择…");pickBtn.type="button";
-  pickBtn.onclick=async()=>{try{const r=await api("/api/studio",{do:"pick-dir",start:dirIn.value||""});if(r.path)dirIn.value=r.path}catch(e){toast(e.message,true)}};
-  const fDir=el("div","st-field");const rDir=el("div","st-row");rDir.append(dirIn,pickBtn);fDir.append(el("label","","存放文件夹"),rDir);
-  const chkRow=el("label","st-row");const chk=el("input");chk.type="checkbox";chk.checked=fromSample;
-  chkRow.append(chk,el("span","","从示例样表《重返月球》复制初始结构（适合上手体验）"));
-  form.append(fName,fDir,chkRow);
-  const foot=el("div","st-dlg-foot");
-  const cancel=el("button","btn","取消");cancel.type="button";cancel.onclick=()=>dlg.close();
-  const ok=el("button","btn go","创建并打开");ok.type="button";
-  ok.onclick=async()=>{
-    if(!nameIn.value.trim())return nameIn.focus();
-    if(!dirIn.value.trim())return toast("请先选择存放文件夹",true);
-    ok.disabled=true;
-    try{
-      const r=await api("/api/studio",{do:"create",title:nameIn.value.trim(),dir:dirIn.value.trim(),fromSample:chk.checked});
-      dlg.close();toast("已创建项目");
-      const step=r.project.hasBoard?"board":"board";
-      goHash("studio:"+encodeURIComponent(r.project.id)+":"+step);
-    }catch(e){toast(e.message,true);ok.disabled=false}
+function stDialog(cls,title){
+  const dlg=el("dialog","st-dlg "+cls);dlg.append(el("h3","",title));dlg.onclose=()=>{dlg.remove();stFocus()};return dlg;
+}
+function stBtn(text,run,cls="btn"){const b=el("button",cls,text);b.type="button";b.onclick=run;return b}
+const stChats=()=>(allRows.length?allRows:rows).filter(r=>!r.side&&!r.arch).slice(0,150);
+function stChatSelect(first,val){
+  const sel=el("select","st-sel"),o=el("option","",first);o.value="";sel.append(o);
+  stChats().forEach(r=>{const x=el("option","",`[${agentName(r.kind)}] ${bare(r.title)||r.id.slice(0,8)}`);x.value=r.id;sel.append(x)});
+  sel.value=val||"";return sel;
+}
+// 新开一个对话负责这个项目：第一句话已经带上接单命令，排队的提醒不再重复发
+async function stStartAgent(p,kind,text){
+  rememberKind(kind);
+  const{id}=await api("/api/start",{cwd:p.root,skip:$("#skip").checked,text,files:[],kind,model:hasModel(kind)?newModelOptions(kind).val:"",effort:newEffortOptions(kind).val});
+  sent.push({id,text,files:[],at:Date.now(),epoch:"",after:-1,queued:false,idleAt:0,stuck:false});sentOwned.add(id);saveSent();
+  await api("/api/studio",{do:"handed",id:p.id});
+  await api("/api/studio",{do:"bind",id:p.id,sid:id,primary:true});
+  return id;
+}
+function stPickChatDialog(p,n=0){
+  if(document.querySelector("dialog.st-who[open]"))return;
+  const dlg=stDialog("st-new st-who",n?"让谁来改？":"谁来负责这个项目？");
+  const has=p.chat&&!p.chat.missing,sel=stChatSelect("选一个已有对话…",has?p.primarySid:"");
+  const tip=el("small","",n?"意见已经存好，选好后自动发出。":"提意见、确认分镜都会发给这个对话。");
+  const row=el("div","r"),btns=homeAgents().map(a=>stBtn(a.name,()=>go(async()=>{
+    const{text}=await api("/api/studio",{do:"wake-text",id:p.id});await stStartAgent(p,a.id,text)}),"st-pick"));
+  row.append(...btns);
+  const go=async run=>{
+    btns.concat(sel).forEach(b=>b.disabled=true);
+    try{await run();dlg.close();toast(n?"已发给 AI":"已换好负责对话");stKey="";await fetchStudio(false)}
+    catch(e){toast(e.message,true);btns.concat(sel).forEach(b=>b.disabled=false)}
   };
-  foot.append(cancel,ok);dlg.append(form,foot);dlg.onclose=()=>dlg.remove();document.body.append(dlg);dlg.showModal();nameIn.focus();
+  const g=el("div","st-g2");g.append(el("em","","新开"),row,el("em","","已有"),sel);
+  const foot=el("div","st-dlg-foot");
+  if(has)foot.append(stBtn("不绑定",()=>go(()=>api("/api/studio",{do:"bind",id:p.id,sid:"",primary:true}))));
+  foot.append(stBtn("取消",()=>dlg.close()),stBtn("用这个对话",()=>{if(!sel.value)return sel.focus();go(()=>api("/api/studio",{do:"bind",id:p.id,sid:sel.value,primary:true}))},"btn go"));
+  dlg.append(g,tip,foot);document.body.append(dlg);dlg.showModal();btns[0]?.focus();
+}
+const stIsAudio=n=>/\.(mp3|wav|m4a|aac|flac|aiff?|ogg)$/i.test(n);
+// 歌名标签：从左到右就是使用顺序，拖动换序，移上去出现 ✕
+function stSongs(){
+  const box=el("div","st-songs");let list=[],from=-1;
+  const spot=e=>{const L=[...box.querySelectorAll(".st-song")],i=L.findIndex(x=>{const r=x.getBoundingClientRect();return e.clientY<r.top||e.clientY<r.bottom&&e.clientX<r.left+r.width/2});return i<0?L.length:i};
+  const draw=()=>{
+    box.replaceChildren(...list.map((q,i)=>{
+      const c=el("span","st-song"),x=stBtn("✕",()=>{list.splice(i,1);draw()},"");x.setAttribute("aria-label","移除 "+q.name);
+      c.title=q.name;c.draggable=true;c.append(el("span","",q.name),x);
+      c.ondragstart=e=>{from=i;e.dataTransfer.setData("text/plain",q.name)};c.ondragend=()=>{from=-1};return c}),
+      stBtn(list.length?"＋":"选择文件，或直接拖进来",async()=>{try{add((await api("/api/studio",{do:"bgm-pick"})).files)}catch(e){toast(e.message,true)}},"add"));
+    box.lastChild.setAttribute("aria-label","添加音乐")};
+  const add=(L,at=list.length)=>{L=(L||[]).filter(q=>!list.some(x=>x.path===q.path));list.splice(at,0,...L);draw()};
+  const drop=async e=>{
+    e.preventDefault();e.stopPropagation();
+    const at=box.contains(e.target)?spot(e):list.length,files=[...e.dataTransfer.files];
+    if(!files.length){if(from>=0){const[x]=list.splice(from,1);list.splice(at>from?at-1:at,0,x);from=-1;draw()}return}
+    const au=files.filter(f=>stIsAudio(f.name));
+    if(!au.length)return toast("这里只加音乐，其他文件没有加入",true);
+    try{const r=await api("/api/studio",{do:"bgm-locate",files:au.map(f=>({name:f.name,size:f.size}))});add(r.files,at);
+      if(r.missing.length)toast("没找到“"+r.missing.join("”“")+"”在电脑里的位置，请点 ＋ 自己选一下",true)}
+    catch(x){toast(x.message,true)}
+  };
+  draw();return{box,drop,paths:()=>list.map(q=>q.path)};
+}
+const stFoundText=f=>[["voice","口播"," 段"],["video","录屏"," 段"],["image","图片"," 张"],["audio","音频"," 个"]].filter(([k])=>f?.[k]?.length).map(([k,n,u])=>n+" "+f[k].length+u).join("，");
+// 选好已经备好素材的文件夹就直接用：不复制、不改动素材，也不再套一层文件夹
+function stCreateDialog(){
+  const dlg=stDialog("st-new","新建视频项目"),songs=stSongs();
+  let dir="",touched=false,who=homeAgents().some(a=>a.id==="claude")?"claude":lastKind(),sid="",busyNow=false;
+  const dirB=el("b","","还没选"),tip=el("small","","选已经备好素材的文件夹"),dirBtn=stBtn("选择…",pick),r1=el("div","r"),d1=el("div");
+  r1.append(dirB,dirBtn);d1.append(r1,tip);
+  const name=el("input");name.type="text";name.maxLength=80;name.setAttribute("aria-label","项目名称");name.oninput=()=>{touched=true};
+  const who1=el("div","r"),sel=stChatSelect("选一个对话…","");sel.hidden=true;sel.onchange=()=>{sid=sel.value};
+  const drawWho=()=>who1.replaceChildren(...homeAgents().map(a=>{const b=stBtn(a.name,()=>{who=a.id;sid="";sel.value="";sel.hidden=true;drawWho()},"st-pick");b.setAttribute("aria-pressed",sel.hidden&&who===a.id);return b}),
+    (()=>{const b=stBtn("已有对话",()=>{sel.hidden=false;drawWho();sel.focus()},"st-pick");b.setAttribute("aria-pressed",!sel.hidden);return b})());
+  drawWho();const d3=el("div");d3.append(who1,sel);
+  async function pick(){
+    dirBtn.disabled=true;
+    try{
+      const r=await api("/api/studio",{do:"pick-dir",start:stMem("dir")});if(!r.path)return;
+      stMem("dir",r.path.replace(/\/[^/]+\/?$/,"")||"/");
+      const i=await api("/api/studio",{do:"inspect-dir",dir:r.path});
+      if(i.known){dlg.close();toast("这个文件夹已经是项目了，直接打开");return void goHash("studio:"+encodeURIComponent(i.known))}
+      dir=i.path;dirB.textContent=i.name;dirB.title=i.path;dirBtn.textContent="换";
+      const t=stFoundText(i.found);tip.textContent=i.hasProject?"里面已经有剪辑工程，请改用“导入已有项目”":t?t+"。直接使用，不复制":"里面还没有素材，可以先建项目再放进来";
+      if(!touched)name.value=i.name.slice(0,80);
+    }catch(e){toast(e.message,true)}finally{dirBtn.disabled=false}
+  }
+  const g=el("div","st-g2");g.append(el("em","","素材"),d1,el("em","","名称"),name,el("em","","谁来剪"),d3,el("em","","BGM"),songs.box);
+  const ok=stBtn("创建",async()=>{
+    if(busyNow)return;
+    if(!dir)return pick();if(!name.value.trim())return name.focus();if(!sel.hidden&&!sid)return sel.focus();
+    busyNow=ok.disabled=true;
+    try{const r=await api("/api/studio",{do:"create-here",dir,title:name.value.trim(),bgm:songs.paths(),agent:sel.hidden?who:"",sid});
+      dlg.close();goHash("studio:"+encodeURIComponent(r.project.id)+":board")}
+    catch(e){toast(e.message,true);busyNow=ok.disabled=false}
+  },"btn go");
+  const foot=el("div","st-dlg-foot");foot.append(stBtn("取消",()=>dlg.close()),ok);
+  // 音乐拖到窗口任何位置都算 BGM
+  let deep=0;dlg.addEventListener("dragenter",e=>{if(hasFiles(e)){deep++;dlg.classList.add("drop")}});
+  dlg.addEventListener("dragleave",e=>{if(hasFiles(e)&&--deep<=0){deep=0;dlg.classList.remove("drop")}});
+  dlg.addEventListener("dragover",e=>e.preventDefault());dlg.addEventListener("drop",e=>{deep=0;dlg.classList.remove("drop");songs.drop(e)});
+  dlg.append(g,foot);document.body.append(dlg);dlg.showModal();dirBtn.focus();
+}
+function stSampleDialog(){
+  const dlg=stDialog("st-new","以样表新建项目"),name=el("input"),dirB=el("b","","还没选"),r=el("div","r");let dir="";
+  name.type="text";name.maxLength=80;name.setAttribute("aria-label","项目名称");
+  r.append(dirB,stBtn("选择…",async()=>{try{const x=await api("/api/studio",{do:"pick-dir",start:stMem("dir")});if(x.path){dir=x.path;dirB.textContent=x.path.split("/").pop();dirB.title=dir}}catch(e){toast(e.message,true)}}));
+  const g=el("div","st-g2");g.append(el("em","","名称"),name,el("em","","存放在"),r);
+  const ok=stBtn("创建并打开",async()=>{
+    if(!name.value.trim())return name.focus();if(!dir)return toast("请先选择存放文件夹",true);ok.disabled=true;
+    try{const x=await api("/api/studio",{do:"create",title:name.value.trim(),dir,fromSample:true});dlg.close();goHash("studio:"+encodeURIComponent(x.project.id)+":board")}
+    catch(e){toast(e.message,true);ok.disabled=false}
+  },"btn go");
+  const foot=el("div","st-dlg-foot");foot.append(stBtn("取消",()=>dlg.close()),ok);
+  dlg.append(g,el("small","m","会在选的文件夹里新建一个同名项目，内容是《重返月球》示例。"),foot);document.body.append(dlg);dlg.showModal();name.focus();
 }
 function stImportDialog(){
   const dlg=el("dialog","st-dlg");
@@ -8191,98 +8428,221 @@ async function stCheckStale(p){
     toast(`发现 ${st.total} 处失效修改，请看顶部提示`,true);
   }catch(e){toast(e.message,true)}
 }
-function stMakeCard(p){
-  const card=el("article","st-card"+(p.isSample?" sample":""));
-  const top=el("div","st-top");
-  top.append(el("div","st-title",p.title));
-  if(p.legacy&&!p.isSample)top.append(el("span","st-tag","老工程"));
-  if(p.missing)top.append(el("span","st-tag","目录缺失"));
-  else top.append(el("span","st-phase "+stPhaseCls(p.phase),p.isSample?"示例样表":p.phaseLabel));
-  if(!p.isSample){
-    const more=ib("more","更多操作",e=>popMenu(e,[
-      !p.missing&&["在"+FM()+"中显示",()=>api("/api/studio",{do:"reveal",id:p.id}).catch(err=>toast(err.message,true))],
-      ["绑定负责对话…",()=>stPickChatDialog(p)],
-      !p.missing&&["失效修改检查",()=>stCheckStale(p)],
-      null,
-      ["从工作台移出（不删文件）",async()=>{try{await api("/api/studio",{do:"remove",id:p.id});toast("已移出列表");fetchStudio(false)}catch(err){toast(err.message,true)}},true],
-    ].filter(Boolean)));
-    top.append(more);
-  }
-  card.append(top);
-
-  const steps=el("div","st-steps");
-  const s1=el("button","st-step"+(p.phase==="prep"||p.phase==="board"?" cur":""));
-  s1.type="button";s1.disabled=!!p.missing;
-  const b1=el("small",p.boardPending?"hot":"",p.boardPending?`待改 ${p.boardPending}`:p.hasBoard?`${(p.board?.all||[]).length} 版`:"待生成");
-  s1.append(el("span","","① 分镜表"),b1);
-  s1.onclick=()=>stSwitchStep(p.id,"board");
-
-  const s2=el("button","st-step"+(p.phase==="edit"?" cur":""));
-  s2.type="button";s2.disabled=!!p.missing;
-  const exTxt=p.export?.running?`导出 ${Math.floor(p.export.pct||0)}%`:p.export?.queued?`排队中`:p.markersOpen?`标记 ${p.markersOpen}`:p.exportsCount?`${p.exportsCount} 个成片`:"进入精剪";
-  const b2=el("small",(p.markersSent||p.export?.running)?"hot":"",exTxt);
-  s2.append(el("span","","② 剪辑工作台"),b2);
-  s2.onclick=()=>stSwitchStep(p.id,"edit");
-
-  steps.append(s1,el("span","st-arrow","→"),s2);
-  card.append(steps);
-
-  if(!p.isSample){
-    const meta=el("div","st-meta");
-    if(p.chat&&!p.chat.missing){
-      const cb=el("button","st-chat");cb.type="button";cb.title="点击跳到负责对话";
-      if(p.chat.kind)cb.append(logo({kind:p.chat.kind}));
-      cb.append(el("span","",p.chat.title));
-      cb.onclick=()=>goHash(p.chat.id);
-      const sw=el("button","text","换绑");sw.type="button";sw.onclick=()=>stPickChatDialog(p);
-      meta.append(cb,sw);
-    }else{
-      const bind=el("button","text",p.chat?.missing?"负责对话已失效，重新绑定":"绑定负责对话");
-      bind.type="button";bind.onclick=()=>stPickChatDialog(p);
-      meta.append(el("span","",p.root.split("/").slice(-2).join("/")),bind);
-    }
-    card.append(meta);
-
-    if(p.phaseRequest){
-      const al=el("div","st-alert");
-      const nm={prep:"准备",board:"① 分镜",edit:"② 精剪",done:"已交付"}[p.phaseRequest.phase]||p.phaseRequest.phase;
-      al.append(el("span","",`AI 申请进入「${nm}」${p.phaseRequest.note?"："+p.phaseRequest.note:""}`));
-      const go=el("button","btn go","确认推进");go.type="button";go.onclick=()=>stSetPhase(p,p.phaseRequest.phase);
-      al.append(go);card.append(al);
-    }else if(p.outbox&&(p.outbox.status==="overdue"||p.outbox.status==="failed"||p.outbox.error)){
-      const al=el("div","st-alert");
-      al.append(el("span","",p.outbox.error||"AI 尚未接单"));
-      const re=el("button","btn","重试派单");re.type="button";
-      re.onclick=async()=>{try{await api("/api/studio",{do:"retry-outbox",id:p.id,channel:p.outbox.channel});toast("已重新派单");fetchStudio(false)}catch(e){toast(e.message,true)}};
-      al.append(re);card.append(al);
-    }
+const stCoverUrl=p=>"/studio-cover/"+encodeURIComponent(p.id)+"?v="+p.cover+"&token="+encodeURIComponent(THUMB==="__"+"THUMB__"?TOKEN:THUMB);
+const stDur=s=>{s=Math.round(s||0);const p=n=>String(n).padStart(2,"0");return s?(s>=3600?Math.floor(s/3600)+":":"")+p(Math.floor(s/60)%60)+":"+p(s%60):""};
+const stWhen=(t,full)=>{if(!t)return"";const d=new Date(t*1000),p=n=>String(n).padStart(2,"0"),day=(d.getFullYear()!==new Date().getFullYear()?d.getFullYear()+"/":"")+p(d.getMonth()+1)+"/"+p(d.getDate());return full?(d.toDateString()===new Date().toDateString()?"今天":day)+" "+p(d.getHours())+":"+p(d.getMinutes()):day};
+const stPlace=p=>p.root.replace(/^(\/Users\/|\/home\/)[^/]+/,"~");
+// 列表里名字下面那行小字：正在跑的优先，其次是等你处理的
+function stNote(p){
+  const run=!p.missing&&stRunning(p);if(run)return run;
+  if(p.missing)return["目录缺失","wait"];
+  if(p.isSample)return null;
+  if(p.phaseRequest)return["AI 申请进入下一步，等你确认","wait"];
+  if(p.outbox&&(p.outbox.status==="overdue"||p.outbox.status==="failed"||p.outbox.error))return["AI 还没开始修改，可以重试","wait"];
+  const n=(p.markersOpen||0)+(p.boardPending||0);return n?[n+" 条待改","dim"]:null;
+}
+// 主页上的状态：平时不写字；AI 在做是橙色，做完了还没打开过项目是绿色，颜色和对话列表一致。要用户动手的几种也留着
+const stSeenBase=+stMem("seenBase")||(stMem("seenBase",String(Date.now()/1000)),Date.now()/1000);
+const stSeen=id=>stMem("seen."+id,String(Date.now()/1000));
+const stDone=p=>!!(p.chat&&!p.chat.missing&&p.chat.doneAt>Math.max(stSeenBase,+stMem("seen."+p.id)||0));
+function stState(p){
+  const n=stNote(p),ai=!!p.chat&&!p.chat.missing&&["busy","shell"].includes(p.chat.status);
+  if(n&&n[1]!=="dim")return ai&&!n[1]&&n[2]==null&&!p.export?.queued?["AI 正在处理","busy"]:[n[0],"busy",n[2]];
+  return stDone(p)?["AI 处理完成",""]:null;
+}
+const stStateEl=x=>{const e=el("i","st "+x[1],x[0]);e.title=x[0];return e};
+function stMenu(p){
+  const fail=e=>toast(e.message,true);
+  if(p.isSample)return[["打开分镜表",()=>stSwitchStep(p.id,"board")],["打开剪辑工作台",()=>stSwitchStep(p.id,"edit")],null,["以此新建项目",()=>stSampleDialog()]];
+  const nm=p.phaseRequest&&({prep:"准备",board:"① 分镜",edit:"② 精剪",done:"已交付"}[p.phaseRequest.phase]||p.phaseRequest.phase),stuck=p.outbox&&(p.outbox.status==="overdue"||p.outbox.status==="failed"||p.outbox.error),has=p.chat&&!p.chat.missing;
+  return[
+    nm&&["同意进入「"+nm+"」",()=>stSetPhase(p,p.phaseRequest.phase)],
+    stuck&&["重新派单给 AI",async()=>{try{await api("/api/studio",{do:"retry-outbox",id:p.id,channel:p.outbox.channel});toast("已重新派单");fetchStudio(false)}catch(e){fail(e)}}],
+    !p.missing&&["打开分镜表",()=>stSwitchStep(p.id,"board")],
+    !p.missing&&["打开剪辑工作台",()=>stSwitchStep(p.id,"edit")],
+    !p.missing&&["在"+FM()+"中显示",()=>api("/api/studio",{do:"reveal",id:p.id}).catch(fail)],
+    null,
+    has&&["跳到负责对话",()=>goHash(p.chat.id)],
+    [has?"更换负责对话…":"绑定负责对话…",()=>stPickChatDialog(p)],
+    !p.missing&&["失效修改检查",()=>stCheckStale(p)],
+    null,
+    ["从工作台移出（不删文件）",async()=>{try{await api("/api/studio",{do:"remove",id:p.id});toast("已移出列表");fetchStudio(false)}catch(e){fail(e)}},true],
+  ].filter(x=>x!==false&&x!==undefined&&x!=="");
+}
+const stView=()=>localStorage.stView==="list"?"list":"grid",stSort=()=>{const[k,d]=(localStorage.stSort||"time-").split(/(?=[+-]$)/);return[k==="name"?"name":"time",d==="+"?1:-1]};
+function stSetSort(k){const[a,d]=stSort();localStorage.stSort=k+((k===a?-d:k==="name"?1:-1)>0?"+":"-");drawStudio(true)}
+function stSorted(l){const[k,d]=stSort();return[...l].sort((a,b)=>d*(k==="name"?a.title.localeCompare(b.title,"zh",{numeric:true}):(a.updatedAt||0)-(b.updatedAt||0))||a.title.localeCompare(b.title,"zh",{numeric:true}))}
+function stPic(p){
+  const w=el("div","st-pic");w.append(icon("studio"));
+  if(p.cover){const m=new Image();m.alt="";m.loading="lazy";m.draggable=false;m.onload=()=>w.classList.add("ok");m.onerror=()=>m.remove();m.src=stCoverUrl(p);w.append(m)}
+  return w;
+}
+function stItem(p,list){
+  const row=el(list?"tr":"article","st-item"),open=()=>{if(!p.missing)stGoProject(p)},note=stState(p),pic=stPic(p);
+  row.tabIndex=0;row.setAttribute("aria-label","打开 "+p.title);row.classList.toggle("gone",!!p.missing);row.dataset.id=p.id;
+  row.onclick=e=>{if(!e.target.closest("button")&&!String(getSelection()))open()};
+  row.onkeydown=e=>{if(e.key==="Enter"&&e.target===row)open()};
+  row.oncontextmenu=e=>popMenu(e,stMenu(p));
+  const more=ib("dots","更多操作",e=>popMenu(e,stMenu(p)));
+  const name=el("b","",p.title),say=note&&stStateEl(note);name.title=p.title;
+  if(list){
+    const td=(c,...x)=>{const t=el("td",c);t.append(...x.filter(Boolean));return t};
+    const at=el("span","",stPlace(p));at.title=p.root;
+    row.append(td("k-pic",pic),td("k-name",name,say),td("k-time",stWhen(p.updatedAt,true)||"—"),td("k-path",at),td("k-more",more));
   }else{
-    const meta=el("div","st-meta");
-    meta.append(el("span","","不计入正式项目 · 随便试用"));
-    const use=el("button","text","以此新建项目");use.type="button";use.onclick=()=>stCreateDialog(true);
-    meta.append(use);card.append(meta);
+    const line=el("div","st-line");line.append(name,more);
+    if(note&&note[2]!=null){const g=el("u");g.style.setProperty("--p",note[2]+"%");pic.append(g)}
+    if(p.duration)pic.append(el("time","",stDur(p.duration)));
+    row.append(pic,line);if(say)row.append(say);
   }
-  return card;
+  return row;
+}
+function stProjects(l){
+  if(stView()==="grid"){const g=el("div","st-wall");g.append(...l.map(p=>stItem(p,false)));return g}
+  const t=el("table","st-table"),h=el("tr"),[k,d]=stSort(),th=(c,s,key)=>{const x=el("th",c);if(!key){x.textContent=s;return x}
+    const b=stBtn(s+(k===key?d>0?" ↑":" ↓":""),()=>stSetSort(key),"");x.setAttribute("aria-sort",k===key?d>0?"ascending":"descending":"none");x.append(b);return x};
+  const hd=el("thead"),bd=el("tbody");h.append(th("k-pic","全部"),th("k-name","项目名称","name"),th("k-time","最后修改时间","time"),th("k-path","项目位置"),th("k-more",""));hd.append(h);bd.append(...l.map(p=>stItem(p,true)));t.append(hd,bd);return t;
+}
+const ST_STEPS=[["prep","准备素材"],["board","分镜"],["edit","精剪"],["done","已交付"]];
+let stTab="all";
+function stPlay(p){
+  const dlg=stDialog("st-play",p.title+"　成片"),v=el("video");v.controls=true;v.autoplay=true;v.playsInline=true;
+  v.src="/studio-media/"+encodeURIComponent(p.id)+"/export/"+p.lastVideo+"?token="+encodeURIComponent(THUMB==="__"+"THUMB__"?TOKEN:THUMB);
+  v.onerror=()=>{if(!dlg.open)return;dlg.close();toast("成片打不开，可能被移走或改名了",true)};
+  dlg.addEventListener("close",()=>{v.pause();v.onerror=null;v.removeAttribute("src");v.load()});
+  const x=el("div","st-acts");x.append(stBtn("在"+FM()+"中显示项目",()=>api("/api/studio",{do:"reveal",id:p.id}).catch(e=>toast(e.message,true))),stBtn("关闭",()=>dlg.close(),"btn go"));
+  dlg.addEventListener("click",e=>{if(e.target===dlg)dlg.close()});dlg.append(v,x);document.body.append(dlg);dlg.showModal();
+}
+// 最近在剪的那个：大封面、走到哪一步、三个常用按钮
+function stHero(p){
+  const s=el("section","st-hero"),pic=stPic(p),r=el("div"),note=stState(p),n=(p.markersOpen||0)+(p.boardPending||0),has=p.chat&&!p.chat.missing;
+  s.setAttribute("aria-label","最近在剪");pic.onclick=()=>stGoProject(p);if(p.duration)pic.append(el("time","",stDur(p.duration)));
+  if(note&&note[2]!=null){const g=el("u");g.style.setProperty("--p",note[2]+"%");pic.append(g)}
+  r.append(el("h2","",p.title),el("p","",[stWhen(p.updatedAt,true)&&stWhen(p.updatedAt,true)+" 改过",has?agentName(p.chat.kind||"claude")+" 负责":"还没选 AI",n?n+" 条待改意见":"没有待改意见"].filter(Boolean).join("，")));
+  if(note)r.append(stStateEl(note));
+  const at=ST_STEPS.findIndex(x=>x[0]===p.phase),way=el("div","st-way");way.append(...ST_STEPS.map(([,t],i)=>el("span",i<at?"ok":i===at?"now":"",t)));
+  const acts=el("div","st-acts"),go=stBtn(p.phase==="edit"?"继续剪":"继续",()=>stGoProject(p),"btn go");go.dataset.f="go";acts.append(go);
+  if(p.hasBoard)acts.append(stBtn("看分镜表",()=>stSwitchStep(p.id,"board")));
+  if(p.lastVideo>=0)acts.append(stBtn("播放成片",()=>stPlay(p)));
+  r.append(way,acts);s.append(pic,r);s.oncontextmenu=e=>popMenu(e,stMenu(p));return s;
+}
+// 外壳只建一次：上面的按钮和提示随时重画，下面的分镜表、工作台两个页面一直留着，切换和刷新都不会重新载入
+function stShellFor(p,mainEl){
+  if(stShell?.pid!==p.id){
+    stShell={pid:p.id,ws:el("div","st-ws"),head:el("div","st-wshead"),body:el("div","st-body"),frames:{},live:{},goto:0,side:null,empty:null};
+    stSideOn=false;
+    stShell.ws.append(stShell.head,stShell.body);
+  }
+  if(stShell.ws.parentNode!==mainEl||mainEl.childNodes.length!==1)mainEl.replaceChildren(stShell.ws);
+  return stShell;
+}
+function stShowFrame(sh,step,url,title,keepOther){
+  let fr=sh.frames[step];
+  if(url&&fr?.dataset.src!==url){
+    fr?.remove();sh.live[step]=false;
+    fr=sh.frames[step]=el("iframe","st-frame");
+    fr.title=title;fr.dataset.src=url;
+    fr.onload=()=>{syncStudioTheme();stFrameSend(fr,{type:"ccdesk-visible",on:!fr.classList.contains("off")})};
+    fr.src=url+(url.includes("?")?"&":"?")+"ui="+encodeURIComponent(studioThemeMode());
+    sh.body.append(fr);
+  }
+  for(const k of Object.keys(sh.frames)){
+    const x=sh.frames[k],on=!!url&&k===step;
+    if(!on&&!keepOther){x.remove();delete sh.frames[k];sh.live[k]=false;continue}
+    if(x.classList.contains("off")===on||x.dataset.on===undefined){
+      x.dataset.on=on;x.classList.toggle("off",!on);x.inert=!on;stFrameSend(x,{type:"ccdesk-visible",on});
+    }
+  }
+}
+// 右侧抽屉里的 AI 对话：收起只是藏起来，写了一半的字还在
+function stSide(p,on){
+  const sh=stShell;if(!sh||sh.pid!==p.id)return;
+  const sid=p.primarySid;stSideOn=!!on&&!!sid&&!p.chat?.missing;
+  if(stSideOn&&sh.side?.sid!==sid){
+    sh.side?.box.remove();
+    const box=el("aside","st-side off"),hd=el("header"),nm=el("b","",p.chat?.title||"AI 对话"),fr=el("iframe"),grip=el("i");
+    box.style.setProperty("--stside",Math.max(320,Math.min(520,+stMem("side")||360))+"px");
+    fr.title="AI 对话";fr.src="/?side=1&studio=1#"+sid;
+    hd.append(nm,ib("out","到完整对话页",()=>goHash(sid)),ib("close","收起",()=>stSide(p,false)));
+    box.append(hd,fr,grip);sh.body.append(box);sh.side={sid,box,nm};
+    dragBy(grip,()=>box.offsetWidth,(w,x)=>{const v=Math.max(320,Math.min(520,w-x));box.style.setProperty("--stside",v+"px");stMem("side",v)});
+    box.offsetWidth;
+  }
+  if(sh.side){sh.side.nm.textContent=p.chat?.title||"AI 对话";sh.side.box.classList.toggle("off",!stSideOn);sh.side.box.inert=!stSideOn}
+  sh.head.querySelector(".st-ai")?.setAttribute("aria-pressed",stSideOn);
+  if(!stSideOn)stFocus();
+}
+const stNow=()=>stOpenInfo?.project?.id===stOpenId?stOpenInfo.project:null;
+addEventListener("message",e=>{
+  const sh=stShell,p=stNow(),m=e.data;if(!sh||!p||!stFrameOrigin||e.origin!==stFrameOrigin||!m||typeof m!=="object")return;
+  const step=Object.keys(sh.frames).find(k=>sh.frames[k].contentWindow===e.source);if(!step)return;
+  const first=!sh.live[step];sh.live[step]=true;
+  if(m.type==="ccdesk-touch"){popOff();if(stSideOn)stSide(p,false)}
+  else if(m.type==="ccdesk-at"&&step==="edit"){
+    if(sh.goto){const n=sh.goto;sh.goto=0;stFrameSend(sh.frames.edit,{type:"ccdesk-goto",shot:n});stShot[p.id]=n}
+    else stShot[p.id]=+m.shot||0;
+  }
+  else if(m.type==="ccdesk-goto"&&step==="board"&&Number.isInteger(m.shot)){
+    if(sh.live.edit)stFrameSend(sh.frames.edit,{type:"ccdesk-goto",shot:m.shot});else sh.goto=m.shot;
+    stShot[p.id]=m.shot;stSwitchStep(p.id,"edit");
+  }
+  else if(m.type==="ccdesk-library"&&step==="edit"){
+    const back=x=>stFrameSend(sh.frames.edit,{type:"ccdesk-saved",...x});
+    api("/api/studio",{do:"save-output",id:p.id}).then(r=>back({ok:!r.errors?.length,msg:r.errors?.[0]||""}),x=>back({ok:false,msg:x.message}));
+  }
+  else if(m.type==="ccdesk-need-chat")stPickChatDialog(p,Number(m.n)||1);
+  if(first&&!sh.frames[step].classList.contains("off"))setTimeout(stFocus,50);
+  if(first&&step==="board"&&stShot[p.id])stFrameSend(sh.frames.board,{type:"ccdesk-shot",shot:stShot[p.id]});
+});
+// 还没有分镜表：看一眼素材认得对不对，点一下让 AI 开始
+function stReadyPage(p){
+  const box=el("div","st-ready"),m=stMats[p.id],has=p.chat&&!p.chat.missing,kicked=has&&stMem("kick."+p.id)===p.primarySid;
+  const some=m&&Object.values(m.found).some(x=>Array.isArray(x)&&x.length),L=k=>m?.found?.[k]||[];
+  box.append(el("h3","",kicked?"AI 正在准备分镜表":!m?"正在看素材…":some?"素材就绪，可以出分镜表":"还没找到素材"),
+    el("p","",kicked?"写好后这里会自动显示。要回答它的问题，或看它做到哪了，点“看 AI 对话”。":some?"都在你选的文件夹里，没有复制，也不会改动。":"把口播原片、录屏放进项目文件夹，这里会自动认出来。"));
+  const dl=el("dl"),row=(k,v)=>dl.append(el("dt","",k),el("dd","",v)),names=(k,u)=>{const a=L(k);if(a.length)row({voice:"口播",video:"录屏",image:"图片",audio:"音频"}[k],a.length+u+"："+a.slice(0,3).map(x=>x.split("/").pop()).join("、")+(a.length>3?" 等":""))};
+  names("voice"," 段");names("video"," 段");names("image"," 张");names("audio"," 个");
+  if(m)row("BGM",m.bgm.length?m.bgm.map(b=>b.name).join("，再到 "):"还没选，可以之后在工作台里加");
+  const kind=AGENT[p.agentKind]?p.agentKind:lastKind();row("负责 AI",has?p.chat.title:agentName(kind)+"（开始时新开一个对话）");
+  const acts=el("div","st-row");
+  const go=stBtn(kicked?"看 AI 对话":"让 AI 出分镜表",async()=>{
+    if(kicked)return stSide(p,true);
+    go.disabled=true;
+    try{
+      const{text}=await api("/api/studio",{do:"kickoff-text",id:p.id});let sid=p.primarySid;
+      if(has){const r=await api("/api/say",{id:sid,text,files:[],skip:$("#skip").checked});if(r?.id&&r.id!==sid){sid=r.id;await api("/api/studio",{do:"bind",id:p.id,sid,primary:true})}}
+      else sid=await stStartAgent(p,kind,text);
+      stMem("kick."+p.id,sid);stKey="";await fetchStudio(false);const q=stNow();if(q)stSide(q,true);
+    }catch(e){toast(e.message,true);go.disabled=false}
+  },"btn go");
+  acts.append(go,stBtn("打开文件夹",()=>api("/api/studio",{do:"reveal",id:p.id}).catch(e=>toast(e.message,true))));
+  if(!has)acts.append(stBtn("换个 AI",()=>stPickChatDialog(p)));
+  box.append(dl,acts);return box;
+}
+async function stLoadMats(p){
+  try{const r=await api("/api/studio",{do:"materials",id:p.id}),was=JSON.stringify(stMats[p.id]);stMats[p.id]=r;if(JSON.stringify(r)!==was&&stOpenId===p.id){stKey="";drawStudio(true)}}catch{}
 }
 function drawStudioWorkspace(mainEl){
+  drawStudioSide();
+  if(stNavFor!==stOpenId){stNavFor=stOpenId;document.body.classList.remove("st-nav")}
   const ready=stOpenInfo&&stOpenInfo.project?.id===stOpenId;
   const p=ready?stOpenInfo.project:(stOpenId==="sample"?stData?.sample:(stData?.projects||[]).find(x=>x.id===stOpenId));
   if(!p||!ready){mainEl.replaceChildren(el("p","empty","正在启动隔离预览服务…"));return}
   const wantStep=stStep==="board"||stStep==="edit"?stStep:(p.phase==="prep"||p.phase==="board"?"board":"edit");
+  stMem("step."+p.id,wantStep);
   const ro=wantStep==="board"&&(p.phase==="edit"||p.phase==="done");
-  const baseBoard=stOpenInfo?.boardUrl||p.boardUrl;
-  const bSep=baseBoard.includes("?")?"&":"?";
-  const srcUrl=wantStep==="board"?baseBoard+bSep+(ro&&!baseBoard.includes("readonly")?"readonly=1&":"")+"ui="+encodeURIComponent(studioThemeMode()):(stOpenInfo?.studioUrl||p.studioUrl)+"?ui="+encodeURIComponent(studioThemeMode());
+  const baseBoard=stOpenInfo?.boardUrl||p.boardUrl,bUrl=new URL(baseBoard);
+  if(ro)bUrl.searchParams.set("readonly","1");else bUrl.searchParams.delete("readonly");
+  if(p.board?.current)bUrl.searchParams.set("v",p.board.current+":"+(p.boardVer||0));
+  const frameUrl=wantStep==="board"?bUrl.href:(stOpenInfo?.studioUrl||p.studioUrl);
   stFrameOrigin=p.origin||"";
-  const key=JSON.stringify([p.id,wantStep,p.phase,p.board?.current,(p.board?.all||[]).length,p.boardPending,p.markersOpen,p.export?.running,Math.floor(p.export?.pct||0),p.primarySid,p.outbox?.status,p.outbox?.error,p.phaseRequest?.phase,stStale?.total||0,p.hasBoard,srcUrl]);
-  if(stKey===key&&mainEl.querySelector(".st-ws"))return;
-  const oldFr=mainEl.querySelector("iframe.st-frame");
-  const keepIframe=oldFr&&oldFr.dataset.src===srcUrl;
+  const key=JSON.stringify([p.id,wantStep,p.phase,p.board?.current,(p.board?.all||[]).length,p.boardPending,p.markersOpen,p.export?.running,Math.floor(p.export?.pct||0),p.primarySid,p.outbox?.status,p.outbox?.error,p.phaseRequest?.phase,stStale?.total||0,p.hasBoard,p.chat?.title,p.chat?.missing,p.chat?.status,frameUrl,stMats[p.id]]);
+  if(stKey===key&&stShell?.pid===p.id&&stShell.ws.parentNode===mainEl)return;
   stKey=key;
-
-  const ws=el("div","st-ws");
+  const sh=stShellFor(p,mainEl),out=[];
   const bar=el("div","st-bar");
-  const back=el("button","btn","← 项目");back.type="button";back.onclick=()=>goHash("studio");
+  const nav=ib("menu","展开或收起左侧导航",()=>{document.body.classList.toggle("st-nav");$("#stnav [aria-pressed=true]")?.scrollIntoView({block:"nearest"});fit();stFocus()});
+  const back=stBtn("← 主页",()=>goHash("studio"));
   const nm=el("span","st-bar-name",p.title);nm.title=p.root;
   const seg=el("div","st-seg");
   const b1=el("button","","① 分镜表"+(p.boardPending?` (${p.boardPending})`:""));b1.type="button";b1.setAttribute("aria-pressed",wantStep==="board");b1.onclick=()=>stSwitchStep(p.id,"board");
@@ -8295,33 +8655,39 @@ function drawStudioWorkspace(mainEl){
     seg.append(vs);
   }
   seg.append(b2);
-  bar.append(back,nm,el("span","st-phase "+stPhaseCls(p.phase),p.isSample?"示例":p.phaseLabel),seg);
+  bar.append(nav,back,nm,seg);if(p.isSample||p.phase==="done")bar.append(el("span","st-phase "+stPhaseCls(p.phase),p.isSample?"示例":p.phaseLabel));
 
   const right=el("div","st-bar-r");
+  const openNew=["新窗口打开",()=>window.open(frameUrl+(frameUrl.includes("?")?"&":"?")+"ui="+studioThemeMode(),"_blank","noopener")];
+  const has=p.chat&&!p.chat.missing;
   if(!p.isSample){
-    if(p.phase==="prep"||p.phase==="board"){
-      const adv=el("button","btn go","确认分镜 → 进入精剪");adv.type="button";adv.onclick=()=>stSetPhase(p,"edit");right.append(adv);
-    }else if(p.phase==="edit"){
-      const backB=el("button","btn","退回分镜");backB.type="button";backB.title="自动存档并退回分镜阶段，同时检查失效修改";backB.onclick=()=>stSetPhase(p,"board");
-      const doneB=el("button","btn go","标记已交付");doneB.type="button";doneB.onclick=()=>stSetPhase(p,"done");
-      right.append(backB,doneB);
-    }else if(p.phase==="done"){
-      const reEd=el("button","btn","重新精剪");reEd.type="button";reEd.onclick=()=>stSetPhase(p,"edit");right.append(reEd);
-    }
-    if(p.chat&&!p.chat.missing){
-      const cb=el("button","st-chat");cb.type="button";cb.title="切到负责对话（右键换绑）";
-      if(p.chat.kind)cb.append(logo({kind:p.chat.kind}));
-      cb.append(el("span","",p.chat.title));
-      cb.onclick=()=>goHash(p.chat.id);
-      cb.oncontextmenu=e=>{e.preventDefault();stPickChatDialog(p)};
-      right.append(cb);
-    }else{
-      const bind=el("button","btn","绑定对话");bind.type="button";bind.onclick=()=>stPickChatDialog(p);right.append(bind);
-    }
-    const staleB=el("button","btn","失效检查");staleB.type="button";staleB.onclick=()=>stCheckStale(p);right.append(staleB);
+    if((p.phase==="prep"||p.phase==="board")&&p.hasBoard)right.append(stBtn("确认分镜，开始精剪",()=>stSetPhase(p,"edit"),"btn go"));
+    else if(p.phase==="done")right.append(stBtn("重新精剪",()=>stSetPhase(p,"edit")));
+    const wait=has&&p.chat.status==="waiting",ai=stBtn("",()=>has?stSide(p,!stSideOn):stPickChatDialog(p),"st-chat st-ai"+(wait?" wait":""));
+    if(has&&p.chat.kind){const g=logo({kind:p.chat.kind});g.removeAttribute("title");ai.append(g)}
+    // 选好 AI 后只放图标；还没选时没有图标可放，留文字
+    if(has&&p.chat.kind)ai.classList.add("solo");else ai.append(el("span","",has?"AI 对话":"选 AI"));
+    ai.title=has?(wait?"AI 等你确认：":"AI 对话：")+p.chat.title:"选一个 AI 负责这个项目";ai.setAttribute("aria-label",ai.title);ai.setAttribute("aria-pressed",stSideOn);
+    right.append(ai);
   }
-  const pop=el("button","btn","新窗口打开");pop.type="button";pop.onclick=()=>window.open(srcUrl,"_blank","noopener");
-  right.append(pop);bar.append(right);ws.append(bar);
+  right.append(ib("dots","更多",e=>popMenu(e,p.isSample?[openNew]:[
+    ["换负责对话…",()=>stPickChatDialog(p)],
+    ["复制修改命令",async()=>{try{await copyText((await api("/api/studio",{do:"wake-text",id:p.id})).text,"已复制，粘贴到任意 AI 对话即可")}catch(x){toast(x.message,true)}}],
+    ["失效修改检查",()=>stCheckStale(p)],
+    p.phase==="edit"&&["退回分镜阶段",()=>stSetPhase(p,"board"),false,"自动存档后退回"],
+    p.phase==="edit"&&["标记已交付",()=>stSetPhase(p,"done")],
+    null,openNew,["在"+FM()+"中显示",()=>api("/api/studio",{do:"reveal",id:p.id}).catch(x=>toast(x.message,true))],
+  ].filter(x=>x!==false))));
+  bar.append(right);out.push(bar);
+  // 工作台里的意见卡片自己会提示；分镜表和老工程在这里提示
+  if(!p.isSample&&p.outbox&&(wantStep==="board"||!p.newUi)){
+    const bad=["failed","overdue"].includes(p.outbox.status);
+    if(!has||bad){
+      const bn=el("div","st-banner");bn.append(el("span","",has?p.outbox.error||"AI 还没开始修改":"意见已经存好，选一个 AI 就自动发出"),
+        has?stBtn("重发",async()=>{try{await api("/api/studio",{do:"retry-outbox",id:p.id,channel:p.outbox.channel});toast("重新发了一次");fetchStudio(false)}catch(e){toast(e.message,true)}}):stBtn("选 AI",()=>stPickChatDialog(p,1),"btn go"));
+      out.push(bn);
+    }
+  }
 
   if(p.phaseRequest&&!p.isSample){
     const bn=el("div","st-banner");
@@ -8329,7 +8695,7 @@ function drawStudioWorkspace(mainEl){
     bn.append(el("span","",`AI 申请推进到「${tgt}」${p.phaseRequest.note?"："+p.phaseRequest.note:""}`));
     const g=el("div","st-row");
     const ok=el("button","btn go","确认推进");ok.type="button";ok.onclick=()=>stSetPhase(p,p.phaseRequest.phase);
-    g.append(ok);bn.append(g);ws.append(bn);
+    g.append(ok);bn.append(g);out.push(bn);
   }
   if(stStale&&!stStale.ok){
     const bn=el("div","st-banner");
@@ -8339,35 +8705,20 @@ function drawStudioWorkspace(mainEl){
     if(stStale.texts.length)parts.push(`改字 ${stStale.texts.length} 处`);
     bn.append(el("span","","失效修改检查：底稿变化导致以下工作台修改对不上 — "+parts.join("；")));
     const cl=el("button","btn","知道了");cl.type="button";cl.onclick=()=>{stStale=null;stKey="";drawStudio(true)};
-    bn.append(cl);ws.append(bn);
+    bn.append(cl);out.push(bn);
   }
 
   if(wantStep==="board"&&!p.hasBoard){
-    const emp=el("div","st-empty");emp.style.margin="32px auto";emp.style.maxWidth="560px";
-    emp.append(el("b","","第一步：还没有生成分镜表"),el("p","",`把口播原片和录屏素材放到 ${p.root}/素材，然后让负责对话里的 AI 读取剪辑规则并生成第一版分镜表。生成后这里会自动显示。`));
-    const acts=el("div","st-row");
-    if(p.chat&&!p.chat.missing){
-      const go=el("button","btn go","去负责对话让 AI 出分镜表");go.type="button";
-      go.onclick=()=>{const msg=`请帮我推进剪辑项目「${p.title}」（ID: ${p.id}，目录：${p.root}）：读取剪辑规则与素材，先生成第一版分镜表并更新到项目根目录。`;draft(p.chat.id,msg);goHash(p.chat.id)};
-      acts.append(go);
-    }else{
-      const bind=el("button","btn go","绑定或新建负责对话");bind.type="button";bind.onclick=()=>stPickChatDialog(p);acts.append(bind);
-    }
-    const peek=el("button","btn","先打开底层工作台看看");peek.type="button";peek.onclick=()=>stSwitchStep(p.id,"edit");
-    acts.append(peek);emp.append(acts);ws.append(emp);
-    mainEl.replaceChildren(ws);return;
+    const emp=stReadyPage(p);if(!stMats[p.id]||Date.now()-(sh.matAt||0)>8000){sh.matAt=Date.now();stLoadMats(p)}
+    sh.empty?.remove();sh.empty=emp;sh.head.replaceChildren(...out);sh.body.append(emp);
+    stShowFrame(sh,"","","",!!p.newUi);return;
   }
 
-  let fr;
-  if(keepIframe){fr=oldFr}else{
-    fr=el("iframe","st-frame");
-    fr.title=p.title+(wantStep==="board"?" · 分镜表":" · 剪辑工作台");
-    fr.dataset.src=srcUrl;
-    fr.src=srcUrl;
-    fr.onload=()=>syncStudioTheme();
-  }
-  ws.append(fr);
-  mainEl.replaceChildren(ws);
+  sh.empty?.remove();sh.empty=null;sh.head.replaceChildren(...out);
+  // 老工程自带的页面听不懂“先暂停”，切走时照旧关掉，免得在后台继续出声
+  stShowFrame(sh,wantStep,frameUrl,p.title+(wantStep==="board"?" · 分镜表":" · 剪辑工作台"),!!p.newUi);
+  if(sh.step!==wantStep){sh.step=wantStep;setTimeout(stFocus,0);if(wantStep==="board"&&sh.live.board&&stShot[p.id])stFrameSend(sh.frames.board,{type:"ccdesk-shot",shot:stShot[p.id]})}
+  if(stSideOn)stSide(p,true);
 }
 // 手机只用已认证的 JSON 和媒体接口，详情保持挂载，避免对话列表刷新打断播放。
 let msRequest=0,msError="",msTab=0;
@@ -8394,7 +8745,7 @@ function drawMobileStudio(force){
   stKey=key;
   const box=el("div","st-mobile"+(stOpenId?" detail":"")),head=el("div","st-top detail-title");
   const badge=p=>el("span","st-phase "+stPhaseCls(p.phase),p.missing?"项目缺失":p.phaseLabel);
-  const back=el("button","btn","← 项目");back.onclick=()=>goHash("studio");
+  const back=el("button","btn","← 主页");back.onclick=()=>goHash("studio");
   if(stOpenId)head.append(back);
   head.append(el("b","st-title",stOpenId?stOpenInfo?.project.title||"项目详情":"剪辑工作台"));
   if(stOpenInfo)head.append(badge(stOpenInfo.project));
@@ -8442,7 +8793,7 @@ function drawMobileStudio(force){
     if(status)top.append(el("span","st-phase "+(done?"done":"board"),status));
     card.append(top);content.append(card);return card;
   }
-  const status=k=>({sent:"已提交",seen:"已接单",doing:"修改中",ask:"待回复",draft:"未提交"})[k]||"未发送";
+  const status=k=>({sent:"已提交",seen:"已收到",doing:"修改中",ask:"待回复",draft:"未提交"})[k]||"未发送";
   const reply=(card,text)=>{if(text)card.append(el("div","ms-note","AI 回复　"+text))};
   if(msTab===0){
     const remaining=new Map(Object.entries(edits));
@@ -8491,34 +8842,32 @@ function drawStudio(force=false){
   document.body.classList.toggle("atstudio-open",page==="studio"&&!!stOpenId);
   if(stOpenId)return drawStudioWorkspace(mainEl);
   const q=$("#q").value.trim().toLowerCase();
-  const list=(stData?.projects||[]).filter(p=>!q||p.title.toLowerCase().includes(q)||p.root.toLowerCase().includes(q));
-  const key=JSON.stringify([stLoaded,q,list,stData?.sample]);
-  if(!force&&stKey===key&&mainEl.querySelector(".st-head"))return;
+  const mine=stData?.projects||[],every=[...mine,...(stData?.sample?[stData.sample]:[])],hit=p=>!q||p.title.toLowerCase().includes(q)||p.root.toLowerCase().includes(q);
+  const count=k=>k==="all"?every.length:mine.filter(p=>p.phase===k).length;
+  if(stLoaded&&stTab!=="all"&&!count(stTab))stTab="all";
+  const list=[...stSorted(mine.filter(p=>hit(p)&&(q||stTab==="all"||p.phase===stTab))),...(stData?.sample&&hit(stData.sample)&&(q||stTab==="all")?[stData.sample]:[])];
+  const key=JSON.stringify([stLoaded,q,stTab,every,new Date().toDateString(),every.map(stDone)]);
+  if(!force&&stKey===key&&mainEl.querySelector(".st-home"))return;
   stKey=key;
-  const out=[];
-  const head=el("div","st-head"),tl=el("div"),acts=el("div","st-acts");
-  tl.append(el("h2","","剪辑工作台"),el("p","","每个视频项目固定两步：① 生成与审改分镜表 → ② 剪辑工作台精修与导出"));
-  const bNew=el("button","btn go","+ 新建视频项目");bNew.type="button";bNew.onclick=()=>stCreateDialog(false);
-  const bImp=el("button","btn","导入已有项目");bImp.type="button";bImp.onclick=stImportDialog;
-  acts.append(bImp,bNew);head.append(tl,acts);out.push(head);
-
-  if(!stLoaded){
-    out.push(el("p","empty","正在读取剪辑项目…"));
-  }else if(!list.length){
-    const emp=el("div","st-empty");
-    emp.append(el("b","",q?"没有匹配的剪辑项目":"还没有剪辑项目"),el("p","",q?"换个关键词试试。":"点击右上角「+ 新建视频项目」开始新一期，或点「导入已有项目」把现有的即梦、宣传片等老工程直接接进来（原地登记，不改原文件）。"));
-    out.push(emp);
-  }else{
-    const grid=el("div","st-grid");
-    list.forEach(p=>grid.append(stMakeCard(p)));
-    out.push(grid);
+  const home=el("div","st-home"),hero=!q&&mine.filter(p=>!p.missing).sort((x,y)=>(y.updatedAt||0)-(x.updatedAt||0))[0];
+  if(!stLoaded)home.append(el("p","empty","正在读取剪辑项目…"));
+  else{
+    if(hero)home.append(stHero(hero));
+    else if(!q&&!mine.length){const emp=el("div","st-empty");emp.append(el("b","","还没有剪辑项目"),el("p","","点右上角“新建项目”开始新一期；以前剪过的工程点“导入”接进来，不会改动原文件。"));home.append(emp)}
+    const bar=el("div","st-tabs");
+    if(q){const h=el("h3","","搜索结果 "+list.length);bar.append(h)}
+    else for(const[k,t]of[["all","全部"],...ST_STEPS]){if(!count(k))continue;const b=stBtn(t,()=>{stTab=k;drawStudio(true)},"st-tab");b.append(el("small","",count(k)));b.dataset.f="tab-"+k;b.setAttribute("aria-pressed",stTab===k);bar.append(b)}
+    const[sk,sd]=stSort(),by=v=>()=>{localStorage.stSort=v;drawStudio(true)},bs=stBtn((sk==="name"?"按名称":"按修改时间")+(sd>0?" ↑":" ↓"),e=>popMenu(e,[["最近修改在前",by("time-")],["最早修改在前",by("time+")],["名称 A 到 Z",by("name+")],["名称 Z 到 A",by("name-")]]),"st-order");bs.title="排序";
+    const seg=el("div","st-seg st-views");seg.setAttribute("role","group");seg.setAttribute("aria-label","显示方式");
+    for(const[k,t]of[["grid","封面"],["list","列表"]]){const b=ib(k,t+"显示",()=>{localStorage.stView=k;drawStudio(true)});b.dataset.f="view-"+k;b.setAttribute("aria-pressed",stView()===k);seg.append(b)}
+    bar.append(bs,seg);home.append(bar,list.length?stProjects(list):el("p","empty","没有找到这个项目，换个词试试"));
   }
-
-  if(stData?.sample&&!q){
-    out.push(el("div","st-sec","示例 / 样表（独立体验区，不计入正式项目）"));
-    const sg=el("div","st-grid");sg.append(stMakeCard(stData.sample));out.push(sg);
-  }
-  mainEl.replaceChildren(...out);
+  const now=mainEl.contains(document.activeElement)?document.activeElement:null,had=now?.dataset.id,f=now?.dataset.f,at=mainEl.scrollTop;
+  mainEl.replaceChildren(home);mainEl.scrollTop=at;
+  if(had||f)[...mainEl.querySelectorAll(had?".st-item":"[data-f]")].find(x=>had?x.dataset.id===had:x.dataset.f===f)?.focus({preventScroll:true});
+}
+if(!PHONE&&!inside){
+  const t=el("h1","","剪辑工作台"),b=el("div");t.id="sttl";b.id="stbtns";b.append(stBtn("导入",()=>stImportDialog()),stBtn("+ 新建项目",()=>stCreateDialog(),"btn go"));$("#find").before(t);$("#find").after(b);
 }
 if(peek){route()}else{setInterval(()=>{if(!document.hidden&&!String(getSelection())||document.hidden&&$("#ping").checked)load()},5000);route();load();loadUsage();fetchLibCount();fetchStudioCount();}
 /* ---------- token 消耗 ---------- */

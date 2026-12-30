@@ -8,20 +8,20 @@ window.FXP = (() => {
   const line = s => D.subs.filter(q => q[3] > s.start + .05 && q[0] < s.end - .05).map(q => q[1]).join(' ');
   const used = i => { const u = {}; for (const s of D.shots) if (s.i !== i) for (const e of FXE.list(s.i)) if (e.k !== 'bg' && !(e.k === 'hl' && e.n === '放大')) { const a = u[e.k + '/' + e.n] = u[e.k + '/' + e.n] || []; if (!a.includes(s.i)) a.push(s.i); } return u; };
   function send() { if (ready && cur && cur.msg) fr.contentWindow.postMessage(cur.msg, location.origin); }
-  o.open = async i => {
+  o.open = async (i, cat, nth = 0) => {
     const s = i === undefined ? shotAtT(P().t) : D.shots.find(q => q.i === i); if (!s || (dlg && dlg.open)) return; P().pause(); back = P().t; cur = {s};
     if (!dlg) { dlg = EDITOR.h('dialog', {id: 'fxdlg', oncancel: e => e.preventDefault()}, EDITOR.h('p', {className: 'wait', textContent: '正在取这一镜的画面…'})); fr = EDITOR.h('iframe', {title: '换动效', src: 'fxlib.html'}); dlg.append(fr); document.body.append(dlg); }
     dlg.classList.add('busy'); dlg.showModal();
     try {
       const k = D.shots.indexOf(s), pv = D.shots[k - 1], inside = back > s.start + .8 && back < s.end - .1, prev = pv ? await grab(pv.end - .12) : '', img = await grab(inside ? back : s.start + (s.end - s.start) * .7), list = FXE.list(s.i);
       const fontOf = e => { if (e.k !== 'text') return e; const q = e.id && FONTS.item(e.raw, s.i), f = q ? q.font : (e.o.font || FONTS.base(ED.doc)), {font, ...x} = e.o; return {...e, o: x, font: FONTP.info(f)}; }; const words = []; for (const w of FXE.words(s.i).sort((a, b) => (back >= b.at && back <= b.b) - (back >= a.at && back <= a.b) || b.box[3] - a.box[3]).slice(0, 5)) { await P().settle(w.see); words.push({key: w.key, name: w.name, box: w.box, plate: w.plate, own: w.own, over: w.over, ...FXE.split(s.i, w)}); }      // 高亮直接在这几个花字上演
-      cur.msg = {type: 'fx-open', full: true, fonts: FONTP.info(FONTS.base(ED.doc)), kinds: FXE.kinds(s.i), hide: FXE.HIDE, pal: PALETTES[ED.doc.theme] ? ED.doc.theme : THEME, used: used(s.i),
+      cur.msg = {type: 'fx-open', full: true, cat, nth: Math.max(0, nth), fonts: FONTP.info(FONTS.base(ED.doc)), kinds: FXE.kinds(s.i), hide: FXE.HIDE, pal: PALETTES[ED.doc.theme] ? ED.doc.theme : THEME, used: used(s.i),
         shot: {no: s.i, line: line(s), text: '', img, prev, words, col: {pop: NIGHT.pop, ink: NIGHT.onPop}, fx: list.map(fontOf), whole: ['in', 'out'].filter(k => !list.some(e => e.id && e.k === k))}}; send();
     } catch (e) { dlg.close(); EDITOR.warn('取画面失败：' + e.message); } finally { P().seekPaused(back); }
   };
   function save(list) {
     const s = cur.s, i = s.i, texts = {}, font = [], miss = [], old = FXE.list(i); let got = list.some(e => e.id && e.k === 'cut'), drop = false;
-    const fx = list.map(e => { const q = {...e.o}, src = e.id && old.find(x => x.id === e.id); if (src && src.raw && q.s !== undefined) { texts[src.raw] = q.s; delete q.s; } if (q.word && FXE.hit(i, q.word) === null) { miss.push(q.word); delete q.word; } const r = {k: e.k, n: e.n, o: q, ...(e.id ? {id: e.id} : {})}; if (e.k === 'text' && e.font) { if (!e.id && e.font.id !== FONTS.base(ED.doc)) q.font = e.font.id; if (e.font.from) font.push([r, src && src.raw, e.font]); } return r; })
+    const fx = list.map(e => { const q = {...e.o}, src = e.id && old.find(x => x.id === e.id); if (src && src.raw && q.s !== undefined) { texts[src.raw] = q.s; delete q.s; } if (q.word && FXE.hit(i, q.word) === null) { miss.push(q.word); delete q.word; } if (e.k === 'bg' && src && src.o.bgp && !q.bgp) q.bgp = src.o.bgp; const r = {k: e.k, n: e.n, o: q, ...(e.id ? {id: e.id} : {})}; if (e.k === 'text' && e.font) { if (!e.id && e.font.id !== FONTS.base(ED.doc)) q.font = e.font.id; if (e.font.from) font.push([r, src && src.raw, e.font]); } return r; })
       .filter(e => { if (e.id || !['cut', 'in'].includes(e.k)) return true; if (got) { drop = true; return false; } got = true; return true; });       // 一镜开头只能有一个整屏的转场或进场
     const same = JSON.stringify(fx) === JSON.stringify(FXE.origin(i)), before = JSON.stringify([ED.doc.fx[i], ED.doc.texts, ED.doc.fonts]);
     EDITOR.change(d => { if (same) delete d.fx[i]; else d.fx[i] = fx; for (const k in texts) if (texts[k] === k || !texts[k].trim()) delete d.texts[k]; else d.texts[k] = texts[k].slice(0, 60); font.forEach(([, raw, f]) => { if (f.all) FONTS.all(d, f.from, f.id); if (raw) FONTS.one(d, FONTS.item(raw, i, d).key, f.id); }); });
