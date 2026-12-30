@@ -314,6 +314,22 @@ class FlowTest(unittest.TestCase):
         html = studio_srv._get_fxlib_html().decode("utf-8")
         self.assertIn("sel.filter((s) => s.k === m.cat)[m.nth || 0]", html)
 
+    def test_10_exported_is_delivered(self):
+        """导出过视频就是已交付；重新精剪后先回到精剪，再导出又变已交付。只截图不算。"""
+        d, p = self.make("第10期")
+        pid, f = p["id"], d / "工程" / "导出位置.json"
+        phase = lambda: {studio.project_summary(pid)["phase"], next(x["phase"] for x in studio.list_all()["projects"] if x["id"] == pid)}
+        put = lambda *v: f.write_text(json.dumps({"dir": "", "files": list(v)}), encoding="utf-8")
+        studio.set_phase(pid, "edit")
+        put("/x/a.png", "/x/a.wav")
+        self.assertEqual(phase(), {"edit"})
+        put("/x/a.png", "/x/a.mp4")
+        self.assertEqual(phase(), {"done"}, "成片后来移走了也算")
+        self.assertEqual(studio.set_phase(pid, "edit")["project"]["phase"], "edit")
+        self.assertEqual(phase(), {"edit"})
+        put("/x/a.png", "/x/a.mp4", "/x/b.mov")
+        self.assertEqual(phase(), {"done"})
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

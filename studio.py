@@ -240,6 +240,18 @@ def sample_record() -> dict | None:
     }
 
 
+def _export_mark(eng: Path) -> str:
+    """最近一次导出视频的记号；没导出过是空。只截图、导声音不算。"""
+    v = [f for f in _items(_mobile_json(eng, "导出位置.json").get("files")) if _text(f).lower().endswith((".mp4", ".mov"))]
+    return f"{len(v)}|{v[-1]}" if v else ""
+
+
+def _phase_now(rec: dict, phase: str, eng: Path) -> str:
+    """只要导出过视频就算已交付（用户 2026-12-30 定）。交付后又点“重新精剪”的，等下次导出再算。"""
+    mark = _export_mark(eng)
+    return "done" if mark and mark != rec.get("exportMark") else phase
+
+
 def resolve_project(proj_id: str) -> dict:
     """解析项目完整记录（包含绝对 root / engineDir），并同步读取视频项目.json。"""
     if proj_id == "sample":
@@ -285,6 +297,8 @@ def resolve_project(proj_id: str) -> dict:
         b["all"] = merged
         b["current"] = cur or (merged[0] if merged else "")
         rec["board"] = b
+    if not rec["missing"]:
+        rec["phase"] = _phase_now(rec, rec["phase"], Path(rec["engineDir"]))
     return rec
 
 
@@ -692,7 +706,7 @@ def set_phase(proj_id: str, phase: str) -> dict:
     prev = rec["phase"]
     checkpoint_id = ""
     stale = None
-    if prev == "edit" and phase == "board" and not rec["missing"]:
+    if prev in ("edit", "done") and phase == "board" and not rec["missing"]:
         try:
             r = daemon_request("POST", "/_internal/checkpoint", {"projId": proj_id, "name": "退回分镜前自动存档"})
             checkpoint_id = r.get("id", "")
@@ -707,6 +721,8 @@ def set_phase(proj_id: str, phase: str) -> dict:
             raise Problem("找不到这个项目", 404)
         cur["phase"] = phase
         cur["phaseRequest"] = None
+        if not rec["missing"]:
+            cur["exportMark"] = _export_mark(Path(rec["engineDir"]))
         if not cur.get("legacy") and Path(cur["root"]).is_dir():
             _write_manifest(Path(cur["root"]), cur)
         _save_db(db)
@@ -1205,6 +1221,8 @@ def _mobile_project(pid, projects):
         eng, mf, missing = None, {}, True
     phase = mf.get("phase") or rec.get("phase")
     phase = phase if phase in PHASES else "prep"
+    if not missing:
+        phase = _phase_now(rec, phase, eng)
     project = dict(id=pid, title=_text(mf.get("title")) or _text(rec.get("title")) or pid,
                    phase=phase, phaseLabel=PHASE_LABELS[phase], missing=missing)
     board = _mapping(mf.get("board") or rec.get("board"))

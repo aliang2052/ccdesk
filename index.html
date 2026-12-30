@@ -8603,7 +8603,7 @@ function stHero(p){
   r.append(el("h2","",p.title),el("p","",[stWhen(p.updatedAt,true)&&stWhen(p.updatedAt,true)+" 改过",has?agentName(p.chat.kind||"claude")+" 负责":"还没选 AI",n?n+" 条待改意见":"没有待改意见"].filter(Boolean).join("，")));
   if(note)r.append(stStateEl(note));
   const at=ST_STEPS.findIndex(x=>x[0]===p.phase),way=el("div","st-way");way.append(...ST_STEPS.map(([,t],i)=>el("span",i<at?"ok":i===at?"now":"",t)));
-  const acts=el("div","st-acts"),go=stBtn(p.phase==="edit"?"继续剪":"继续",()=>stGoProject(p),"btn go");go.dataset.f="go";acts.append(go);
+  const acts=el("div","st-acts"),go=stBtn(p.phase==="edit"||p.phase==="done"?"继续剪":"继续",()=>stGoProject(p),"btn go");go.dataset.f="go";acts.append(go);
   if(p.hasBoard)acts.append(stBtn("看分镜表",()=>stSwitchStep(p.id,"board")));
   if(p.lastVideo>=0)acts.append(stBtn("播放成片",()=>stPlay(p)));
   r.append(way,acts);s.append(pic,r);s.oncontextmenu=e=>popMenu(e,stMenu(p));return s;
@@ -8756,7 +8756,7 @@ function drawStudioWorkspace(mainEl){
     ["换负责对话…",()=>stPickChatDialog(p)],
     ["复制修改命令",async()=>{try{await copyText((await api("/api/studio",{do:"wake-text",id:p.id})).text,"已复制，粘贴到任意 AI 对话即可")}catch(x){toast(x.message,true)}}],
     ["失效修改检查",()=>stCheckStale(p)],
-    p.phase==="edit"&&["退回分镜阶段",()=>stSetPhase(p,"board"),false,"自动存档后退回"],
+    (p.phase==="edit"||p.phase==="done")&&["退回分镜阶段",()=>stSetPhase(p,"board"),false,"自动存档后退回"],
     p.phase==="edit"&&["标记已交付",()=>stSetPhase(p,"done")],
     null,openNew,["在"+FM()+"中显示",()=>api("/api/studio",{do:"reveal",id:p.id}).catch(x=>toast(x.message,true))],
   ].filter(x=>x!==false))));
