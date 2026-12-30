@@ -49,6 +49,10 @@ def environment():
     env.update(TERM="xterm-256color", COLORTERM="truecolor", DISABLE_AUTO_UPDATE="true")
     env.setdefault("LANG", "zh_CN.UTF-8")
     if WIN: return plat.environment(env)
+    import pwd
+    if os.path.realpath(env.get("HOME") or "/") != os.path.realpath(pwd.getpwuid(os.getuid()).pw_dir):
+        # 测试用的假 HOME 里没有钥匙串，codex 存代理密码时 macOS 会反复弹“找不到钥匙串”；这时不把带账号的代理传下去
+        env = {k: v for k, v in env.items() if not (k.lower().endswith("_proxy") and "@" in v)}
     return env
 
 

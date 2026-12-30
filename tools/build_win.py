@@ -41,6 +41,7 @@ RUNTIME_PY = (
     "library.py",
     "look.py",
     "naming.py",
+    "next_reply.py",
     "nap.py",
     "osapi.py",
     "phone.py",

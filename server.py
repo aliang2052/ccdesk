@@ -4604,7 +4604,7 @@ class Handler(BaseHTTPRequestHandler):
             return threading.Thread(target=bye).start()
         if self.path == "/api/upload":
             return self.upload()
-        if self.path not in ("/api/open", "/api/new", "/api/delete", "/api/restore", "/api/purge", "/api/mark", "/api/rename", "/api/autoname", "/api/file", "/api/rules", "/api/side", "/api/side-drop", "/api/branch",
+        if self.path not in ("/api/open", "/api/new", "/api/delete", "/api/restore", "/api/purge", "/api/mark", "/api/rename", "/api/autoname", "/api/predict-next", "/api/file", "/api/rules", "/api/side", "/api/side-drop", "/api/branch",
                              "/api/say", "/api/unsay", "/api/unqueue", "/api/queue-now", "/api/recall", "/api/doc-pin", "/api/doc-folder", "/api/doc-import", "/api/preview", "/api/start", "/api/key", "/api/size", "/api/stop", "/api/model", "/api/origin", "/api/doc", "/api/doc-delete", "/api/dirs", "/api/disk", "/api/place", "/api/paths", "/api/agents", "/api/lib", "/api/studio", "/api/worktree", "/api/shell", "/api/lost", "/api/seen", "/api/nap", "/api/prefs", "/api/phone", "/api/answer"):
             return self.send(404, {"error": "不可用"})
         try:
@@ -4691,6 +4691,9 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(200, look.save(d.get("path"), d.get("text"), d.get("known"), d.get("force") is True))
             if self.path == "/api/rules":
                 return self.send(200, {"message": rules.save(d)})
+            if self.path == "/api/predict-next":
+                import next_reply
+                return self.send(200, {"text": next_reply.suggest(d)})
             if self.path == "/api/autoname":
                 return self.send(200, {"name": naming.suggest(*whole_chat(d.get("id")))})
             if self.path == "/api/doc":
