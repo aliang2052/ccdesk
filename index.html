@@ -3532,7 +3532,7 @@ async function pull(){/*手机*/
       d.blocks=d.blocks.filter(b=>b.i>=earlier);d.blocks.forEach(indexBlock)
     }
 /*完*/    if(d.side){from=d.side;const sk=d.side.kind||"claude";if(inside&&!current())known[view]={id:view,kind:sk,title:"侧聊",cwd:d.side.cwd||"",ts:"",turns:0,side:d.side.parent};else if(inside&&current()&&!current().turns&&d.side.kind)current().kind=d.side.kind}
-    if(Array.isArray(d.queue)){const qk=JSON.stringify(d.queue.map(q=>q.qid));if(qk!==JSON.stringify(chatQueue.map(q=>q.qid))){chatQueue=d.queue;showSending();composer()}}
+    if(Array.isArray(d.queue)){const qids=l=>JSON.stringify(l.map(q=>[q.qid,!!q.held]));if(qids(d.queue)!==qids(chatQueue)){chatQueue=d.queue;showSending();composer()}}
     if(d.branch!==undefined){chatBranch=d.branch||null;head()}
     if(d.epoch!==epoch){blocks=[];nodes=[];$("#flow").replaceChildren();epoch=d.epoch}
     rev=d.rev;doing=d.doing;const fresh=blocks.length,dirty=new Set();
@@ -3945,13 +3945,13 @@ function showSending(){const list=sent.filter(x=>x.id===view),qlist=chatQueue||[
     const d=el("div","u queued");
     const tx=el("div","x",q.text||"");tx.append(...sentFiles(q.files||[]));d.append(tx);
     if(q.text)foldUserBubble(d,tx,q.text,"q:"+q.qid);
-    d.append(el("div","time","排队中，忙完这一步就会看到"));
+    d.append(el("div","time",q.held?"上次没发出去，替你留着":"排队中，忙完这一步就会看到"));
     const acts=el("div","sacts");
     const b1=el("button","sact","撤回");b1.type="button";b1.onclick=()=>recallQueued(q,true);
-    const b2=el("button","sact","取消排队");b2.type="button";b2.onclick=()=>recallQueued(q,false);
+    const b2=el("button","sact",q.held?"不要了":"取消排队");b2.type="button";b2.onclick=()=>recallQueued(q,false);
     const busy=sendingNow.has(q.qid);
-    const now=el("button","sact sendnow",busy?"发送中…":"立即发送");
-    now.type="button";now.title="跳过本地排队，直接提交到当前终端，不中断任务";
+    const now=el("button","sact sendnow",busy?"发送中…":q.held?"现在发":"立即发送");
+    now.type="button";now.title=q.held?"把这条发给它，对话没开着会先打开":"跳过本地排队，直接提交到当前终端，不中断任务";
     now.onclick=()=>sendQueuedNow(q);
     b1.disabled=b2.disabled=now.disabled=busy;
     acts.append(b1,b2,now);d.append(acts);

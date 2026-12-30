@@ -757,18 +757,19 @@ def latest(claude, agy_items, codex_items, pi_items, dsh_items=()):
     return out
 
 
-def _write_webopen(data):
-    WEBOPEN.parent.mkdir(parents=True, exist_ok=True)
-    fd, tmp = tempfile.mkstemp(prefix=".webopen.", dir=str(WEBOPEN.parent))
+def _write_webopen(data, path=None):
+    path = path or WEBOPEN
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(prefix=f".{path.stem}.", dir=str(path.parent))
     try:
         if not WIN:
             os.chmod(fd, 0o600)
         with os.fdopen(fd, "w", encoding="utf-8") as f:
             json.dump(data, f, ensure_ascii=False)
         if WIN:
-            osapi.replace_retry(tmp, WEBOPEN)
+            osapi.replace_retry(tmp, path)
         else:
-            os.replace(tmp, WEBOPEN)
+            os.replace(tmp, path)
     except BaseException:
         try:
             os.unlink(tmp)
@@ -2252,11 +2253,63 @@ def other_args(kind, sid, skip, text="", images=(), model="", effort="", new=Fal
 _q_lock = threading.Lock()
 _msg_queue = {}  # sid -> [{"qid", "text", "send_text", "images", "files", "skip", "at"}]
 _q_workers = set()
+_q_file = None  # 排队消息存盘的位置，服务启动时才设；没设（测试、被别的程序引用）就只放内存
+
+
+def _queue_save():
+    """每次变动都存盘，重启不丢。调用时要拿着 _q_lock。正在发的那条也留在文件里，确认送到才去掉。"""
+    if _q_file is None:
+        return
+    try:
+        _write_webopen({sid: [{k: v for k, v in x.items() if k != "sending"} for x in q] for sid, q in _msg_queue.items() if q}, _q_file)
+    except OSError as e:
+        print(f"[queue] 排队消息没存下来：{e}", file=sys.stderr)
+
+
+def load_queue(path):
+    """启动时读回排队消息：对话还开着就接着排队发；已经关了的标上 held 留在对话里，由用户决定发还是撤回。"""
+    global _q_file
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        raw = {}
+    except (OSError, ValueError) as e:
+        print(f"[queue] 排队消息读不出来，原文件另存一份：{e}", file=sys.stderr)
+        try:
+            os.replace(path, path.with_name(f"queue.broken-{int(time.time())}.json"))
+        except OSError:
+            pass
+        raw = {}
+    now_id = {x: t.sid for t in term.terms if t.alive for x in (*getattr(t, "old", ()), t.sid)}
+    with _q_lock:
+        for sid, items in (raw.items() if isinstance(raw, dict) else ()):
+            good = [x for x in items if isinstance(x, dict) and all(isinstance(x.get(k), str) for k in ("qid", "text", "send_text")) and isinstance(x.get("images"), list) and isinstance(x.get("files"), list)] if isinstance(items, list) else []
+            if not good:
+                continue
+            for x in good:
+                x.setdefault("skip", False)
+                x.setdefault("at", int(time.time() * 1000))
+                if sid not in now_id:
+                    x["held"] = True
+            _msg_queue.setdefault(now_id.get(sid, sid), []).extend(good)
+        _q_file = path
+        _queue_save()
+        for sid, q in _msg_queue.items():
+            if any(not x.get("held") for x in q):
+                _ensure_queue_worker(sid)
+
+
+def _queue_hold(sid):
+    """没法自动发了（对话停了、发送失败）：留着，等用户处理。"""
+    with _q_lock:
+        for x in _msg_queue.get(sid, ()):
+            x["held"] = True
+        _queue_save()
 
 
 def _queue_public(sid):
     with _q_lock:
-        return [{"qid": x["qid"], "text": x["text"], "files": x["files"], "at": x["at"]} for x in _msg_queue.get(sid, ())]
+        return [{"qid": x["qid"], "text": x["text"], "files": x["files"], "at": x["at"], **({"held": True} if x.get("held") else {})} for x in _msg_queue.get(sid, ()) if x.get("sending") != "auto"]
 
 
 def _queue_move(old, new):
@@ -2266,12 +2319,14 @@ def _queue_move(old, new):
         items = _msg_queue.pop(old, None)
         if items:
             _msg_queue.setdefault(new, []).extend(items)
+            _queue_save()
             _ensure_queue_worker(new)
 
 
 def _queue_clear(sid):
     with _q_lock:
-        _msg_queue.pop(sid, None)
+        if _msg_queue.pop(sid, None):
+            _queue_save()
 
 
 def _ensure_queue_worker(sid):
@@ -2280,18 +2335,18 @@ def _ensure_queue_worker(sid):
     _q_workers.add(sid)
 
     def run():
-        cur_sid = sid
+        cur_sid, left = sid, False
         try:
             while True:
                 with _q_lock:
-                    q = _msg_queue.get(cur_sid)
-                    if not q:
-                        _msg_queue.pop(cur_sid, None)
+                    if not any(not x.get("held") for x in _msg_queue.get(cur_sid, ())):
+                        _q_workers.difference_update((sid, cur_sid))  # 和“没有要发的了”在同一把锁里，之后来的消息才会另起一个
+                        left = True
                         return
                 t = term.of(cur_sid)
                 if not t or not t.alive:
-                    _queue_clear(cur_sid)
-                    return
+                    _queue_hold(cur_sid)
+                    continue
                 if t.sid != cur_sid:
                     _queue_move(cur_sid, t.sid)
                     cur_sid = t.sid
@@ -2301,13 +2356,10 @@ def _ensure_queue_worker(sid):
                 can_run = (st == "idle" if has_swap else st in ("idle", "shell")) and not t.opening
                 if can_run:
                     with _q_lock:
-                        q = _msg_queue.get(cur_sid)
-                        if not q:
-                            _msg_queue.pop(cur_sid, None)
-                            return
-                        item = None if any(x.get("sending") for x in q) else q.pop(0)
-                        if not q:
-                            _msg_queue.pop(cur_sid, None)
+                        q = _msg_queue.get(cur_sid, [])
+                        item = None if any(x.get("sending") for x in q) else next((x for x in q if not x.get("held")), None)
+                        if item:
+                            item["sending"] = "auto"
                     if item is None:
                         time.sleep(0.25)
                         continue
@@ -2321,23 +2373,58 @@ def _ensure_queue_worker(sid):
                         drop_lost(cur_sid)
                         unread.clear(cur_sid)
                     except (OSError, Fail):
-                        _queue_clear(cur_sid)
-                        return
+                        with _q_lock:
+                            item.pop("sending", None)
+                        _queue_hold(t.sid if t.sid in _msg_queue else cur_sid)
+                        continue
+                    _queue_done(item)
                     time.sleep(1.0)
                 else:
                     time.sleep(0.25)
         finally:
-            with _q_lock:
-                _q_workers.discard(sid)
-                _q_workers.discard(cur_sid)
+            if not left:
+                with _q_lock:
+                    _q_workers.difference_update((sid, cur_sid))
 
     threading.Thread(target=run, daemon=True).start()
+
+
+def _queue_done(item):
+    """确认送到了，从队里去掉（发送期间对话可能换了编号，按这条消息本身找）。"""
+    with _q_lock:
+        item.pop("sending", None)
+        for key, queue in _msg_queue.items():
+            if any(x is item for x in queue):
+                queue[:] = [x for x in queue if x is not item]
+                if not queue:
+                    _msg_queue.pop(key)
+                break
+        _queue_save()
+
+
+def _send_held(sid, qid):
+    """对话已经停了：跟平常发话一样把它重新打开，带上这条留着的消息。"""
+    with _q_lock:
+        item = next((x for x in _msg_queue.get(sid, ()) if x["qid"] == qid), None)
+        if not item or item.get("sending"):
+            raise Fail("这条消息已出队或正在发送")
+        item["sending"] = True
+    try:
+        say(sid, item["send_text"], item["skip"], files=item["images"])
+    except BaseException:
+        with _q_lock:
+            item.pop("sending", None)
+        raise
+    _queue_done(item)
+    return {"ok": True}
 
 
 def send_queued_now(sid, qid):
     """只提交指定消息。终端写入期间保留原位，阻止自动出队和重复提交。"""
     if not isinstance(sid, str) or not isinstance(qid, str) or not qid:
         raise Fail("请求无效")
+    if not term.of(sid):
+        return _send_held(sid, qid)
     with start_lock:
         t = term.of(sid)
         if not t or not t.alive or t.sid != sid or t.opening or t.typed:
@@ -2360,15 +2447,11 @@ def send_queued_now(sid, qid):
         except OSError as e:
             raise Fail("提交失败，请检查终端和排队状态") from e
         finally:
-            with _q_lock:
-                item.pop("sending", None)
-                if sent:
-                    for key, queue in _msg_queue.items():
-                        if item in queue:
-                            queue.remove(item)
-                            if not queue:
-                                _msg_queue.pop(key)
-                            break
+            if sent:
+                _queue_done(item)
+            else:
+                with _q_lock:
+                    item.pop("sending", None)
         drop_lost(sid)
         unread.clear(sid)
     return {"ok": True}
@@ -2387,6 +2470,7 @@ def unqueue(sid, qid):
         item = q.pop(idx)
         if not q:
             _msg_queue.pop(sid, None)
+        _queue_save()
     return {"ok": True, "text": item["text"], "files": item["files"], "message": "已撤回排队消息"}
 
 
@@ -2779,6 +2863,7 @@ def say(sid, text, skip, files=None, now=False, meta=None):
             item = dict(qid=qid, text=meta.get("raw_text") or text, send_text=text, images=list(images), files=meta.get("files_meta") or [], skip=bool(skip), at=int(time.time()*1000))
             with _q_lock:
                 _msg_queue.setdefault(sid, []).append(item)
+                _queue_save()
                 _ensure_queue_worker(sid)
             return {"id":sid,"queued":True,"qid":qid}
         kind = t.kind if t else kind_of(sid) if isinstance(sid, str) and UUID.fullmatch(sid) else "claude"
@@ -4701,6 +4786,7 @@ if __name__ == "__main__":
         sys.exit(f"端口 {PORT} 无法使用：{e}")
     term.tools.update(codex=codex, agy=agy, pi=pi, dsh=dsh)
     term.restore()
+    load_queue(HERE / "queue.json")  # 同样要等终端接回来
     load_lost()  # 接回来的不算中断，所以要放在后面
     nap.start(nap_once)
     unread.start(unread_once)
