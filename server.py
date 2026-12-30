@@ -4187,7 +4187,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(400, {"error": str(e)})
         if u.path == "/api/doc-image" and self.allowed():
             try:
-                kind, data = docs.image(parse_qs(u.query).get("name", [""])[0])
+                q = parse_qs(u.query)
+                kind, data = docs.rel_image(q.get("doc", [""])[0], q.get("rel", [""])[0]) if q.get("rel") else docs.image(q.get("name", [""])[0])
                 return self.send(200, data, kind)
             except docs.Missing as e:
                 return self.send(400, {"error": str(e)})
@@ -4253,7 +4254,11 @@ class Handler(BaseHTTPRequestHandler):
             if left > 1 << 30:
                 raise Fail("文件超过 1 GB，请直接把文件路径发给 Claude")
             name, for_doc = unquote(self.headers.get("X-Name") or ""), bool(self.headers.get("X-Doc"))
-            to = docs.new_image(name) if for_doc else new_file(name)
+            ref = ""
+            if for_doc:
+                to, ref = docs.new_image(name, self.headers.get("X-Doc"))
+            else:
+                to = new_file(name)
             with open(to, "xb") as f:
                 while left:
                     data = self.rfile.read(min(left, 1 << 20))
@@ -4263,7 +4268,7 @@ class Handler(BaseHTTPRequestHandler):
                         self._read_bytes = getattr(self, "_read_bytes", 0) + len(data)
                     f.write(data)
                     left -= len(data)
-            return self.send(200, {"path": str(to), "ref": "images/" + to.name})
+            return self.send(200, {"path": str(to), "ref": ref or "images/" + to.name})
         except (Fail, docs.Missing, OSError, ValueError) as e:
             if to and for_doc:
                 to.unlink(missing_ok=True)  # 文档的图片放在同一个文件夹里，只能删这一张
@@ -4290,7 +4295,7 @@ class Handler(BaseHTTPRequestHandler):
         if self.path == "/api/upload":
             return self.upload()
         if self.path not in ("/api/open", "/api/new", "/api/delete", "/api/restore", "/api/purge", "/api/mark", "/api/rename", "/api/autoname", "/api/file", "/api/rules", "/api/side", "/api/side-drop", "/api/branch",
-                             "/api/say", "/api/unqueue", "/api/recall", "/api/start", "/api/key", "/api/size", "/api/stop", "/api/model", "/api/origin", "/api/doc", "/api/doc-delete", "/api/doc-pin", "/api/doc-folder", "/api/doc-import", "/api/dirs", "/api/disk", "/api/place", "/api/paths", "/api/agents", "/api/lib", "/api/worktree", "/api/shell", "/api/lost", "/api/seen", "/api/nap", "/api/prefs", "/api/phone", "/api/answer", "/api/preview"):
+                             "/api/say", "/api/unqueue", "/api/recall", "/api/start", "/api/key", "/api/size", "/api/stop", "/api/model", "/api/origin", "/api/doc", "/api/doc-delete", "/api/doc-link", "/api/doc-pin", "/api/doc-folder", "/api/doc-import", "/api/dirs", "/api/disk", "/api/place", "/api/paths", "/api/agents", "/api/lib", "/api/worktree", "/api/shell", "/api/lost", "/api/seen", "/api/nap", "/api/prefs", "/api/phone", "/api/answer", "/api/preview"):
             return self.send(404, {"error": "不可用"})
         try:
             if WIN:
@@ -4372,6 +4377,10 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(200, {"name": naming.suggest(*whole_chat(d.get("id")))})
             if self.path == "/api/doc":
                 return self.send(200, docs.save(d.get("id"), d.get("text"), d.get("base"), d.get("folder") or ""))
+            if self.path == "/api/doc-link":
+                if self.is_phone or sys.platform != "darwin" or not d.get("pick"):
+                    raise Fail("请在 Mac 本机选择原文件")
+                return self.send(200, {"ids": [docs.link(x) for x in docs.pick()]})
             if self.path == "/api/doc-delete":
                 return self.send(200, {"message": docs.delete(d.get("id"))})
             if self.path == "/api/doc-pin":
