@@ -8744,7 +8744,6 @@ function drawStudioWorkspace(mainEl){
   const has=p.chat&&!p.chat.missing;
   if(!p.isSample){
     if((p.phase==="prep"||p.phase==="board")&&p.hasBoard)right.append(stBtn("确认分镜，开始精剪",()=>stSetPhase(p,"edit"),"btn go"));
-    else if(p.phase==="done")right.append(stBtn("重新精剪",()=>stSetPhase(p,"edit")));
     const wait=has&&p.chat.status==="waiting",ai=stBtn("",()=>has?stSide(p,!stSideOn):stPickChatDialog(p),"st-chat st-ai"+(wait?" wait":""));
     if(has&&p.chat.kind){const g=logo({kind:p.chat.kind});g.removeAttribute("title");ai.append(g)}
     // 选好 AI 后只放图标；还没选时没有图标可放，留文字
@@ -8758,6 +8757,7 @@ function drawStudioWorkspace(mainEl){
     ["失效修改检查",()=>stCheckStale(p)],
     (p.phase==="edit"||p.phase==="done")&&["退回分镜阶段",()=>stSetPhase(p,"board"),false,"自动存档后退回"],
     p.phase==="edit"&&["标记已交付",()=>stSetPhase(p,"done")],
+    p.phase==="done"&&["改回精剪阶段",()=>stSetPhase(p,"edit")],
     null,openNew,["在"+FM()+"中显示",()=>api("/api/studio",{do:"reveal",id:p.id}).catch(x=>toast(x.message,true))],
   ].filter(x=>x!==false))));
   bar.append(right);out.push(bar);
