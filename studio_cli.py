@@ -13,6 +13,8 @@
                                                            改好并核对过画面后调用（若用户期间又改过则保留进下一轮）
   python3 studio_cli.py storyboard <proj_id> <分镜.json>   按默认版式出分镜表：截画面、套版式、编版本号、显示到 CCDesk
   python3 studio_cli.py board-set <proj_id> <相对路径.html> 换新版本分镜表（严格限制在项目目录内）
+  python3 studio_cli.py learn <proj_id> [--submit 提议.json]
+                                                           整理这一期的经验：先读材料，再交提议；用户勾选的才写进规则文档
   python3 studio_cli.py request-phase <proj_id> <board|edit|done> [说明]
                                                            向用户申请进入下一阶段（绝不擅自推进）
   python3 studio_cli.py mix <proj_id>                      按 audio.json 重新合成总音轨 mix.m4a（BGM 引用原文件）
@@ -157,6 +159,61 @@ def make_board(pid: str, src: Path, cur: bool = False) -> Path:
     return out
 
 
+def learn_cmd(pid: str, src: Path | None) -> None:
+    if src:
+        try:
+            D = json.loads(src.read_text(encoding="utf-8"))
+            body = dict(items=D["items"], note=D.get("note") or "")
+        except (OSError, ValueError, KeyError, TypeError, AttributeError) as e:
+            raise studio.Problem(f"提议读不了：{e}")
+        print(f"已交回 {_call('learn', {'projId': pid, **body})['n']} 条提议，显示在工作台右侧“沉淀”里，等用户勾选。不要自己改规则文档。")
+        return
+    r = _call("learn", {"projId": pid})
+    p, eng = r["project"], Path(r["project"]["engineDir"])
+    print(f"=== 整理这一期的经验：{p['title']} ({p['id']}) ===\n工程目录：{eng}\n规则文档：{r['rulesDoc']}")
+    print(f"\n--- 工作台里提过的意见（{len(r['marks'])} 条）---")
+    for m in r["marks"]:
+        print(f"  #{m['n']} " + (f"第{m['shot']}镜" if m["shot"] else "全片") + ("" if m["done"] else "（还没改完）") + f"：{m['text']}" + (f"\n      改法：{m['reply']}" if m["reply"] else ""))
+    if r["again"]:
+        print("\n--- 同一镜提过好几次（重点看）---")
+        for a in r["again"]:
+            print(f"  第{a['shot']}镜：" + "、".join(f"#{n}" for n in a["ns"]))
+    if r["board"]:
+        print("\n--- 当前分镜表上提过的意见 ---")
+        for b in r["board"]:
+            print(f"  镜{b['no']}：{b['text']}" + (f" 动效改成 {b['fx']}" if b["fx"] else "") + (f"\n      改法：{b['reply']}" if b["reply"] else ""))
+    if r["adjusted"]:
+        print("\n--- 工作台里直接调过的地方（多数是用户自己动手改的）---")
+        print("\n".join("  " + s for s in r["adjusted"]))
+    if r["progressMd"]:
+        print("\n--- 进度.md ---\n" + r["progressMd"].strip())
+    if r["saved"]:
+        print("\n--- 这一期已经沉淀过的，不要再提 ---\n" + "\n".join("  " + s for s in r["saved"]))
+    print("\n--- 规则文档的章节（section 只能从这里选）---\n" + "\n".join(f"  {s['no']} {s['name']}" for s in r["sections"]))
+    print(f"""
+--- 要做的事 ---
+从上面的材料里找出下一期还用得上的，一般 3–10 条，宁缺毋滥：
+- 反复调整：同一处或同一类问题改了好几次，下次怎么一次做对
+- 教训：出过的错、返工的原因、怎么避免
+- 动效方案：用户认可的动效、转场设计，写清怎么做、什么时候用
+- 效果优化：能让画面、节奏、声音更好的做法，可以是你的新建议，why 里写明“新建议，未试”
+要求：
+1. 先读规则文档里相关的几节（用章节号搜，不用整份读），已经写过的不要再提。
+2. 写成以后都能用的规则，不写“第几镜改成什么”；只在这一条片子里成立的不提。
+3. 产品名、机构名、人名、价格换成代称。
+4. 和现有规则冲突、或者是把它说得更准，就在 replaces 里照抄旧规则那一整行，用户同意才替换。
+5. 不编造：材料里没有的不说成用户的意见。拿不准动效怎么做的，去看工程里的 scenes.js。
+6. 用大白话，用户不懂代码。
+写成 {eng / '沉淀提议.json'}：
+{{"note": "一句话说明，可空；没有值得沉淀的就 items 留空并在这里说明", "items": [
+  {{"kind": "教训", "title": "十来个字的标题", "rule": "具体怎么做，一两句话", "why": "为什么提这条，这期发生了什么", "from": [3, 7], "section": "5.3", "replaces": ""}}
+]}}
+kind 只能是：反复调整、教训、动效方案、效果优化。from 是上面意见的 # 编号，没有就写 []。
+写好后运行：
+python3 "{HERE / 'studio_cli.py'}" learn {pid} --submit "{eng / '沉淀提议.json'}"
+报错就按提示改了再交。只出提议，不要改片子，也不要自己改规则文档。""")
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description="CCDesk 剪辑工作台统一 AI 协作 CLI")
     sub = ap.add_subparsers(dest="cmd")
@@ -204,6 +261,10 @@ def main(argv=None):
     p_sb.add_argument("proj_id")
     p_sb.add_argument("src", type=Path, help="分镜.json")
     p_sb.add_argument("--cur", action="store_true", help="截画面时带上用户在工作台里的修改")
+
+    p_learn = sub.add_parser("learn", help="整理这一期的经验，交提议给用户挑")
+    p_learn.add_argument("proj_id")
+    p_learn.add_argument("--submit", type=Path, help="写好的提议 json")
 
     p_req = sub.add_parser("request-phase", help="向用户申请推进到下一阶段")
     p_req.add_argument("proj_id")
@@ -281,6 +342,8 @@ def main(argv=None):
                     _print_marker(idx, m, eng)
             if r.get("heldStudio"):
                 print(f"\n另有 {r['heldStudio']} 条标记用户还没发出来，先不要处理。")
+            if r.get("learn"):
+                print(f"\n用户还想整理这一期的经验，修改做完后运行：\npython3 \"{HERE / 'studio_cli.py'}\" learn {p['id']}")
             if not (r["openBoard"] or r["openStudio"]):
                 print("\n当前没有待处理的分镜修改或工作台标记。")
             return
@@ -324,6 +387,10 @@ def main(argv=None):
 
         if a.cmd == "storyboard":
             make_board(a.proj_id, a.src, a.cur)
+            return
+
+        if a.cmd == "learn":
+            learn_cmd(a.proj_id, a.submit)
             return
 
         if a.cmd == "request-phase":

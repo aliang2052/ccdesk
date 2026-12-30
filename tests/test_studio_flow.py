@@ -358,6 +358,69 @@ class FlowTest(unittest.TestCase):
         call(any=True)
         self.assertEqual(studio.project_summary(pid)["board"]["current"], "分镜表-随手.html")
 
+    RULES = "# 剪辑规则\n\n# 五、动效\n\n## 5.3 基本原则\n- 旧规则一\n- **旧规则二**：慢一点\n\n### 5.3.1 细则\n一段话。\n\n```\n# 代码里的井号\n## 9.9 假章节\n```\n\n# 九、按内容选手法\n| a | b |\n|---|---|\n| 1 | 2 |\n"
+
+    def test_12_learn(self):
+        rules = self.tmp / "规则"
+        rules.mkdir()
+        doc = rules / "00_剪辑规则与经验沉淀.md"
+        doc.write_text(self.RULES, encoding="utf-8")
+        studio.set_rules_dir(str(rules))
+        self.assertIn(self.tmp.resolve(), studio.rules_dir().parents, "绝不能写到真的规则文档")
+        d, p = self.make("沉淀")
+        pid, eng = p["id"], d / "工程"
+        web = lambda **b: self.web(pid, "/studio/api/learn", b)
+        mark = lambda i, text, **k: dict(id=i, t=None, end=None, x=None, y=None, w=None, h=None, text=text, color="#ff5a36", files=[], shot=None, shot_img=None, done=False, created="2026-12-30T00:00:00Z", **k)
+        doc0 = self.web(pid, "/studio/api/state")[1]
+        self.assertEqual(self.web(pid, "/studio/api/save", {"base": doc0["rev"], "doc": {**doc0, "markers": [mark("m1", "字太大"), mark("m2", "字还是太大")]}})[0], 200)
+        L = self.web(pid, "/studio/api/learn")[1]
+        self.assertEqual((L["st"], L["count"], [s["no"] for s in L["sections"]]), ("idle", 2, ["5.3", "5.3.1", "九"]))
+        cli = lambda *a: subprocess.run([sys.executable, "-B", str(studio.HERE / "studio_cli.py"), *a], capture_output=True, text=True)
+        self.assertEqual(web(do="ask")[0], 200)
+        self.assertEqual(studio.project_outbox(pid)["channel"], "learn")
+        self.assertNotIn("条新的修改要求", studio.wake_text(pid))
+        self.assertIn(f"learn {pid}", cli("take", pid).stdout)
+        r = cli("learn", pid)
+        self.assertIn("#2 全片（还没改完）：字还是太大", r.stdout, r.stderr)
+        self.assertEqual(self.web(pid, "/studio/api/claude")[1]["learn"]["st"], "doing")
+        self.assertIsNone(studio.project_outbox(pid))
+        one = dict(kind="教训", title="大字先量宽", rule="上大字之前先量宽度再定字号", why="改了两次", section="5.3", **{"from": [1, 2]})
+        items = [one, {**one, "title": "写进表格后", "rule": "表格后面另起一条写", "section": "九"}, {**one, "title": "换旧的", "rule": "停够两秒再走", "replaces": "- **旧规则二**：慢一点"}]
+        f = eng / "沉淀提议.json"
+        for bad, why in (({"section": "9.9"}, "没有"), ({"from": [3]}, "from"), ({"kind": "别的"}, "kind"), ({"rule": "旧规则一呀旧规则一呀", "replaces": "不存在"}, "找不到"), ({"replaces": "一段话。"}, "列表")):
+            f.write_text(json.dumps({"items": [{**one, **bad}]}), encoding="utf-8")
+            r = cli("learn", pid, "--submit", str(f))
+            self.assertTrue(r.returncode and why in r.stderr, r.stderr)
+        f.write_text(json.dumps({"items": items}), encoding="utf-8")
+        self.assertEqual(cli("learn", pid, "--submit", str(f)).returncode, 0)
+        self.assertEqual(doc.read_text(encoding="utf-8"), self.RULES, "用户没勾选之前，规则文档一个字都不能动")
+        L = self.web(pid, "/studio/api/learn")[1]["items"]
+        pick = lambda x, **k: {**{q: x[q] for q in ("id", "title", "rule", "section")}, "swap": bool(x.get("replaces")), **k}
+        code, r = web(do="save", items=[pick(L[0], rule="上大字前先量宽度"), pick(L[1]), pick(L[2])])
+        self.assertEqual((code, r["done"], r["fails"]), (200, 3, {}))
+        t = doc.read_text(encoding="utf-8")
+        self.assertRegex(t, r"（用户 [\d-]+ 从成片沉淀）\n- \*\*大字先量宽\*\*：上大字前先量宽度（用户 [\d-]+ 从成片沉淀）\n\n### 5.3.1")
+        self.assertRegex(t, r"- 旧规则一\n- \*\*换旧的\*\*：停够两秒再走")
+        self.assertRegex(t, r"\| 1 \| 2 \|\n\n- \*\*写进表格后")
+        self.assertNotIn("慢一点", t)
+        self.assertEqual(web(do="save", items=[pick(L[0])])[1]["done"], 0, "写过的不能再写一遍")
+        self.assertEqual(len(list((self.tmp / ".studio_rules_bak").glob("*.md"))), 1)
+        # 重新整理：没写进去的换新，写进去的留着
+        f.write_text(json.dumps({"items": [], "note": "没有新的"}), encoding="utf-8")
+        cli("learn", pid, "--submit", str(f))
+        self.assertEqual(len(self.web(pid, "/studio/api/learn")[1]["items"]), 3)
+        # 后来手改过的不硬撤；其余撤回后和原来一字不差
+        doc.write_text(t.replace("上大字前先量宽度", "手改过"), encoding="utf-8")
+        self.assertEqual(web(do="undo", id=L[0]["id"])[0], 400)
+        doc.write_text(t, encoding="utf-8")
+        for x in L:
+            self.assertEqual(web(do="undo", id=x["id"])[0], 200)
+        self.assertEqual(doc.read_text(encoding="utf-8"), self.RULES)
+        # 取消
+        web(do="ask")
+        web(do="cancel")
+        self.assertEqual((self.web(pid, "/studio/api/learn")[1]["st"], studio.project_outbox(pid)), ("ready", None))
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

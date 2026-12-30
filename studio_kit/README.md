@@ -9,6 +9,7 @@ Claude、Codex、agy 和 DS Harness 共用同一套命令。先在 CCDesk 根目
 - 准备时核对素材、口播、工程帧率和规则，缺信息先问用户。
 - ① 分镜阶段按镜号处理意见，改 `分镜.json` 后用 `storyboard` 出新版。**分镜表一律用默认版式（同 `样表_分镜表和播放器/分镜表-样表.html`），不要自己另写 HTML**；命令会截画面、编版本号、切换显示并保留旧版。用户确认后再精剪。
 - ② 精剪阶段按标记 ID 修改。动手前用 `start` 备份底稿，修改后运行 `stale` 和相关自查，回看实际画面，再用 `done` 说明结果。如果用户期间又改过要求，重新 `take`。
+- 用户点“沉淀”后用 `learn` 出提议。只交提议，不要自己改规则文档。
 - 已交付后保留工程、素材与历史。返工时等用户切换阶段。
 
 ## 命令速查
@@ -25,6 +26,7 @@ Claude、Codex、agy 和 DS Harness 共用同一套命令。先在 CCDesk 根目
 | `done ID 项 修改说明 [--board]` | 回报单条修改结果 |
 | `storyboard ID 分镜.json [--cur]` | 按默认版式出一版分镜表并显示 |
 | `board-set ID 相对路径.html [--any]` | 换回已有的某一版；`--any` 只在用户明确要别的版式时用 |
+| `learn ID [--submit 提议.json]` | 用户点“沉淀”后，读这一期的意见和改动，交回提议；用户勾选的才由 CCDesk 写进规则文档 |
 | `request-phase ID 阶段 [说明]` | 申请切换到 `prep`、`board`、`edit` 或 `done` |
 | `stale ID` | 检查 edits.json 与底稿是否失配 |
 | `capture ID 分镜.json 输出目录 [--cur]` | 截取分镜素材，`--cur` 使用当前修改 |

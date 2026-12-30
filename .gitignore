@@ -34,5 +34,6 @@ studio.json
 studio_srv.json
 studio_srv.log
 .studio_sample/
+.studio_rules_bak/
 session.err
 session.out

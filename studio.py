@@ -440,9 +440,19 @@ def wake_text(proj_id: str) -> str:
     rec = resolve_project(proj_id)
     with _lock:
         L = [x for x in _load_db()["outbox"] if x["projId"] == proj_id and x["status"] in ("queued", "sent", "failed")]
-    n = sum(int(x.get("count") or 0) for x in L)
+    n = sum(int(x.get("count") or 0) for x in L if x["channel"] != "learn")
     cli = HERE / "studio_cli.py"
     return f"请负责剪辑项目「{rec['title']}」（ID: {proj_id}，目录：{rec['root']}）" + (f"，有 {n} 条新的修改要求" if n else "") + f"。\n请先运行接单命令读取完整上下文和要求：\npython3 \"{cli}\" take {proj_id}"
+
+
+def drop_outbox(proj_id: str, channel: str) -> None:
+    """用户取消或重新发起时，把这个频道没办完的旧提醒清掉。"""
+    with _lock:
+        db = _load_db()
+        left = [x for x in db["outbox"] if not (x["projId"] == proj_id and x["channel"] == channel and x["status"] in ("queued", "sent", "failed"))]
+        if len(left) != len(db["outbox"]):
+            db["outbox"] = left
+            _save_db(db)
 
 
 def mark_handed(proj_id: str) -> None:
@@ -822,7 +832,7 @@ def select_board(proj_id: str, rel_html: str) -> dict:
 
 def enqueue_outbox(proj_id: str, channel: str, count: int, source: str = "user") -> dict:
     """用户提交分镜或标记后写入持久化发件箱；同项目同频道未发送项自动合并。"""
-    if proj_id == "sample" or channel not in ("board", "studio"):
+    if proj_id == "sample" or channel not in ("board", "studio", "learn"):
         return {"ok": False}
     now = time.time()
     with _lock:
@@ -925,6 +935,12 @@ def retry_outbox(proj_id: str, channel: str | None = None) -> dict:
 
 def build_wake_command(proj_id: str, channel: str, title: str, count: int) -> str:
     cli = HERE / "studio_cli.py"
+    if channel == "learn":
+        return (
+            f"剪辑项目「{title}」（ID: {proj_id}）的用户想整理这一期的经验（来源：用户在 CCDesk 点了“沉淀”）。\n"
+            f"请运行下面的命令，读取这一期的全部意见和改动，按里面的要求交回提议。只出提议，不要改片子，也不要自己改规则文档：\n"
+            f"python3 \"{cli}\" learn {proj_id}"
+        )
     flag = "--board" if channel == "board" else "--studio"
     what = "分镜修改意见" if channel == "board" else "工作台标记"
     return (

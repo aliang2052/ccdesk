@@ -93,8 +93,8 @@ window.EDITOR = (() => {
     try { const r = await api('mix'); mixed = now; P().setAudio(r.url); state(dirty ? '正在保存' : '已保存', dirty ? 'busy' : ''); } catch (e) { mixed = now; state('混音失败：' + e.message, 'bad'); } finally { mixing = false; } if (!dirty && JSON.stringify(ED.doc.audio) !== mixed) remix();
   }
   function state(msg, cls = '', ...acts) { const s = $('saved'); s.className = cls; s.replaceChildren(msg, ...acts.map(([t, f]) => h('button', {className: 'mini', textContent: t, onclick: f}))); }
-  function chrome() { $('undo').disabled = !undo.length; $('redo').disabled = !redo.length; const n = MARKS.count(); $('tabs').querySelector('[data-k=marks]').replaceChildren('修改单', ...(n ? [h('b', {textContent: n})] : [])); MARKS.link(); o.foot(); }
-  o.foot = () => $('foot').replaceChildren(...(tab === 'marks' ? MARKS.foot(meta.root) : []));
+  function chrome() { $('undo').disabled = !undo.length; $('redo').disabled = !redo.length; const n = MARKS.count(); $('tabs').querySelector('[data-k=marks]').replaceChildren('修改单', ...(n ? [h('b', {textContent: n})] : [])); MARKS.link(); LEARN.badge(); o.foot(); }
+  o.foot = () => $('foot').replaceChildren(...(tab === 'marks' ? MARKS.foot(meta.root) : tab === 'learn' ? LEARN.foot() : []));
   o.dropped = () => { if (tab === 'par' && ['one', 'subs', 'audio'].includes(sub)) o.render(); };
 
   // ───────── 参数：字幕 / 文字 / 颜色 / 声音 ─────────
@@ -170,7 +170,7 @@ window.EDITOR = (() => {
   // 导好了：画面下面这一行先换成成片的操作，点 ✕ 变回来
   function doneBar(e) {
     const m = $('done'), n = xName(e), ext = n.split('.').pop().toLowerCase(), can = ['mp4', 'mov', 'wav', 'gif', 'png'].includes(ext), b = (t, f, c = 'mini') => h('button', {className: c, textContent: t, onclick: f}), save = b('存入资料空间', () => { save.disabled = true; save.textContent = '正在存…'; o.post({type: 'ccdesk-library'}); });
-    m.replaceChildren(h('span', {className: 't', textContent: '成片导好了　' + n, title: e.out}), can ? b('播放成片', () => playOut(ext), 'pri mini') : null, parent !== window ? save : null, b(SHOWIN, () => api('reveal', {path: e.out}).catch(q => o.warn(q.message))), h('span', {className: 'grow'}), b('✕', () => { m.hidden = true; $('meta').hidden = false; xSeen = false; document.title = xTitle; })); [...m.childNodes].forEach(x => { if (x.nodeType === 3) x.remove(); });
+    m.replaceChildren(h('span', {className: 't', textContent: '成片导好了　' + n, title: e.out}), can ? b('播放成片', () => playOut(ext), 'pri mini') : null, parent !== window ? save : null, ['mp4', 'mov'].includes(ext) ? b('沉淀这期经验', () => o.show('learn')) : null, b(SHOWIN, () => api('reveal', {path: e.out}).catch(q => o.warn(q.message))), h('span', {className: 'grow'}), b('✕', () => { m.hidden = true; $('meta').hidden = false; xSeen = false; document.title = xTitle; })); [...m.childNodes].forEach(x => { if (x.nodeType === 3) x.remove(); });
     m.hidden = false; $('meta').hidden = true; o.saved = r => { save.textContent = r.ok ? '已存入资料空间' : '存入资料空间'; save.disabled = !!r.ok; if (!r.ok) o.warn(r.msg || '没存进去'); };
   }
   function playOut(ext) { P().pause(); const src = 'api/outfile?' + Date.now(), v = ext === 'wav' ? h('audio', {src, controls: true, autoplay: true}) : ['gif', 'png'].includes(ext) ? h('img', {src, alt: '成片'}) : h('video', {src, controls: true, autoplay: true}), d = h('dialog', {id: 'outdlg', onclose: () => { if (v.pause) v.pause(); d.remove(); }, onclick: e => { if (e.target === d) d.close(); }}, v, h('button', {className: 'ico', textContent: '✕', 'aria-label': '关闭', onclick: () => d.close()})); v.onerror = () => { d.close(); o.warn('这个文件浏览器放不了，点“' + SHOWIN + '”用播放器打开'); }; document.body.append(d); d.showModal(); }
@@ -211,7 +211,7 @@ window.EDITOR = (() => {
   function keys() { const K = [['空格', '播放 / 暂停'], ['← →', '前后 1 秒'], [', .', '逐帧'], ['↑ ↓', '上一个 / 下一个镜头'], ['在画面上拖', '框一块提意见'], ['点画面上的字', '改字、换字体、换动效'], ['时间轴右键', '分割配乐、静音、隐藏、循环播放、提意见'], ['S', '在播放头分割配乐或音效'], ['Q / W', '删掉播放头左边 / 右边的配乐'], ['Delete', '删掉选中的这一段配乐或音效'], ['M', '提意见，点一个位置'], ['V P L A R O T E', '标记时换工具：点选 画笔 直线 箭头 矩形 圆形 文字 橡皮'], ['回车', '发给 AI（Shift+回车换行）'], ['Esc', '取消；停止循环播放'], ['F', '全屏预览'], [`${UNDO} / ${REDO}`, '撤销 / 重做'], [MAC ? '⌘ + 滚轮' : 'Ctrl + 滚轮', '缩放画面或时间轴']], d = h('dialog', {style: 'width:480px', onclose: () => d.remove()}, h('div', {className: 'dh'}, h('div', {className: 'tabs'}, h('button', {textContent: '快捷键', 'aria-selected': true})), h('button', {className: 'ico', textContent: '✕', 'aria-label': '关闭', onclick: () => d.close()})), h('div', {className: 'keys', style: 'border-top:1px solid var(--line)'}, ...K.flatMap(([k, t]) => [h('kbd', {textContent: k}), h('span', {textContent: t})]))); document.body.append(d); d.showModal(); }
 
   // ───────── 刷新、快捷键、启动 ─────────
-  const TABS = {marks: ['修改单', MARKS.panel], par: ['参数', parTab], ver: ['版本', verTab], bgm: ['', BGMP.panel]}; o.tab = () => tab;
+  const TABS = {marks: ['修改单', MARKS.panel], par: ['参数', parTab], ver: ['版本', verTab], learn: ['沉淀', LEARN.panel], bgm: ['', BGMP.panel]}; o.tab = () => tab;
   // 和 CCDesk 外壳说话：看到第几镜、有没有点进来、要不要选 AI。单独开窗口时没有外壳，就不发
   o.post = m => { if (parent !== window) parent.postMessage(m, '*'); }; let atShot = 0;
   let wasPlay = null;
@@ -267,7 +267,7 @@ window.EDITOR = (() => {
     document.addEventListener('keyup', e => { if (e.code === 'Space' && e.target.tagName === 'BUTTON') e.preventDefault(); });
     addEventListener('message', e => { if (!e.data || !/^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/.test(e.origin)) return; if (e.data.type === 'ccdesk-visible' && !e.data.on) P().pause(); if (e.data.type === 'ccdesk-saved' && o.saved) o.saved(e.data); if (e.data.type === 'ccdesk-goto') { const s = D.shots.find(q => q.i === +e.data.shot); if (s) P().seekPaused(Math.min(s.start + Math.min(1, (s.end - s.start) / 2), D.DUR)); } });      // 切到分镜表时停下，不在后台出声
     try { scenesVer = String((await api('watch')).scenesVer || ''); } catch (_) {}
-    layout(); o.render(); state('已保存'); resume(); if (Object.keys(ED.doc.audio).length) remix(); setInterval(poll, 3000); const cl = async () => { try { const q = await api('claude'); MARKS.online(q.online, q.working, q); } catch (_) { MARKS.online(false); } }; cl(); setInterval(cl, 3000);
+    layout(); o.render(); state('已保存'); resume(); if (Object.keys(ED.doc.audio).length) remix(); setInterval(poll, 3000); const cl = async () => { try { const q = await api('claude'); MARKS.online(q.online, q.working, q); LEARN.tick(q); } catch (_) { MARKS.online(false); } }; cl(); setInterval(cl, 3000);
   };
   return o;
 })();

@@ -27,7 +27,7 @@ if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
 
 import studio
-from studio_kit.tools import audio_mix, media, stale_check, sysutil, undo_one
+from studio_kit.tools import audio_mix, learn, media, stale_check, sysutil, undo_one
 
 PORT = int(os.environ.get("CS_STUDIO_PORT", "47824"))
 CCDESK_PORT = int(os.environ.get("CS_PORT", "47821"))
@@ -37,7 +37,7 @@ STUDIO_UI_DIR = HERE / "studio_kit" / "ui"
 STUDIO_CORE_DIR = HERE / "studio_kit" / "core"
 EXPORT_SCRIPT = HERE / "studio_kit" / "tools" / "export.py"
 
-UI_FILES = {"editor.css", "editor.js", "timeline.js", "marks.js", "pick.js", "bgm.js", "fxpanel.js", "fontpick.js", "theme.js"}
+UI_FILES = {"editor.css", "editor.js", "timeline.js", "marks.js", "pick.js", "bgm.js", "fxpanel.js", "fontpick.js", "learn.js", "theme.js"}
 CORE_FILES = {"engine.js", "common.js", "fx.js", "fxscan.js", "fonts.js", "edits.js", "player.js", "hd.js"}
 SNAPSHOT_FILES = {"scenes.js", "data.js", "sources.js", "assets.js", "audio.json", "project.json", "links.js", "接口.js"}
 
@@ -696,6 +696,103 @@ class ProjectCtx:
         sv = f"{sf.stat().st_mtime_ns if sf.is_file() else 0}:{df.stat().st_mtime_ns if df.is_file() else 0}"
         return {"scenesVer": sv, "rev": self.state().get("rev", 0)}
 
+    # ───────── 沉淀：AI 出提议，用户勾选的才写进剪辑规则文档 ─────────
+
+    @staticmethod
+    def rules_doc() -> Path:
+        return studio.rules_dir() / "00_剪辑规则与经验沉淀.md"
+
+    def _rules_text(self) -> str:
+        doc = self.rules_doc()
+        need(doc.is_file(), "找不到剪辑规则文档", 404)
+        return doc.read_text(encoding="utf-8")
+
+    def learn_brief(self) -> dict:
+        d = learn.load(self.paths()[2])
+        return dict(st=d["st"], at=d["at"], readyAt=d["readyAt"], n=sum("saved" not in x for x in d["items"]))
+
+    def learn_state(self) -> dict:
+        rec, _, eng = self.paths()
+        d, m = learn.load(eng), learn.material(self.state(), self.board_state())
+        ok = self.rules_doc().is_file()
+        return {**d, "sections": learn.sections(self._rules_text()) if ok else [], "doc": self.rules_doc().name if ok else "", "sample": bool(rec.get("isSample")),
+                "count": len(m["marks"]) + len(m["board"]), "adjusted": len(m["adjusted"]), "exported": any(Path(x["path"]).suffix in (".mp4", ".mov") for x in self.exports())}
+
+    def _learn_put(self, eng: Path, **k) -> dict:
+        d = {**learn.load(eng), **k}
+        _dump(eng / learn.FILE, d)
+        return d
+
+    def learn_act(self, b: dict) -> dict:
+        rec, _, eng = self.paths()
+        do, bak = b.get("do"), studio.db_path().parent / ".studio_rules_bak"
+        need(not rec.get("isSample"), "示例片不能沉淀")
+        with self.lock:
+            if do == "ask":
+                self._rules_text()
+                self._learn_put(eng, st="asked", at=time.time())
+                studio.drop_outbox(self.id, "learn")
+                studio.enqueue_outbox(self.id, "learn", 1)
+            elif do == "cancel":
+                d = learn.load(eng)
+                self._learn_put(eng, st="ready" if d["readyAt"] else "idle", at=time.time())
+                studio.drop_outbox(self.id, "learn")
+            elif do == "save":
+                picks = b.get("items")
+                need(isinstance(picks, list) and 0 < len(picks) <= 50 and all(isinstance(x, dict) for x in picks), "先勾选要沉淀的")
+                d = learn.load(eng)
+                by = {x["id"]: x for x in d["items"]}
+
+                def write(text):
+                    done, fails = {}, {}
+                    for p in picks:
+                        it = by.get(str(p.get("id")))
+                        try:
+                            learn.ok(it is not None and "saved" not in it, "这一条已经不在列表里了，刷新看看")
+                            new = {**it, "title": learn.flat(p.get("title"), "标题", 40).replace("*", ""), "rule": learn.flat(p.get("rule"), "内容", 500, 6), "section": str(p.get("section") or "")}
+                            text, w = learn.put(text, new, bool(it.get("replaces")) and p.get("swap") is True)
+                            done[it["id"]] = {**new, "saved": {**w, "at": time.time()}}
+                        except learn.Bad as e:
+                            fails[str(p.get("id"))] = str(e)
+                    return text, (done, fails)
+
+                done, fails = learn.edit_doc(self.rules_doc(), bak, write)
+                self._learn_put(eng, items=[done.get(x["id"], x) for x in d["items"]])
+                return dict(ok=True, done=len(done), fails=fails)
+            elif do == "undo":
+                d = learn.load(eng)
+                it = next((x for x in d["items"] if x["id"] == b.get("id") and "saved" in x), None)
+                need(it is not None, "这一条已经撤回了")
+                learn.edit_doc(self.rules_doc(), bak, lambda text: (learn.cut(text, it["saved"]), None))
+                it.pop("saved")
+                self._learn_put(eng, items=d["items"])
+            elif do == "open":
+                self._rules_text()
+                sysutil.reveal(self.rules_doc())
+            else:
+                raise Bad("没有这个操作", 404)
+        return dict(ok=True)
+
+    def learn_ai(self, b: dict) -> dict:
+        """AI 取材料；带 items 时是交提议。"""
+        rec, root, eng = self.paths()
+        text, d = self._rules_text(), self.state()
+        self.listen[0] = time.time()
+        with self.lock:
+            cur = learn.load(eng)
+            if "items" in b:
+                items = learn.check(b["items"], text, d["markers"])
+                kept = [x for x in cur["items"] if "saved" in x]
+                self._learn_put(eng, st="ready", at=time.time(), readyAt=time.time(), note=str(b.get("note") or "")[:300], items=[*items, *kept])
+                studio.ack_outbox(self.id, "learn")
+                return dict(ok=True, n=len(items))
+            if cur["st"] == "asked":
+                self._learn_put(eng, st="doing", at=time.time())
+            studio.ack_outbox(self.id, "learn")
+        pm = eng / "进度.md"
+        return dict(ok=True, project=dict(id=self.id, title=rec["title"], root=str(root), engineDir=str(eng)), rulesDoc=str(self.rules_doc()), sections=learn.sections(text),
+                    progressMd=pm.read_text(encoding="utf-8", errors="replace")[:4000] if pm.is_file() else "", saved=[x["rule"] for x in cur["items"] if "saved" in x], **learn.material(d, self.board_state()))
+
     # ───────── 分镜表状态（按项目 ID 隔离，彻底避免重名） ─────────
 
     def _board_file(self) -> tuple[Path, Path]:
@@ -1082,6 +1179,7 @@ def _render_studio_html(rec: dict, eng: Path) -> bytes:
 <script src="fontpick.js"></script>
 <script src="fxpanel.js"></script>
 <script src="bgm.js"></script>
+<script src="learn.js"></script>
 <script src="pick.js"></script>
 <script src="editor.js"></script>
 <script src="player.js"></script>
@@ -1284,7 +1382,11 @@ def internal_dispatch(action: str, body: dict) -> dict:
             "takenStudio": taken_studio,
             "openStudio": open_studio,
             "heldStudio": held,
+            "learn": learn.load(eng)["st"] in ("asked", "doing"),
         }
+
+    if action == "learn":
+        return ctx.learn_ai(body)
 
     if action == "board-ai":
         ctx.board_listen = time.time()
@@ -1376,7 +1478,7 @@ def _sandbox_req_worker() -> None:
                         body = payload.get("body") or {}
                         body["projId"] = p["id"]
                         out = internal_dispatch(act, body)
-                    except (Bad, studio.Problem) as e:
+                    except (Bad, studio.Problem, learn.Bad) as e:
                         out = {"ok": False, "error": str(e)}
                     except Exception as e:
                         out = {"ok": False, "error": repr(e)}
@@ -1627,7 +1729,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 if api_name == "claude":
                     r = ctx.rec()
                     ob = None if r.get("isSample") else studio.project_outbox(pid)
-                    return self._reply_json(dict(online=time.time() - ctx.listen[0] < 10, working=time.time() - ctx.listen[1] < 10, bound=bool(r.get("primarySid")), sample=bool(r.get("isSample")), outbox=ob))
+                    return self._reply_json(dict(online=time.time() - ctx.listen[0] < 10, working=time.time() - ctx.listen[1] < 10, bound=bool(r.get("primarySid")), sample=bool(r.get("isSample")), outbox=ob, learn=ctx.learn_brief()))
+                if api_name == "learn":
+                    return self._reply_json(ctx.learn_state())
                 if api_name == "bgm":
                     return self._reply_json(dict(list=media.bgm_list(eng)))
                 if api_name == "exportdir":
@@ -1763,6 +1867,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     return self._reply_json(ctx.upload(b))
                 if sub == "bgm":
                     return self._reply_json(ctx.bgm(b))
+                if sub == "learn":
+                    return self._reply_json(ctx.learn_act(b))
                 if sub == "revert":
                     return self._reply_json(ctx.revert(str(b.get("id") or ""), b.get("dry") is True, "all" if b.get("mode") == "all" else "one", str(b.get("sig") or ""), b.get("pick") if isinstance(b.get("pick"), list) else None))
                 if sub == "resend":

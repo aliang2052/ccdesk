@@ -8369,11 +8369,11 @@ async function stStartAgent(p,kind,text){
   await api("/api/studio",{do:"bind",id:p.id,sid:id,primary:true});
   return id;
 }
-function stPickChatDialog(p,n=0){
+function stPickChatDialog(p,n=0,learn=false){
   if(document.querySelector("dialog.st-who[open]"))return;
-  const dlg=stDialog("st-new st-who",n?"让谁来改？":"谁来负责这个项目？");
+  const dlg=stDialog("st-new st-who",learn?"让谁来整理？":n?"让谁来改？":"谁来负责这个项目？");
   const has=p.chat&&!p.chat.missing,sel=stChatSelect("选一个已有对话…",has?p.primarySid:"");
-  const tip=el("small","",n?"意见已经存好，选好后自动发出。":"提意见、确认分镜都会发给这个对话。");
+  const tip=el("small","",learn?"选好后自动开始整理。":n?"意见已经存好，选好后自动发出。":"提意见、确认分镜都会发给这个对话。");
   const row=el("div","r"),btns=homeAgents().map(a=>stBtn(a.name,()=>go(async()=>{
     const{text}=await api("/api/studio",{do:"wake-text",id:p.id});await stStartAgent(p,a.id,text)}),"st-pick"));
   row.append(...btns);
@@ -8672,7 +8672,7 @@ addEventListener("message",e=>{
     const back=x=>stFrameSend(sh.frames.edit,{type:"ccdesk-saved",...x});
     api("/api/studio",{do:"save-output",id:p.id}).then(r=>back({ok:!r.errors?.length,msg:r.errors?.[0]||""}),x=>back({ok:false,msg:x.message}));
   }
-  else if(m.type==="ccdesk-need-chat")stPickChatDialog(p,Number(m.n)||1);
+  else if(m.type==="ccdesk-need-chat")stPickChatDialog(p,Number(m.n)||1,m.why==="learn");
   if(first&&!sh.frames[step].classList.contains("off"))setTimeout(stFocus,50);
   if(first&&step==="board"&&stShot[p.id])stFrameSend(sh.frames.board,{type:"ccdesk-shot",shot:stShot[p.id]});
 });
