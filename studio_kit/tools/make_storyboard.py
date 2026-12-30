@@ -26,7 +26,7 @@ media 默认只用前两种静态图；后两种会动的，要在最外层写 "
 import asyncio, base64, json, os, re, subprocess, sys, tempfile
 from concurrent.futures import ThreadPoolExecutor
 
-HERE = os.path.dirname(os.path.abspath(__file__)); WEB = os.path.normpath(f"{HERE}/../../web")
+HERE = os.path.dirname(os.path.abspath(__file__)); WEB = os.environ.get("JIANJI_WEB") or os.path.normpath(f"{HERE}/../../web")      # 动效库在剪辑规则文件夹里，由 studio_cli.py storyboard 传进来
 VF = "scale=960:540:force_original_aspect_ratio=decrease,pad=960:540:(ow-iw)/2:(oh-ih)/2,setsar=1"
 
 

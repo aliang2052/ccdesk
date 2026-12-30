@@ -1344,6 +1344,8 @@ def internal_dispatch(action: str, body: dict) -> dict:
 
     if action == "board-set":
         rel = body.get("board") or ""
+        f = sysutil.safe_subpath(root, rel)
+        need(body.get("any") is True or not f.is_file() or studio.is_std_board(f), "这张分镜表不是默认版式。写好 分镜.json 后用 studio_cli.py storyboard 出表；只有用户当期明确要别的版式时才加 --any")
         p = studio.select_board(pid, rel)
         return {"ok": True, "project": p}
 

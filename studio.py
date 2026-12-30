@@ -415,6 +415,10 @@ def materials(proj_id: str) -> dict:
     return {"found": media.scan(Path(rec["root"])), "bgm": media.bgm_list(Path(rec["engineDir"]))}
 
 
+def board_example() -> Path:
+    return rules_dir() / "样表_分镜表和播放器" / "播放器" / "分镜.json"
+
+
 def kickoff_text(proj_id: str) -> str:
     """让 AI 出第一版分镜表的开工说明。"""
     rec = resolve_project(proj_id)
@@ -425,7 +429,10 @@ def kickoff_text(proj_id: str) -> str:
         f"素材文件夹：{rec['root']}（原始素材不要移动、改名或改动，工程文件都放在里面的“工程”文件夹）\n"
         + (f"配乐按这个顺序用：{songs}，每首在哪里切换按内容定，引用原文件，不要复制\n" if songs else "")
         + f"先运行下面的命令读取剪辑规则位置、素材和配乐说明，再开始：\npython3 \"{cli}\" take {rec['id']}\n"
-        "分镜表写好后放在素材文件夹根目录，文件名以“分镜表”开头，CCDesk 会自动显示。做完停下来等我确认，不要直接进入精剪。"
+        "分镜表一律用默认版式（和“分镜表-样表.html”一样），不要自己另写 HTML：先写 工程/分镜.json，再运行下面的命令，它会截画面、套版式、编版本号，并直接显示到 CCDesk：\n"
+        f"python3 \"{cli}\" storyboard {rec['id']} \"{Path(rec['engineDir']) / '分镜.json'}\"\n"
+        f"分镜.json 的写法照这个例子：{board_example()}\n"
+        "做完停下来等我确认，不要直接进入精剪。"
     )
 
 
@@ -768,6 +775,22 @@ def bind_chat(proj_id: str, sid: str, primary: bool = True) -> dict:
         cur["linkedSids"] = linked
         _save_db(db)
     return project_summary(proj_id)
+
+
+def is_std_board(f: Path) -> bool:
+    """是不是默认版式的分镜表（用户 2026-12-30 定：都用“分镜表-样表.html”那套，由 make_storyboard.py 出）。"""
+    try:
+        s = f.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return False
+    return all(f'<script id="{k}" type="application/json">' in s for k in ("data", "picker"))
+
+
+def next_board(rec: dict) -> tuple[str, Path]:
+    """下一版分镜表的版本号和文件，旧版都留着。"""
+    root, name = Path(rec["root"]), re.sub(r'[/:\\*?"<>|\s]+', "_", rec["title"]).strip("_") or "未命名"
+    n = max([int(m[1]) for f in _find_boards(root, Path(rec["engineDir"])) if (m := re.search(r"_V(\d+)\.html$", f))], default=0) + 1
+    return f"V{n}", root / f"分镜表-{name}_V{n}.html"
 
 
 def select_board(proj_id: str, rel_html: str) -> dict:

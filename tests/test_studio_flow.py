@@ -330,6 +330,34 @@ class FlowTest(unittest.TestCase):
         put("/x/a.png", "/x/a.mp4", "/x/b.mov")
         self.assertEqual(phase(), {"done"})
 
+    def test_11_default_board(self):
+        """分镜表默认用样表版式：命令一步出表并显示；随手写的 HTML 不收。"""
+        import studio_cli
+        d, p = self.make("第11期")
+        pid, eng = p["id"], d / "工程"
+        cmd = f"storyboard {pid}"
+        self.assertIn(cmd, studio.kickoff_text(pid))
+        subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "color=c=orange:s=640x360", "-frames:v", "1", str(d / "图.png")], check=True)
+        J = {"shots": [{"no": 1, "dur": 3, "kind": "still", "type": "素材", "line": "你好", "desc": "橙色", "notext": "测试", "media": {"src": "../图.png"}},
+                       {"no": 2, "dur": 2, "kind": "clip", "type": "素材", "line": "再见", "desc": "成片截图", "notext": "测试", "media": {"film": 1.0}}]}
+        (eng / "分镜.json").write_text(json.dumps(J, ensure_ascii=False), encoding="utf-8")
+        for n in (1, 2):
+            f = studio_cli.make_board(pid, eng / "分镜.json")
+            self.assertEqual((f.name, studio.is_std_board(f)), (f"分镜表-第11期_V{n}.html", True))
+            self.assertEqual(studio.project_summary(pid)["board"]["current"], f.name)
+        page = f.read_text(encoding="utf-8")
+        head = lambda s: s[s.index("<style"):s.index('<script id="data"')]
+        tpl = Path(studio.__file__).parent / "studio_kit" / "tools" / "template.html"
+        self.assertEqual(head(page), head(tpl.read_text(encoding="utf-8")))
+        self.assertIn('id="j-1"', page)
+        self.assertIn('id="j-2"', page)
+        self.assertEqual(json.loads((eng / "分镜.json").read_text(encoding="utf-8")), J, "原 json 不动")
+        (d / "分镜表-随手.html").write_text("<table></table>", encoding="utf-8")
+        call = lambda **k: studio.daemon_request("POST", "/_internal/board-set", {"projId": pid, "board": "分镜表-随手.html", **k})
+        self.assertRaises(studio.Problem, call)
+        call(any=True)
+        self.assertEqual(studio.project_summary(pid)["board"]["current"], "分镜表-随手.html")
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

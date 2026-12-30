@@ -11,6 +11,7 @@
                                                            缺少信息时向用户提问
   python3 studio_cli.py done <proj_id> <编号> <改了什么> [--board]
                                                            改好并核对过画面后调用（若用户期间又改过则保留进下一轮）
+  python3 studio_cli.py storyboard <proj_id> <分镜.json>   按默认版式出分镜表：截画面、套版式、编版本号、显示到 CCDesk
   python3 studio_cli.py board-set <proj_id> <相对路径.html> 换新版本分镜表（严格限制在项目目录内）
   python3 studio_cli.py request-phase <proj_id> <board|edit|done> [说明]
                                                            向用户申请进入下一阶段（绝不擅自推进）
@@ -25,6 +26,7 @@
 import argparse
 import json
 import math
+import os
 import secrets
 import subprocess
 import sys
@@ -118,6 +120,43 @@ def _print_board(item: dict) -> None:
         print(f"      动效数据：{json.dumps(item['fx'], ensure_ascii=False)}")
 
 
+def make_board(pid: str, src: Path, cur: bool = False) -> Path:
+    """分镜.json → 默认版式的分镜表。原 json 不改，截图和这一版的数据留在 工程/分镜画面/V几。"""
+    rec = studio.resolve_project(pid)
+    if rec["missing"] or rec.get("isSample"):
+        raise studio.Problem("这个项目不能出分镜表")
+    try:
+        D = json.loads(src.read_text(encoding="utf-8"))
+        shots = D["shots"]
+        need_shot = any("film" in m for s in shots for m in (s.get("frames") or [s.get("media") or {}]))
+    except (OSError, ValueError, KeyError, TypeError, AttributeError) as e:
+        raise studio.Problem(f"分镜.json 读不了：{e}。写法照 {studio.board_example()}")
+    ver, out = studio.next_board(rec)
+    box = Path(rec["engineDir"]) / "分镜画面" / f"{ver}-{time.strftime('%m%d-%H%M%S')}"
+    tools = HERE / "studio_kit" / "tools"
+    if need_shot:
+        meta = studio.ensure_daemon()
+        url = f"http://{pid}.localhost:{meta['port']}/studio/index.html?export=1"
+        if subprocess.call([sys.executable, "-B", str(tools / "capture_shots.py"), url, str(src), str(box), "--project", rec["engineDir"], *(["--cur"] if cur else [])]):
+            raise studio.Problem("截画面没成功，原因见上面")
+        D = json.loads((box / "storyboard.json").read_text(encoding="utf-8"))
+    else:
+        box.mkdir(parents=True)
+        for s in D["shots"]:
+            for m in s.get("frames") or [s.get("media") or {}]:
+                for k in ("src", "draw"):
+                    if m.get(k):
+                        m[k] = str((src.resolve().parent / Path(m[k]).expanduser()).resolve())
+    D["title"], D["version"] = D.get("title") or rec["title"], ver
+    (box / "storyboard.json").write_text(json.dumps(D, ensure_ascii=False, indent=1), encoding="utf-8")
+    env = {**os.environ, "JIANJI_WEB": str(studio.rules_dir() / "02_代码工程模板" / "web")}
+    if subprocess.call([sys.executable, "-B", str(tools / "make_storyboard.py"), str(box / "storyboard.json"), str(out)], env=env):
+        raise studio.Problem("没有出表，照上面的提示改 分镜.json 再运行一次")
+    _call("board-set", {"projId": pid, "board": out.relative_to(Path(rec["root"])).as_posix()})
+    print(f"分镜表 {ver} 已显示在 CCDesk：{out}")
+    return out
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description="CCDesk 剪辑工作台统一 AI 协作 CLI")
     sub = ap.add_subparsers(dest="cmd")
@@ -159,6 +198,12 @@ def main(argv=None):
     p_bset = sub.add_parser("board-set", help="切换项目当前分镜表 HTML（仅限项目目录内）")
     p_bset.add_argument("proj_id")
     p_bset.add_argument("rel_html")
+    p_bset.add_argument("--any", action="store_true", help="用户当期明确要别的版式时才用")
+
+    p_sb = sub.add_parser("storyboard", help="按默认版式出一版分镜表，并在 CCDesk 里显示")
+    p_sb.add_argument("proj_id")
+    p_sb.add_argument("src", type=Path, help="分镜.json")
+    p_sb.add_argument("--cur", action="store_true", help="截画面时带上用户在工作台里的修改")
 
     p_req = sub.add_parser("request-phase", help="向用户申请推进到下一阶段")
     p_req.add_argument("proj_id")
@@ -219,6 +264,13 @@ def main(argv=None):
                 for i, b in enumerate(r["bgm"], 1):
                     print(f"  {i}. {b['name']}  audio.json 里 src 写 \"{b['src']}\"" + ("  （原文件暂时找不到）" if b["missing"] else f"\n     原文件：{b['path']}"))
                 print(f"  改完 audio.json 后运行 python3 \"{HERE / 'studio_cli.py'}\" mix {p['id']} 重新合成总音轨")
+            if p["phase"] in ("prep", "board") or r["openBoard"]:
+                print("\n--- 出分镜表（一律用默认版式，不要自己另写 HTML）---")
+                print(f"  先写或改 分镜.json（写法照 {studio.board_example()}），再运行：")
+                print(f"  python3 \"{HERE / 'studio_cli.py'}\" storyboard {p['id']} \"{eng / '分镜.json'}\"")
+                b = (p.get("board") or {}).get("current") or ""
+                if b and not studio.is_std_board(Path(p["root"]) / b):
+                    print(f"  注意：现在这张 {b} 不是默认版式，下次出表时换过来。")
             if r["takenBoard"] or r["openBoard"]:
                 print(f"\n--- 分镜修改（本次新接 {len(r['takenBoard'])} 条，未完共 {len(r['openBoard'])} 条）---")
                 for it in r["openBoard"]:
@@ -266,8 +318,12 @@ def main(argv=None):
             return
 
         if a.cmd == "board-set":
-            r = _call("board-set", {"projId": a.proj_id, "board": a.rel_html})
+            r = _call("board-set", {"projId": a.proj_id, "board": a.rel_html, "any": a.any})
             print("已切换当前分镜表：", r["project"]["board"]["current"])
+            return
+
+        if a.cmd == "storyboard":
+            make_board(a.proj_id, a.src, a.cur)
             return
 
         if a.cmd == "request-phase":
