@@ -98,23 +98,110 @@ class Missing(Exception):
     pass
 
 
+# 导入的本机文档不复制，记住原文件位置：{文档编号: 绝对路径}
+IMG_EXT = (".png", ".jpg", ".jpeg", ".gif", ".webp")
+
+
+def links():
+    try:
+        d = json.loads((ROOT / "links.json").read_text(encoding="utf-8"))
+        if not isinstance(d, dict):
+            return {}
+        return {k: v for k, v in d.items() if ID.fullmatch(k) and isinstance(v, str)}
+    except (OSError, ValueError):
+        return {}
+
+
+def _save_links(d):
+    ROOT.mkdir(mode=0o700, exist_ok=True)
+    write(ROOT / "links.json", json.dumps(d, ensure_ascii=False, indent=1))
+
+
 def file(sid):
     if not isinstance(sid, str) or not ID.fullmatch(sid):
         raise Missing("文档编号无效")
-    return ROOT / (sid + ".md")
+    out = links().get(sid)
+    if out and Path(out).resolve() != Path(out):
+        raise Missing("原文件路径已改变，请重新关联")
+    return Path(out) if out else ROOT / (sid + ".md")
 
 
-def summary(p):
+def link(path):
+    """把本机的 .md/.txt 加进文档列表，之后读写都直接用原文件。已经加过的返回原来的编号。"""
+    if not isinstance(path, str) or not path.strip():
+        raise Missing("请选择文件")
+    p = Path(os.path.expanduser(path)).resolve()
+    if p.parent == ROOT.resolve() and ID.fullmatch(p.stem) and p.suffix == ".md" and p.is_file():
+        return p.stem
+    if p.suffix.lower() not in (".md", ".markdown", ".txt") or not p.is_file():
+        raise Missing(f"只能导入 Markdown 或文本文件：{p.name}")
+    try:
+        if "\x00" in p.read_text(encoding="utf-8"):
+            raise Missing("请选择文本文件")
+    except (OSError, UnicodeError):
+        raise Missing("请确认原文件可以读取且使用 UTF-8 编码")
+    with _lock:
+        d = links()
+        for k, v in d.items():
+            if v == str(p):
+                return k
+        while True:
+            sid = time.strftime("%Y%m%d-%H%M%S-") + secrets.token_hex(2)
+            if sid not in d and not (ROOT / (sid + ".md")).exists():
+                break
+        d[sid] = str(p)
+        _save_links(d)
+        return sid
+
+
+def pick():
+    """弹出系统的选文件窗口，返回选中的路径。"""
+    script = 'set l to choose file with prompt "选择要导入的文档" with multiple selections allowed\nset out to ""\nrepeat with f in l\nset out to out & POSIX path of f & linefeed\nend repeat\nreturn out'
+    try:
+        r = subprocess.run(["osascript", "-e", script], capture_output=True, text=True, timeout=600)
+    except (OSError, subprocess.TimeoutExpired):
+        return []
+    return [x for x in r.stdout.split("\n") if x.strip()]
+
+
+def rel_image(sid, rel):
+    """外部文档里用相对路径写的图片，比如 assets/xx.png，只认文档所在文件夹里面的。"""
+    if sid not in links():
+        raise Missing("未关联本机文档")
+    q = image_path(file(sid), rel)
+    try:
+        return "image/" + q.suffix[1:].lower().replace("jpg", "jpeg"), q.read_bytes()
+    except OSError:
+        raise Missing("图片不在了")
+
+
+def image_path(doc, rel):
+    base = doc.parent.resolve()
+    rel = unquote_path(rel)
+    if not rel or "\x00" in rel or Path(rel).is_absolute() or ".." in Path(rel).parts:
+        raise Missing("图片路径无效")
+    q = (base / rel).resolve()
+    if q.suffix.lower() not in IMG_EXT or base not in q.parents or not q.is_file():
+        raise Missing("图片路径无效")
+    return q
+
+
+def unquote_path(x):
+    from urllib.parse import unquote
+    return unquote(x) if isinstance(x, str) else ""
+
+
+def summary(p, sid=None):
     st = p.stat()
-    if _seen.get(p.name, (0,))[0] != st.st_mtime_ns:
+    if _seen.get((p, sid), (0,))[0] != st.st_mtime_ns:
         text = p.read_text(encoding="utf-8", errors="replace")
-        text = REF.sub("", text)
+        text = re.sub(r"!\[[^\]\n]*\]\([^)\n]*\)", "", text)
         text = re.sub(r"</?(?:span|u)\b[^>]*>", "", text)
         lines = [re.sub(r"^\s*(#+|[-*+>]|\d+\.)\s+(\[[ xX]\]\s+)?|\*\*|~~|`", "", x).strip() for x in text.split("\n")]
         lines = [x for x in lines if x]
-        _seen[p.name] = (st.st_mtime_ns, {"id": p.stem, "title": lines[0][:80] if lines else "无标题", "intro": " ".join(lines[1:4])[:160],
+        _seen[p, sid] = (st.st_mtime_ns, {"id": sid or p.stem, "linked": bool(sid), "title": lines[0][:80] if lines else "无标题", "intro": " ".join(lines[1:4])[:160],
                                           "ts": datetime.fromtimestamp(st.st_mtime, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), "size": st.st_size}, text.lower())
-    return _seen[p.name]
+    return _seen[p, sid]
 
 
 def note(s, text):
@@ -134,7 +221,11 @@ def backfill(s):
 def used(found):
     """[(对话编号, 摘要)] -> {文档编号: [对话编号]}。"""
     out = {}
+    linked = links()
     for sid, s in found:
+        for doc_id, path in linked.items():
+            if path.lower() in (s.get("search") or "").lower():
+                out.setdefault(doc_id, []).append(sid)
         for d in s.get("docs") or ():
             out.setdefault(d, []).append(sid)
     return out
@@ -154,6 +245,13 @@ def listing(query, usage=None):
                 continue
             pin_ts = pins.get(p.stem, 0)
             out.append(dict(d, hit=all(w in text for w in words), folder=fmap.get(p.stem, ""), pin=pin_ts, used=(usage or {}).get(p.stem, [])))
+    for sid, path in links().items():
+        try:
+            _, d, text = summary(file(sid), sid)
+        except (Missing, OSError):
+            d, text = {"id": sid, "linked": True, "title": Path(path).name + "（原文件不可用）", "intro": "", "ts": "", "size": 0}, ""
+        out.append(dict(d, hit=all(w in text for w in words), folder=fmap.get(sid, ""),
+                        pin=pins.get(sid, 0), used=(usage or {}).get(sid, [])))
     out.sort(key=lambda d: (d["pin"], d["ts"]), reverse=True)
     if ord_map:
         out.sort(key=lambda d: (0 if d["pin"] else 1, ord_map.get(d["id"], 10**9)))
@@ -166,26 +264,36 @@ def read(sid):
     p = file(sid)
     try:
         base = p.stat().st_mtime_ns
-        return {"id": sid, "text": p.read_text(encoding="utf-8", errors="replace"), "base": str(base), "path": str(p)}
+        return {"id": sid, "text": p.read_text(encoding="utf-8"), "base": str(base), "path": str(p), "linked": sid in links()}
+    except UnicodeError:
+        raise Missing("文档需要使用 UTF-8 编码")
     except OSError:
         raise Missing("找不到这篇文档，可能已被删除")
 
 
-def write(p, text):
+def write(p, text, expected=None):
     tmp = p.with_name(f".{p.stem}-{secrets.token_hex(6)}.tmp")
     try:
-        with os.fdopen(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w", encoding="utf-8") as f:
-            f.write(text)
+        with os.fdopen(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "wb") as f:
+            f.write(text if isinstance(text, bytes) else text.encode("utf-8"))
+        if expected is not None and (p.is_symlink() or p.stat().st_mtime_ns != expected):
+            raise Missing("原文件正在更新，请重试")
         if WIN:
             osapi.replace_retry(tmp, p)
         else:
+            if p.parent != ROOT and p.is_file():
+                tmp.chmod(p.stat().st_mode & 0o777)
             tmp.replace(p)
     except BaseException:
         tmp.unlink(missing_ok=True)
         raise
 
 
-def _merge_text(base_text, disk_text, user_text):
+class EditConflict(Exception):
+    pass
+
+
+def _merge_text(base_text, disk_text, user_text, strict=False):
     """三方按行合并：保留 AI/外部对其他行的修改（如勾选 [x]），同时保留用户当前编辑；同一行冲突以用户为准。"""
     b = (base_text or "").replace("\r\n", "\n").replace("\r", "\n")
     d = (disk_text or "").replace("\r\n", "\n").replace("\r", "\n")
@@ -287,6 +395,8 @@ def _merge_text(base_text, disk_text, user_text):
             if not grew:
                 break
         u_seg = apply_cluster(u_cl, c_start, c_end)
+        if strict and u_seg != apply_cluster(d_cl, c_start, c_end):
+            raise EditConflict
         out.extend(u_seg)
         pos = c_end
 
@@ -301,6 +411,7 @@ def save(sid, text, base, folder="", base_text=None):
         raise Missing("请求无效")
     ROOT.mkdir(mode=0o700, exist_ok=True)
     with _lock:
+        conflict = False
         moved = False
         merged = False
         old_ns = 0
@@ -315,11 +426,15 @@ def save(sid, text, base, folder="", base_text=None):
                 now = ""
             if now != base:
                 if now:
-                    disk_text = p.read_text(encoding="utf-8", errors="replace")
+                    disk_text = read(sid)["text"]
                     if disk_text == text:
                         return dict(read(sid), moved=False, merged=False)
                     if isinstance(base_text, str):
-                        final_text = _merge_text(base_text, disk_text, text)
+                        try:
+                            final_text = _merge_text(base_text, disk_text, text, strict=sid in links())
+                        except EditConflict:
+                            conflict = True
+                            sid, moved, old_ns = None, True, 0
                         merged = final_text != text
                     else:
                         sid, moved, old_ns = None, True, 0
@@ -328,11 +443,26 @@ def save(sid, text, base, folder="", base_text=None):
         if not sid:
             while True:
                 cand = time.strftime("%Y%m%d-%H%M%S-") + secrets.token_hex(2)
-                if not file(cand).exists():
+                if cand not in links() and not file(cand).exists():
                     sid = cand
                     break
         target = file(sid)
-        write(target, final_text)
+        if sid in links():
+            if target.is_symlink() or not target.is_file():
+                raise Missing("原文件已移动或变更，请重新关联")
+            raw = target.read_bytes()
+            if target.stat().st_mtime_ns != old_ns:
+                raise Missing("原文件正在更新，请重试")
+            # 每篇保留上一次网页保存之前的原始字节，避免自动保存产生无限份备份。
+            backup = ROOT / "backups" / (sid + ".bak")
+            backup.parent.mkdir(mode=0o700, exist_ok=True)
+            write(backup, raw)
+            encoded = final_text.replace("\r\n", "\n")
+            if b"\r\n" in raw:
+                encoded = encoded.replace("\n", "\r\n")
+            write(target, encoded.encode("utf-8"), expected=old_ns)
+        else:
+            write(target, final_text)
         if old_ns and target.stat().st_mtime_ns == old_ns:
             os.utime(target, ns=(old_ns + 1, old_ns + 1))
         if was_new:
@@ -347,16 +477,27 @@ def save(sid, text, base, folder="", base_text=None):
             if meta_dirty:
                 _save_meta(meta)
         d = read(sid)
-        return {"id": sid, "base": d["base"], "path": d["path"], "moved": moved, "merged": merged, "text": d["text"]}
+        return {"id": sid, "base": d["base"], "path": d["path"], "moved": moved, "conflict": conflict, "linked": d["linked"], "merged": merged, "text": d["text"]}
 
 
-def new_image(name):
+def new_image(name, sid=None):
+    """返回 (存放位置, 写进文档的相对路径)。导入的本机文档，图片放在它旁边的 assets 文件夹，别的编辑器也能看到。"""
     ext = os.path.splitext(name)[1].lower()
+    if sid and sid in links():
+        if ext not in IMG_EXT:
+            raise Missing("文档里只能插 PNG、JPG、GIF、WebP 图片")
+        doc = file(sid)
+        d = doc.parent / "assets"
+        if d.resolve().parent != doc.parent.resolve() or d.is_symlink():
+            raise Missing("图片文件夹路径无效")
+        d.mkdir(parents=True, exist_ok=True)
+        p = d / f"ccdesk-{time.strftime('%Y%m%d%H%M%S')}{secrets.token_hex(2)}{ext}"
+        return p, "assets/" + p.name
     p = IMAGES / (time.strftime("%Y%m%d-%H%M%S-") + secrets.token_hex(3) + ext)
     if not PIC.fullmatch(p.name):
         raise Missing("文档里只能插 PNG、JPG、GIF、WebP 图片")
     IMAGES.mkdir(mode=0o700, parents=True, exist_ok=True)
-    return p
+    return p, "images/" + p.name
 
 
 def image(name):
@@ -380,6 +521,16 @@ def lonely(sid):
 
 def delete(sid):
     with _lock:
+        d = links()
+        if sid in d:# 导入的本机文档只从列表里拿掉，原文件不动
+            meta = _load_meta()
+            meta["map"].pop(sid, None)
+            meta["pins"].pop(sid, None)
+            meta["order"] = [x for x in meta.get("order", []) if x != sid]
+            _save_meta(meta)
+            del d[sid]
+            _save_links(d)
+            return "已从文档列表移除，原文件还在"
         p = file(sid)
         if not p.exists():
             raise Missing("找不到这篇文档，可能已被删除")

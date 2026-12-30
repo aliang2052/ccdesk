@@ -10552,7 +10552,7 @@ class TestRelay(unittest.TestCase):
             status, data = self._proof(dev, self._signed(dev))
             self.assertEqual(status, 200)
             self.assertTrue(data["ok"])
-            self.assertAlmostEqual(data["until"], time.time()+1800, delta=2)
+            self.assertAlmostEqual(data["until"], time.time()+3600, delta=2)
             self.assertTrue(self._proof(dev)[1]["ok"])
             self.assertEqual(self._request(dev, "/api/seen", {"ids": []})[0], 200)
             self.assertEqual(self._request(dev, "/api/phone", {})[0], 400)
@@ -10651,10 +10651,10 @@ class TestRelay(unittest.TestCase):
             self.assertEqual(state.until, idle)
             write(200)
             self.assertGreater(state.until, idle+1780)
-            state.until -= 1800
+            state.until -= 3600
             write(403, "verify")
             self.assertEqual(self._proof(dev, self._signed(dev))[0], 200)
-            state.limit -= 8*3600-10
+            state.limit -= 24*3600-10
             write(200)
             self.assertEqual(state.until, state.limit)
             state.until = state.limit = time.monotonic()-1
@@ -11067,7 +11067,7 @@ class TestRelay(unittest.TestCase):
         src = (REPO / "server.py").read_text()
         paths = set(re.findall(r'"(/api/[a-z-]+)"', src[src.index("def do_GET(self):"):]))
         paths.update(("/api/app/relay", "/api/future", "/file/test/x", "/lib-thumb/1", "/ping"))
-        allowed = {"/api/" + k for k in "list chat term tasks search agents doc doc-image image app/relay".split()}
+        allowed = {"/api/" + k for k in "list chat term tasks search agents doc doc-image image version changelog app/relay".split()}
         for path in sorted(paths):
             self.assertEqual(self._request(dev, path, {})[0], 403, path)
             status, _ = self._request(dev, path)

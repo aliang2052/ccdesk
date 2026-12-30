@@ -256,6 +256,7 @@ dialog h3{margin:0 0 8px;font-size:19px;line-height:1.4}dialog p{margin:4px 0}di
 #toast.err{background:var(--err);color:#fff}#toast[hidden]{display:none}.picking #toast{bottom:98px}
 /* 对话详情：左列表 右内容 */
 #chat{display:none}
+body.view.nolist{grid-template-columns:minmax(0,1fr)!important}body.view.nolist :is(#list,#nav,#navgrip,#listgrip){display:none!important}#listgo{flex:none;width:32px;height:32px;margin:0 10px 0 -2px;border-radius:8px;color:var(--mid)}#listgo:hover{background:var(--sel);color:var(--ink)}#listgo svg{width:20px;height:20px}@media(max-width:760px){#listgo{display:none}}
 body.view{grid-template-columns:var(--listw,304px) minmax(0,1fr)}
 body.view #nav,body.view :is(#sort,#multi){display:none}
 body.w-wide.view{grid-template-columns:var(--navw,236px) var(--listw,304px) minmax(0,1fr)}
@@ -461,10 +462,11 @@ body.docfull #docq{width:min(820px,calc(100% - 28px));margin-inline:auto}body.do
 #grip{position:absolute;left:-4px;top:0;bottom:0;width:8px;cursor:col-resize;touch-action:none}#grip:hover,.sizing:not(.drags) #grip{background:linear-gradient(90deg,#0000 3px,var(--agy) 3px 5px,#0000 5px)}.sizing{user-select:none;-webkit-user-select:none}
 #notetop{display:flex;align-items:center;gap:2px;padding:10px 12px 10px 14px;border-bottom:1px solid var(--line);min-height:68px}#notetop .info{flex:1;min-width:0;padding:0 8px}#notetop :is(b,small){display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#notetop b{font-size:15px;line-height:1.4}#notetop small{color:var(--mid);font-size:12px;line-height:1.4}
 #notebody{flex:1;min-height:0;display:flex;flex-direction:column}#sheet{flex:1;min-height:0;overflow-y:auto;position:relative;display:flex;flex-direction:column;cursor:text}#paper{flex:1 0 auto;outline:0;font-size:15.5px;line-height:1.85;padding:22px 24px max(40px,30vh);white-space:pre-wrap;overflow-wrap:anywhere}#paper[data-font=sans]{font-family:-apple-system,"PingFang SC","Microsoft YaHei",sans-serif}#paper[data-font=serif]{font-family:"Songti SC","Noto Serif SC",Georgia,serif}#paper[data-font=kai]{font-family:"Kaiti SC","STKaiti",KaiTi,serif}#paper[data-font=mono]{font-family:ui-monospace,SFMono-Regular,Menlo,monospace}#paper.empty{text-align:start;color:inherit}#paper.empty::before{content:attr(data-hint);position:absolute;color:var(--soft);pointer-events:none}
-#paper img{max-width:100%;height:auto;border-radius:8px;vertical-align:bottom;margin:6px 0;cursor:default}#paper img.todo{width:17px;height:17px;margin:0 9px 3px 0;border-radius:0;vertical-align:middle;cursor:pointer}#paper img.ai-badge{display:inline-block;width:auto;height:20px;margin:0 6px 2px 0;border-radius:5px;vertical-align:middle;cursor:default}#paper b[data-fmt=b]{font-weight:700}#paper i[data-fmt=i]{font-style:italic}#paper u[data-fmt=u]{text-decoration:underline;text-underline-offset:3px}#paper s[data-fmt=s]{text-decoration:line-through;opacity:.72}#paper code[data-fmt=code]{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:.88em;padding:1px 5px;border-radius:5px;background:var(--nav);border:1px solid var(--line)}#paper .rt{border-radius:4px}#paper .rt[data-bg]{padding:1px 3px}#paper .md-h1{font-size:1.45em;font-weight:700;line-height:1.45}#paper .md-h2{font-size:1.25em;font-weight:700;line-height:1.5}#paper .md-h3{font-size:1.1em;font-weight:700;line-height:1.55}::highlight(done){color:#8a909b;text-decoration:line-through}::highlight(ainote){color:#3b66a8;background-color:rgba(47,107,255,.06)}::highlight(quote){color:var(--mid)}@media(prefers-color-scheme:dark){:root:not([data-theme=light]) ::highlight(ainote){color:#8cb4f8;background-color:rgba(77,130,255,.12)}}:root[data-theme=dark] ::highlight(ainote){color:#8cb4f8;background-color:rgba(77,130,255,.12)}.md li.task{list-style:none;margin-left:-22px}.md li.task>input{width:15px;height:15px;margin:0 8px 0 0;vertical-align:-2px;accent-color:#2f6bff}.md li.task>s{color:var(--mid)}
+#paper img{max-width:100%;height:auto;border-radius:8px;vertical-align:bottom;margin:6px 0;cursor:default}#paper img.todo{width:17px;height:17px;margin:0 9px 3px 0;border-radius:0;vertical-align:middle;cursor:pointer}#paper img.ai-badge{display:inline-block;width:auto;height:20px;margin:0 6px 2px 0;border-radius:5px;vertical-align:middle;cursor:default}#paper b[data-fmt=b]{font-weight:700}#paper i[data-fmt=i]{font-style:italic}#paper u[data-fmt=u]{text-decoration:underline;text-underline-offset:3px}#paper s[data-fmt=s]{text-decoration:line-through;opacity:.72}#paper code[data-fmt=code]{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:.88em;padding:1px 5px;border-radius:5px;background:var(--nav);border:1px solid var(--line)}#paper .rt{border-radius:4px}#paper .rt[data-bg]{padding:1px 3px}#paper .md-h1{font-size:1.45em;font-weight:700;line-height:1.45}#paper .md-h2{font-size:1.25em;font-weight:700;line-height:1.5}#paper .md-h3{font-size:1.1em;font-weight:700;line-height:1.55}::highlight(done){color:#8a909b;text-decoration:line-through}::highlight(ainote){color:#3b66a8;background-color:rgba(47,107,255,.06)}::highlight(quote){color:var(--mid)}:root[data-theme=dark] ::highlight(ainote){color:#8cb4f8;background-color:rgba(77,130,255,.12)}.md li.task{list-style:none;margin-left:-22px}.md li.task>input{width:15px;height:15px;margin:0 8px 0 0;vertical-align:-2px;accent-color:#2f6bff}.md li.task>s{color:var(--mid)}
 #notetool{display:flex;align-items:center;gap:2px;padding:5px 10px;border-bottom:1px solid var(--line);background:var(--bg);overflow-x:auto;scrollbar-width:none;flex:none}#notetool[hidden]{display:none}#notetool .nt-btn{display:inline-flex;align-items:center;justify-content:center;gap:3px;height:26px;min-width:26px;padding:0 6px;border-radius:6px;font-size:12.5px;color:var(--ink);flex:none;transition:background .12s}#notetool .nt-btn:hover{background:var(--hover)}#notetool .nt-btn[aria-pressed=true]{background:color-mix(in srgb,var(--agy) 16%,var(--nav));color:var(--agy)}#notetool .nt-btn.nt-sel{padding:0 7px;color:var(--mid);font-size:12px}#notetool .nt-btn.nt-sel:hover{color:var(--ink)}#notetool .nt-sep{width:1px;height:15px;background:var(--line);margin:0 4px;flex:none}#notetool .nt-a{display:inline-flex;flex-direction:column;align-items:center;line-height:1;font-weight:700;font-size:12.5px}#notetool .nt-a i{display:block;width:13px;height:3px;border-radius:2px;margin-top:1px;background:var(--ink)}#notetool .nt-bg{display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;border-radius:4px;font-size:11.5px;font-weight:700;border:1px solid var(--line)}#notetool svg{width:14px;height:14px}
 #fmtpop{position:fixed;z-index:85;background:var(--card);border-radius:12px;padding:8px;box-shadow:0 0 0 1px var(--line),var(--float);min-width:148px;max-width:260px}#fmtpop .fp-title{font-size:11.5px;color:var(--mid);padding:0 4px 6px}#fmtpop .fp-grid{display:grid;grid-template-columns:repeat(5,1fr);gap:5px}#fmtpop .fp-sw{width:28px;height:28px;border-radius:7px;border:1px solid var(--line);display:grid;place-items:center;font-size:12px;font-weight:600;color:var(--ink);transition:transform .1s}#fmtpop .fp-sw:hover{transform:scale(1.1);box-shadow:0 0 0 1.5px var(--agy)}#fmtpop .fp-sw.on{box-shadow:0 0 0 2px var(--agy)}#fmtpop .fp-list{display:flex;flex-direction:column;gap:2px}#fmtpop .fp-item{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;padding:6px 10px;border-radius:8px;font-size:13px;color:var(--ink);text-align:left}#fmtpop .fp-item:hover{background:var(--hover)}#fmtpop .fp-item.on{background:var(--sel);font-weight:600}#fmtpop .fp-item small{font-size:11.5px;color:var(--mid)}
 #paper img.lost{min-width:140px;min-height:44px;padding:10px 14px;border-radius:8px;box-shadow:inset 0 0 0 1px var(--line);color:var(--mid);font-size:13px}
+#dhov,.dsel{position:absolute;pointer-events:none;border-radius:8px;background:color-mix(in srgb,var(--agy) 6%,transparent)}.dsel{background:color-mix(in srgb,var(--agy) 9%,transparent);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--agy) 30%,transparent)}#dhov[hidden],#dbox[hidden],#dselacts[hidden]{display:none}#dbox{position:absolute;pointer-events:none;border-radius:6px;border:1.5px solid var(--agy);background:color-mix(in srgb,var(--agy) 10%,transparent);z-index:4}#dhov .acts,#dselacts{position:absolute;color:var(--ink);display:flex;align-items:center;gap:4px;pointer-events:auto}#dhov .acts{right:6px;bottom:4px}#dselacts{z-index:3}:is(#dhov,#dselacts) .ic{width:26px;height:26px;border-radius:7px;background:var(--card);box-shadow:0 0 0 1px var(--line),0 2px 6px #0c0e1214}:is(#dhov,#dselacts) .ic svg{width:16px;height:16px;stroke-width:1.9}:is(#dhov,#dselacts) .ic[aria-label="标记完成"] svg,:is(#dhov,#dselacts) .ic[aria-label="改回未完成"] svg{stroke-width:2.2}:is(#dhov,#dselacts) .ic:hover{background:var(--hover)}#dselacts .cnt{height:26px;display:flex;align-items:center;padding:0 8px;border-radius:7px;background:var(--card);box-shadow:0 0 0 1px var(--line);font-size:12px;font-weight:500;color:var(--mid);white-space:nowrap}#dhov .was{height:26px;display:flex;align-items:center;padding:0 8px;border-radius:7px;background:var(--card);box-shadow:0 0 0 1px var(--line);font-size:12px;font-weight:500;color:var(--agy);max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#dhov .was:hover{text-decoration:underline}.dbar{position:absolute;width:3px;border-radius:2px;background:var(--agy);pointer-events:none}#paper .gone{display:none}::highlight(fade){color:var(--soft)}
 #picbox{position:absolute;pointer-events:none;box-shadow:0 0 0 2px var(--agy);border-radius:8px}#picbox[hidden]{display:none}#picbox i{position:absolute;width:12px;height:12px;border-radius:50%;background:var(--card);box-shadow:0 0 0 2px var(--agy);pointer-events:auto;touch-action:none}#picbox i::after{content:"";position:absolute;inset:-9px}#picbox i:nth-child(1){left:-6px;top:-6px;cursor:nwse-resize}#picbox i:nth-child(2){right:-6px;top:-6px;cursor:nesw-resize}#picbox i:nth-child(3){left:-6px;bottom:-6px;cursor:nesw-resize}#picbox i:nth-child(4){right:-6px;bottom:-6px;cursor:nwse-resize}
 #picbox small{position:absolute;left:50%;bottom:10px;transform:translateX(-50%);padding:1px 8px;border-radius:6px;background:rgb(0 0 0/.72);color:#fff;font-size:12px;white-space:nowrap;font-variant-numeric:tabular-nums}#picbox small:empty{display:none}#notebody>:is(.md,p){flex:1;overflow-y:auto;padding:22px 24px 40px}#notebody .md img{display:block;max-width:100%;border-radius:10px;margin:6px 0;cursor:zoom-in}
 #docq{height:38px;margin:14px 14px 8px;border:0;border-radius:10px;background:var(--nav);color:inherit;font:inherit;padding:0 12px;flex:none}#doclist{flex:1;min-height:0;overflow-y:auto;padding:0 8px 20px}#doclist .side{width:100%;text-align:left}
@@ -507,7 +509,7 @@ body.doc-sorting,body.doc-sorting *{cursor:grabbing!important;user-select:none!i
 #notetop .doc-auto-btn i.dot{width:6px;height:6px;border-radius:50%;background:currentColor;flex:none}
 #notetop .doc-auto-btn.busy i.dot{animation:daPulse 1.2s ease-in-out infinite}
 @keyframes daPulse{0%,100%{opacity:1;transform:scale(1)}50%{opacity:.35;transform:scale(.75)}}
-@media(prefers-color-scheme:dark){:root:not([data-theme=light]) #notetop .doc-auto-btn.on{color:#4ade80}:root:not([data-theme=light]) #notetop .doc-auto-btn.err{color:#f87171}}
+
 :root[data-theme=dark] #notetop .doc-auto-btn.on{color:#4ade80}:root[data-theme=dark] #notetop .doc-auto-btn.err{color:#f87171}
 #noteauto{display:flex;align-items:center;gap:8px;padding:7px 14px;border-bottom:1px solid var(--line);background:color-mix(in srgb,var(--nav) 72%,transparent);font-size:12.5px;color:var(--mid);flex:none}
 #noteauto[hidden]{display:none}
@@ -1399,6 +1401,7 @@ main h2.todoh .todo-all{margin-left:auto;font-weight:500;font-size:12.5px}
   #notetop{min-height:calc(52px + env(safe-area-inset-top));padding:env(safe-area-inset-top) calc(8px + env(safe-area-inset-right)) 0 calc(4px + env(safe-area-inset-left));gap:2px}
   #notetop .mback{display:grid;place-items:center;width:44px;height:44px;flex:none;color:var(--ink)}
   #notetop .noteclose{display:none!important}
+  #notefoot #notechat{display:none}
   #notefoot{padding:8px calc(12px + env(safe-area-inset-right)) calc(8px + env(safe-area-inset-bottom)) calc(12px + env(safe-area-inset-left))}
   #paper{padding:16px calc(16px + env(safe-area-inset-right)) 40vh calc(16px + env(safe-area-inset-left));font-size:16px}
   #toast{bottom:calc(74px + env(safe-area-inset-bottom));max-width:calc(100vw - 24px);z-index:90}
@@ -1575,6 +1578,9 @@ main h2.todoh .todo-all{margin-left:auto;font-weight:500;font-size:12.5px}
 <script>
 const TOKEN="__TOKEN__",THUMB="__THUMB__",PHONE="__PHONE__"==="1",APP_VERSION="__VERSION__",$=s=>document.querySelector(s),opened=new Set();
 let rows=[],trash=[],page="",last="",seq=0,stopped=false,timer,REMOTE=PHONE,isWin=false;/* 是不是从外网连着，每次回复都会更新；没收到回复前先当外网 */
+const FM=()=>isWin?"资源管理器":"访达",TRASH_NAME=()=>isWin?"回收站":"废纸篓",SYS_TRASH=()=>isWin?"电脑的回收站":"电脑的系统废纸篓",TERM_APP=()=>isWin?"外部终端":"“终端”App ",CMD_KEY=()=>isWin?"Ctrl+":"⌘";
+const pathBase=p=>!isWin?(p||"").split("/").pop():String(p||"").replace(/[\\/]+$/,"").split(/[\\/]/).pop()||String(p||"");
+const syncPlatform=os=>{const w=os==="win";if(w===isWin)return;isWin=w;$("#phfire").hidden=!w;DO.delete[1]="已移到"+TRASH_NAME();$("#bsystem").textContent="从"+FM()+"选…";const bl=$("#bin")?.previousElementSibling?.firstChild;if(bl&&bl.nodeType===3)bl.nodeValue=TRASH_NAME()};
 /*手机*/const pairKey="__PAIR_KEY__";
 let cacheOK=true,firstList=true,loadingList=0,loadingAt=0;
 const pollBase=new Map();
@@ -1647,7 +1653,7 @@ if(PHONE){
   matchMedia("(max-width:760px),(pointer:coarse) and (max-height:500px)").addEventListener("change",()=>draw());
 }
 /*完*/const el=(tag,cls,text)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(text!=null)e.textContent=text;return e};
-const PATHS={inbox:"M4 13l2.2-7h11.6l2.2 7v5.5a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 18.5zM4 13h4.5l1.5 2.5h4l1.5-2.5H20",moon:"M20 14.5A8.500 8.500 0 0 1 9.500 4a8.500 8.500 0 1 0 10.500 10.500z",sun:"M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM12 2.500v2M12 19.500v2M2.500 12h2M19.500 12h2M5.300 5.300l1.400 1.400M17.300 17.300l1.400 1.400M5.300 18.700l1.400-1.400M17.300 6.700l1.400-1.400",magnet:"M5 4h4v8a3 3 0 0 0 6 0V4h4v8a7 7 0 0 1-14 0zM5 8h4M15 8h4",term:"M3.500 5h17v14h-17zM7 9.500l3 2.500-3 2.500M12.500 15h4.500",copy:"M9 9h10a1.5 1.5 0 0 1 1.5 1.5v9A1.5 1.5 0 0 1 19 21H9a1.5 1.5 0 0 1-1.5-1.5v-9A1.5 1.5 0 0 1 9 9zM5 15H4.5A1.5 1.5 0 0 1 3 13.5v-9A1.5 1.5 0 0 1 4.5 3h9A1.5 1.5 0 0 1 15 4.5V5",fork:"M7 4a2 2 0 1 0 0 4 2 2 0 0 0 0-4zM7 16a2 2 0 1 0 0 4 2 2 0 0 0 0-4zM17 6a2 2 0 1 0 0 4 2 2 0 0 0 0-4zM7 8v8M17 10c0 3-2 4-5 4H7",branch:"M6 4v11.5M18 8.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5zM6 20.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5zM18 8.5c0 4.5-3.5 7-9.5 7",diff:"M12 5v6M9 8h6M9 16.5h6M5 3.5h14a1.5 1.5 0 0 1 1.5 1.5v14a1.5 1.5 0 0 1-1.5 1.5H5A1.5 1.5 0 0 1 3.5 19V5A1.5 1.5 0 0 1 5 3.5z",refresh:"M20 11a8 8 0 1 0-2 5.3M20 4v7h-7",dockb:"M4 5h16v14H4zM4 14h16",dockf:"M8 4.500H4.500v11H8M8 8.500h11.500v11H8z",arch:"M4 5h16v4.500H4zM5.500 9.500V19h13V9.500M10 13h4",compose:"M12 5H6a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2v-6M18.5 3.5a2.1 2.1 0 0 1 3 3L12 16l-4 1 1-4z",check:"M5 12.5l4.5 4.5L19 7.5",shield:"M12 4l7 3v5c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V7z",minus:"M5 12h14",newfile:"M13.5 3.5H7A1.5 1.5 0 0 0 5.5 5v14A1.5 1.5 0 0 0 7 20.500h10a1.5 1.5 0 0 0 1.500-1.500V8.500zM13.500 3.500v5h5M12 11.500v6M9 14.500h6",eye:"M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12zM12 9.2a2.8 2.8 0 1 0 0 5.6 2.8 2.8 0 0 0 0-5.6z",code:"M8.5 7L3.5 12l5 5M15.5 7l5 5-5 5",out:"M13.5 4.5h6v6M19.5 4.5l-8.5 8.5M10 5.5H6a1.5 1.5 0 0 0-1.5 1.5v11A1.5 1.5 0 0 0 6 19.5h11a1.5 1.5 0 0 0 1.5-1.5v-4",aside:"M4 5h16v11h-8l-4 4v-4H4zM8.5 10.5h.01M12 10.5h.01M15.5 10.5h.01",folders:"M3 9.5a2 2 0 0 1 2-2h3.2l1.8 2H15a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zM7 5h3.5l1.8 2H19a2 2 0 0 1 2 2v6.5",task:"M4 6.5l1.6 1.6L8.5 5M4 16.5l1.6 1.6 2.9-3.1M12 7h8M12 17h8",desk:"M4 5h16v11H4zM12 16v4M8.5 20h7",device:"M7 3.5h10a1.5 1.5 0 0 1 1.5 1.5v14a1.5 1.5 0 0 1-1.5 1.5H7A1.5 1.5 0 0 1 5.5 19V5A1.5 1.5 0 0 1 7 3.5zM10.5 17.5h3",save:"M12 4v10.5M7.5 10.5l4.5 4.5 4.5-4.5M5 19.5h14",left:"M4 5h16v14H4zM9.5 5v14",panel:"M4 5h16v14H4zM14.5 5v14",close:"M6.5 6.5l11 11M17.5 6.5l-11 11",pic:"M4 5h16v14H4zM4 16l4.5-4.5L13 16l2.5-2.5L20 18M15.5 9.5h.01",setup:"M4 7h9M17 7h3M4 17h3M11 17h9M15 4.8v4.4M9 14.8v4.4",right:"M9.5 6.5L15 12l-5.5 5.5",prev:"M14.5 6.5L9 12l5.5 5.5",dots:"M5.5 12h.01M12 12h.01M18.5 12h.01",disk:"M5 5h14v10H5zM3 19h18",file:"M7 3.5h6.5L18 8v12.5H7zM13.5 3.5V8H18",mkdir:"M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zM12 10.5v5M9.5 13h5",reveal:"M14 4h6v6M20 4l-8.5 8.5M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5",doc:"M6 3h8l5 5v13H6zM14 3v5h5M9 13h7M9 17h5",library:"M8 3.5h8.5L20 7v11.5H8zM16 3.5V7h4M4 7.5v13h11",skill:"M12 3l1.9 5.6L19.5 10.5l-5.6 1.9L12 18l-1.9-5.6L4.5 10.5l5.6-1.9zM19 16v5M16.5 18.5h5",all:"M4 6h16M4 12h16M4 18h10",star:"M12 3.6l2.6 5.3 5.8.8-4.2 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8-4.2-4.1 5.8-.8z",pin:"M9 4h6l-1 6 3 3H7l3-3zM12 13v7",trash:"M4 7h16M9 7V4h6v3M6.5 7l1 13h9l1-13M10 11v5M14 11v5",add:"M12 5v14M5 12h14",more:"M6 9l6 6 6-6",less:"M6 15l6-6 6 6",back:"M15 5l-7 7 7 7",down:"M12 5v14M6 13l6 6 6-6",clip:"M20 11.5l-8.2 8.2a5 5 0 0 1-7.1-7.1l8.6-8.6a3.4 3.4 0 0 1 4.8 4.8l-8.5 8.5a1.7 1.7 0 0 1-2.4-2.4l7.8-7.8",find:"M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM16 16l4 4",squeeze:"M12 3v6.5M9 7l3 3 3-3M12 21v-6.5M9 17l3-3 3 3M4 12h16",folder:"M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z",export:"M12 4v11M8 11l4 4 4-4M5 19h14",upload:"M12 15V4M8 8l4-4 4 4M5 19h14",carry:"M14 5l5 5-5 5M19 10H9a4 4 0 0 0-4 4v5",undo:"M9 14L4 9l5-5M4 9h10.5a5.5 5.5 0 0 1 0 11H11",edit:"M16.5 4.5l3 3L8 19l-4 1 1-4z",ref:"M12 8.300a3.700 3.700 0 1 0 0 7.400 3.700 3.700 0 0 0 0-7.400zM15.700 8.300V13a2.500 2.500 0 0 0 5 0v-1a8.700 8.700 0 1 0-3.500 7",expand:"M15 4h5v5M20 4l-6 6M9 20H4v-5M4 20l6-6",shrink:"M14 5v5h5M20 4l-6 6M10 19v-5H5M4 20l6-6",menu:"M4 7h16M4 12h16M4 17h16",sendup:"M12 19V5M6 11l6-6 6 6",stop:"M7 7h10v10H7z",bolt:"M13 2.5L4.5 13.5h6.5L10 21.5l9.5-11h-6.5z"};
+const PATHS={import:"M12 4v11M7.5 10.5 12 15l4.5-4.5M5 15v3.5A1.5 1.5 0 0 0 6.5 20h11a1.5 1.5 0 0 0 1.5-1.5V15",send2:"M7 17 17 7M9 7h8v8",msgplus:"M16 12a4 4 0 1 1-8 0 4 4 0 0 1 8 0zM16 8v5a3 3 0 0 0 6 0v-1a10 10 0 1 0-4 8",plane:"M21 3 10.5 13.5M21 3l-6.5 18-4-7.5L3 9.5z",listclose:"M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zM9 3v18M16 15l-3-3 3-3",listopen:"M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zM9 3v18M14 9l3 3-3 3",tick:"M5 12.5l4.5 4.5L19 7.5",hidedone:"M4 6h10M4 12h10M4 18h6M15.5 16l2.2 2.2L22 14",inbox:"M4 13l2.2-7h11.6l2.2 7v5.5a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 18.5zM4 13h4.5l1.5 2.5h4l1.5-2.5H20",moon:"M20 14.5A8.500 8.500 0 0 1 9.500 4a8.500 8.500 0 1 0 10.500 10.500z",sun:"M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM12 2.500v2M12 19.500v2M2.500 12h2M19.500 12h2M5.300 5.300l1.400 1.400M17.300 17.300l1.400 1.400M5.300 18.700l1.400-1.400M17.300 6.700l1.400-1.400",magnet:"M5 4h4v8a3 3 0 0 0 6 0V4h4v8a7 7 0 0 1-14 0zM5 8h4M15 8h4",term:"M3.500 5h17v14h-17zM7 9.500l3 2.500-3 2.500M12.500 15h4.500",copy:"M9 9h10a1.5 1.5 0 0 1 1.5 1.5v9A1.5 1.5 0 0 1 19 21H9a1.5 1.5 0 0 1-1.5-1.5v-9A1.5 1.5 0 0 1 9 9zM5 15H4.5A1.5 1.5 0 0 1 3 13.5v-9A1.5 1.5 0 0 1 4.5 3h9A1.5 1.5 0 0 1 15 4.5V5",fork:"M7 4a2 2 0 1 0 0 4 2 2 0 0 0 0-4zM7 16a2 2 0 1 0 0 4 2 2 0 0 0 0-4zM17 6a2 2 0 1 0 0 4 2 2 0 0 0 0-4zM7 8v8M17 10c0 3-2 4-5 4H7",branch:"M6 4v11.5M18 8.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5zM6 20.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5zM18 8.5c0 4.5-3.5 7-9.5 7",diff:"M12 5v6M9 8h6M9 16.5h6M5 3.5h14a1.5 1.5 0 0 1 1.5 1.5v14a1.5 1.5 0 0 1-1.5 1.5H5A1.5 1.5 0 0 1 3.5 19V5A1.5 1.5 0 0 1 5 3.5z",refresh:"M20 11a8 8 0 1 0-2 5.3M20 4v7h-7",dockb:"M4 5h16v14H4zM4 14h16",dockf:"M8 4.500H4.500v11H8M8 8.500h11.500v11H8z",arch:"M4 5h16v4.500H4zM5.500 9.500V19h13V9.500M10 13h4",compose:"M12 5H6a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2v-6M18.5 3.5a2.1 2.1 0 0 1 3 3L12 16l-4 1 1-4z",check:"M5 12.5l4.5 4.5L19 7.5",shield:"M12 4l7 3v5c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V7z",minus:"M5 12h14",newfile:"M13.5 3.5H7A1.5 1.5 0 0 0 5.5 5v14A1.5 1.5 0 0 0 7 20.500h10a1.5 1.5 0 0 0 1.500-1.500V8.500zM13.500 3.500v5h5M12 11.500v6M9 14.500h6",eye:"M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12zM12 9.2a2.8 2.8 0 1 0 0 5.6 2.8 2.8 0 0 0 0-5.6z",code:"M8.5 7L3.5 12l5 5M15.5 7l5 5-5 5",out:"M13.5 4.5h6v6M19.5 4.5l-8.5 8.5M10 5.5H6a1.5 1.5 0 0 0-1.5 1.5v11A1.5 1.5 0 0 0 6 19.5h11a1.5 1.5 0 0 0 1.5-1.5v-4",aside:"M4 5h16v11h-8l-4 4v-4H4zM8.5 10.5h.01M12 10.5h.01M15.5 10.5h.01",folders:"M3 9.5a2 2 0 0 1 2-2h3.2l1.8 2H15a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zM7 5h3.5l1.8 2H19a2 2 0 0 1 2 2v6.5",task:"M4 6.5l1.6 1.6L8.5 5M4 16.5l1.6 1.6 2.9-3.1M12 7h8M12 17h8",desk:"M4 5h16v11H4zM12 16v4M8.5 20h7",device:"M7 3.5h10a1.5 1.5 0 0 1 1.5 1.5v14a1.5 1.5 0 0 1-1.5 1.5H7A1.5 1.5 0 0 1 5.5 19V5A1.5 1.5 0 0 1 7 3.5zM10.5 17.5h3",save:"M12 4v10.5M7.5 10.5l4.5 4.5 4.5-4.5M5 19.5h14",left:"M4 5h16v14H4zM9.5 5v14",panel:"M4 5h16v14H4zM14.5 5v14",close:"M6.5 6.5l11 11M17.5 6.5l-11 11",pic:"M4 5h16v14H4zM4 16l4.5-4.5L13 16l2.5-2.5L20 18M15.5 9.5h.01",setup:"M4 7h9M17 7h3M4 17h3M11 17h9M15 4.8v4.4M9 14.8v4.4",right:"M9.5 6.5L15 12l-5.5 5.5",prev:"M14.5 6.5L9 12l5.5 5.5",dots:"M5.5 12h.01M12 12h.01M18.5 12h.01",disk:"M5 5h14v10H5zM3 19h18",file:"M7 3.5h6.5L18 8v12.5H7zM13.5 3.5V8H18",mkdir:"M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zM12 10.5v5M9.5 13h5",reveal:"M14 4h6v6M20 4l-8.5 8.5M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5",doc:"M6 3h8l5 5v13H6zM14 3v5h5M9 13h7M9 17h5",library:"M8 3.5h8.5L20 7v11.5H8zM16 3.5V7h4M4 7.5v13h11",skill:"M12 3l1.9 5.6L19.5 10.5l-5.6 1.9L12 18l-1.9-5.6L4.5 10.5l5.6-1.9zM19 16v5M16.5 18.5h5",all:"M4 6h16M4 12h16M4 18h10",star:"M12 3.6l2.6 5.3 5.8.8-4.2 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8-4.2-4.1 5.8-.8z",pin:"M9 4h6l-1 6 3 3H7l3-3zM12 13v7",trash:"M4 7h16M9 7V4h6v3M6.5 7l1 13h9l1-13M10 11v5M14 11v5",add:"M12 5v14M5 12h14",more:"M6 9l6 6 6-6",less:"M6 15l6-6 6 6",back:"M15 5l-7 7 7 7",down:"M12 5v14M6 13l6 6 6-6",clip:"M20 11.5l-8.2 8.2a5 5 0 0 1-7.1-7.1l8.6-8.6a3.4 3.4 0 0 1 4.8 4.8l-8.5 8.5a1.7 1.7 0 0 1-2.4-2.4l7.8-7.8",find:"M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM16 16l4 4",squeeze:"M12 3v6.5M9 7l3 3 3-3M12 21v-6.5M9 17l3-3 3 3M4 12h16",folder:"M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z",export:"M12 4v11M8 11l4 4 4-4M5 19h14",upload:"M12 15V4M8 8l4-4 4 4M5 19h14",carry:"M14 5l5 5-5 5M19 10H9a4 4 0 0 0-4 4v5",undo:"M9 14L4 9l5-5M4 9h10.5a5.5 5.5 0 0 1 0 11H11",edit:"M16.5 4.5l3 3L8 19l-4 1 1-4z",ref:"M12 8.300a3.700 3.700 0 1 0 0 7.400 3.700 3.700 0 0 0 0-7.400zM15.700 8.300V13a2.500 2.500 0 0 0 5 0v-1a8.700 8.700 0 1 0-3.500 7",expand:"M15 4h5v5M20 4l-6 6M9 20H4v-5M4 20l6-6",shrink:"M14 5v5h5M20 4l-6 6M10 19v-5H5M4 20l6-6",menu:"M4 7h16M4 12h16M4 17h16",sendup:"M12 19V5M6 11l6-6 6 6",stop:"M7 7h10v10H7z",bolt:"M13 2.5L4.5 13.5h6.5L10 21.5l9.5-11h-6.5z"};
 const icon=k=>{const N="http://www.w3.org/2000/svg",v=document.createElementNS(N,"svg"),p=document.createElementNS(N,"path");v.setAttribute("viewBox","0 0 24 24");v.setAttribute("aria-hidden","true");p.setAttribute("d",PATHS[k]);v.append(p);return v};
 const ib=(k,label,run,c="")=>{const b=el("button","ic "+c);b.append(icon(k));b.title=label;b.setAttribute("aria-label",label);b.onclick=run;return b};
 let setTab="general";
@@ -1692,7 +1698,7 @@ function drawSettings(){
   $("#setempty").hidden=any;
 }
 $("#setq").oninput=drawSettings;
-$("#setup").prepend(icon("setup"));const appVerMatch=navigator.userAgent.match(/CCDeskApp\/([^\s]+)/),verLabel="CCDesk v"+APP_VERSION+(appVerMatch?" · App v"+appVerMatch[1]:"");const CHANGELOG_FALLBACK=[{version:"0.3.0",date:"2026-12-30",items:["文档自动执行：监听文档变动自动防抖、增量 Diff 并复用会话派发 AI 执行，支持任务勾选同步","多对话分栏监控：右侧支持多对话同屏监控与拖拽排序，拖拽过程不重载页面","对话跨目录移动：支持将各 Agent 对话移至其他项目目录，并支持 10 秒内一键撤销","文档编辑与排序增强：新增三方按行合并防覆盖、行内格式工具栏及桌面/手机拖拽排序","预览与体验优化：新增鸿蒙模拟器（hdc）画面预览、可切换侧栏/居中的本机文件弹窗、版本号与更新日志展示"]},{version:"0.2.1",date:"2026-12-29",items:["右侧工具栏与设备预览：新增固定工具栏，支持网页及 Android / iOS 模拟器实时画面预览","跨 Agent 交互完善：支持各家侧聊、运行中切模型、跨 Agent 斜杠命令及消息撤回/取消排队","文档系统升级：新增文档文件夹、置顶、导入与「继续」直达关联对话","Android App 优化：首页本地缓存秒开，修复顶部空白并支持状态栏随主题变色"]},{version:"0.2.0",date:"2026-12-28",items:["跨平台与外网安全：合入 Windows 兼容支持；外网操作前验证指纹、连上提醒与闲置自动关闭","手机访问与弱网优化：大幅减少手机流量，回到局域网自动无缝切换，断网恢复自动重试","设置中心改版：左侧分类导航 + 实时搜索，支持自定义各工具命令与代理配置"]}];async function openChangelog(){closeDrawer(true);let entries=CHANGELOG_FALLBACK,ver=APP_VERSION;try{const r=await fetch("/api/changelog",{headers:{"X-Token":TOKEN}});if(r.ok){const d=await r.json();if(d.version)ver=d.version;if(Array.isArray(d.entries)&&d.entries.length)entries=d.entries}}catch{}$("#clver").textContent="当前 v"+ver+(appVerMatch?" · App v"+appVerMatch[1]:"");const list=$("#cllist");list.replaceChildren(...entries.map((e,idx)=>{const box=el("div","cl-ver"),hd=el("div","cl-ver-h"),b=el("b","","v"+e.version);if(idx===0)b.append(el("span","cl-badge","当前"));hd.append(b,el("span","",e.date||""));const ol=el("ol","cl-items");for(const it of e.items||[])ol.append(el("li","",it));box.append(hd,ol);return box}));list.scrollTop=0;$("#changelog").showModal()}$("#setup").title="设置 · "+verLabel;$("#navver").textContent="CCDesk v"+APP_VERSION;$("#navver").title=verLabel+" · 点击查看更新日志";$("#setver").textContent=verLabel;$("#verinfo").textContent=verLabel;$("#vercopy").onclick=()=>copyText(verLabel,"已复制版本号");$("#clcopy").onclick=()=>copyText(verLabel,"已复制版本号");$("#verlog").onclick=openChangelog;$("#navver").onclick=openChangelog;$("#setver").onclick=openChangelog;$("#setver").onkeydown=e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();openChangelog()}};$("#cloff").onclick=()=>$("#changelog").close();$("#setup").onclick=()=>{closeDrawer(true);if(napOk&&!napSaving)$("#napafter").value=String(napAfter);$("#setq").value="";drawSettings();$("#setmain").scrollTop=0;$("#settings").showModal();$("#setmain").focus({preventScroll:true})};$("#bin").onclick=()=>{$("#settings").close();proj="";goHash("trash")};$("#settingsoff").onclick=()=>$("#settings").close();if(PHONE&&/CCDeskApp\//.test(navigator.userAgent)){$("#appsetbtn").hidden=false;$("#appsetbtn").onclick=()=>{$("#settings").close();location.href="ccdesk://settings"};$("#appsettingset").hidden=false;$("#appsettingsgo").onclick=()=>{$("#settings").close();location.href="ccdesk://settings"};$("#appdlset").hidden=false;$("#appdlgo").onclick=()=>{$("#settings").close();location.href="ccdesk://downloads"}}$("#down").append(icon("down"));$("#uprev").append(icon("less"));$("#unext").append(icon("more"));$("#rail-peek").append(icon("prev"));$("#rail-peek").onclick=()=>setRailHidden(false);$("#find").prepend(icon("find"));
+$("#setup").prepend(icon("setup"));const appVerMatch=navigator.userAgent.match(/CCDeskApp\/([^\s]+)/),verLabel="CCDesk v"+APP_VERSION+(appVerMatch?" · App v"+appVerMatch[1]:"");const CHANGELOG_FALLBACK=[];async function openChangelog(){closeDrawer(true);let entries=CHANGELOG_FALLBACK,ver=APP_VERSION;try{const r=await fetch("/api/changelog",{headers:{"X-Token":TOKEN}});if(r.ok){const d=await r.json();if(d.version)ver=d.version;if(Array.isArray(d.entries)&&d.entries.length)entries=d.entries}}catch{}$("#clver").textContent="当前 v"+ver+(appVerMatch?" · App v"+appVerMatch[1]:"");const list=$("#cllist");list.replaceChildren(...entries.map((e,idx)=>{const box=el("div","cl-ver"),hd=el("div","cl-ver-h"),b=el("b","","v"+e.version);if(e.version===ver)b.append(el("span","cl-badge","当前"));hd.append(b,el("span","",e.date||""));const ol=el("ol","cl-items");for(const it of e.items||[])ol.append(el("li","",it));box.append(hd,ol);return box}));if(!entries.length)list.textContent="更新日志暂时无法读取，请稍后再试";list.scrollTop=0;$("#changelog").showModal()}$("#setup").title="设置 · "+verLabel;$("#navver").textContent="CCDesk v"+APP_VERSION;$("#navver").title=verLabel+" · 点击查看更新日志";$("#setver").textContent=verLabel;$("#verinfo").textContent=verLabel;$("#vercopy").onclick=()=>copyText(verLabel,"已复制版本号");$("#clcopy").onclick=()=>copyText(verLabel,"已复制版本号");$("#verlog").onclick=openChangelog;$("#navver").onclick=openChangelog;$("#setver").onclick=openChangelog;$("#setver").onkeydown=e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();openChangelog()}};$("#cloff").onclick=()=>$("#changelog").close();$("#setup").onclick=()=>{closeDrawer(true);if(napOk&&!napSaving)$("#napafter").value=String(napAfter);$("#setq").value="";drawSettings();$("#setmain").scrollTop=0;$("#settings").showModal();$("#setmain").focus({preventScroll:true})};$("#bin").onclick=()=>{$("#settings").close();proj="";goHash("trash")};$("#settingsoff").onclick=()=>$("#settings").close();if(PHONE&&/CCDeskApp\//.test(navigator.userAgent)){$("#appsetbtn").hidden=false;$("#appsetbtn").onclick=()=>{$("#settings").close();location.href="ccdesk://settings"};$("#appsettingset").hidden=false;$("#appsettingsgo").onclick=()=>{$("#settings").close();location.href="ccdesk://settings"};$("#appdlset").hidden=false;$("#appdlgo").onclick=()=>{$("#settings").close();location.href="ccdesk://downloads"}}$("#down").append(icon("down"));$("#uprev").append(icon("less"));$("#unext").append(icon("more"));$("#rail-peek").append(icon("prev"));$("#rail-peek").onclick=()=>setRailHidden(false);$("#find").prepend(icon("find"));
 /* 外观：左下角一点就换，设置里还能选跟着电脑走 */
 const night=()=>document.documentElement.dataset.theme==="dark";
 function onTheme(){const d=night(),b=$("#moon"),now=localStorage.theme||"auto";b.replaceChildren(icon(d?"sun":"moon"));b.title=d?"换成白天":"换成夜间";b.setAttribute("aria-label",b.title);b.onclick=()=>setTheme(d?"light":"dark");
@@ -3006,7 +3012,7 @@ function head(){
   const pCtx=pct(r);if(pCtx!=null){m.append(el("span","mctx"+heat(pCtx),"上下文 "+pCtx+"% · "))}
   m.append(when(r.ts));const mcwd=el("span","mcwd");if(r.size!=null)mcwd.append(" · ",size(r));mcwd.append(" · ");const pEl=el("span",!r.trashed&&!r.side?"mcwd-go":"",r.cwd+(r.missing?"（已不存在）":""));if(!r.trashed&&!r.side){pEl.title="点击移动对话目录 · "+r.cwd;pEl.onclick=e=>{e.stopPropagation();openMoveDialog([r])}}mcwd.append(pEl);m.append(mcwd);m.title=r.cwd;
   th.append(el("div","t",r.title),ib("edit","改标题，也可以让 AI 起",()=>renameChat(r)));box.append(th,m);
-  const back=ib("back","返回列表",()=>home(r));back.id="up";const dc=ib("minus","收起这个对话",()=>home(r));dc.id="panel";$("#top").replaceChildren(back,logo(r),box,meter(r),assetsBtn(r),gitBtn(r),taskBtn(r),sideBtn(r),...termBtns(r),magnetBtn(),...shareBtns(r).map(extra),...(r.trashed?binBtns(r).map(x=>{x.classList.add("mkeep");return x}):[...markBtns(r,false),newBtn(r)].map(extra)),moreBtn(r),dc);setTitle(r.title);drawRail()}
+  const back=ib("back","返回列表",()=>home(r));back.id="up";const dc=ib("minus","收起这个对话",()=>home(r));dc.id="panel";const lg=ib("listclose","",toggleList);lg.id="listgo";listGo(lg);$("#top").replaceChildren(back,lg,logo(r),box,meter(r),assetsBtn(r),gitBtn(r),taskBtn(r),sideBtn(r),...termBtns(r),magnetBtn(),...shareBtns(r).map(extra),...(r.trashed?binBtns(r).map(x=>{x.classList.add("mkeep");return x}):[...markBtns(r,false),newBtn(r)].map(extra)),moreBtn(r),dc);setTitle(r.title);drawRail()}
 function moreBtn(r){const b=ib("dots","更多操作",e=>isPhoneUI()?chatMoreMenu(e,r):chatMenu(e,r));b.id="tmore";return b}
 function magnetBtn(){const on=magnet(),b=ib("magnet",on?"自动定位：开着，点一下关掉":"自动定位：切换对话时，左侧跟着找到它的项目",flipMagnet);b.setAttribute("aria-pressed",on);return b}
 /* 次要的按钮：右边开着东西、对话变窄时先收起，左侧列表右键里都有 */
@@ -4000,7 +4006,7 @@ function reconcileSent(items,blocks,opts={}){
 /* SENT_RULES_END */
 const SENT_STORE_KEY="ccdesk.sent",SENT_TTL=3600000,sentOwned=new Set();
 function stripSent(x){
-  return{id:x.id,text:x.text||"",files:(x.files||[]).map(f=>({name:f.name||"",size:f.size||0,path:f.path||"",...(f.dir?{dir:true}:{}),...(f.copy?{copy:true}:{}),...(f.ref?{ref:f.ref}:{})})),at:x.at||Date.now(),epoch:x.epoch||"",after:x.after??-1,queued:!!x.queued,idleAt:x.idleAt||0,stuck:!!x.stuck,...(inside?{side:true}:{})};
+  return{id:x.id,text:x.text||"",files:(x.files||[]).map(f=>f.snip?f:({name:f.name||"",size:f.size||0,path:f.path||"",...(f.dir?{dir:true}:{}),...(f.copy?{copy:true}:{}),...(f.ref?{ref:f.ref}:{})})),at:x.at||Date.now(),epoch:x.epoch||"",after:x.after??-1,queued:!!x.queued,idleAt:x.idleAt||0,stuck:!!x.stuck,...(inside?{side:true}:{})};
 }
 function loadSent(){
   const now=Date.now();
@@ -4039,8 +4045,8 @@ const isPic=f=>/^image\/(png|jpeg|gif|webp)$/.test(f.type);
 function showFiles(id){if(id===view)$("#files").replaceChildren(...held(id).map(f=>{
     const d=el("div","file"+(f.url?" img":"")),s=el("span"),x=el("button","","×");x.type="button";x.setAttribute("aria-label","移除 "+f.name);x.title="移除";x.onclick=()=>{store[id]=held(id).filter(y=>y!==f);showFiles(id)};
     if(f.url){const i=el("img");i.src=f.url;i.alt="";d.append(i)}
-    if(f.url||f.path&&!f.dir){d.classList.add("see");d.onclick=e=>{if(!e.target.closest("button"))f.url?zoomPics([{name:f.name,get:picGet(f),path:f.path}],0):viewFile(f.path)}}
-    s.append(el("b","",f.name),el("small","",!f.path?"正在读取…":(f.dir?"文件夹":mb(f.size))+(f.copy&&!f.url?" · 副本":"")+(f.note&&ticking()?" · 完成后勾掉":"")));d.title=f.copy&&!f.url?"网页拿不到原文件的位置，Claude 看到和修改的是副本：\n"+f.path:f.path||f.name;d.append(s,x);return d}));
+    if(f.url||f.path&&!f.dir&&!f.snip){d.classList.add("see");d.onclick=e=>{if(!e.target.closest("button"))f.url?zoomPics([{name:f.name,get:picGet(f),path:f.path}],0):viewFile(f.path)}}
+    s.append(el("b","",f.name),el("small","",!f.path?"正在读取…":(f.snip?"文档里的一条"+(f.pics.length?"，带 "+f.pics.length+" 张图":""):f.dir?"文件夹":mb(f.size))+(f.copy&&!f.url?" · 副本":"")+(f.note&&ticking()?" · 完成后勾掉":"")));d.title=f.snip?f.docTitle+"\n"+f.snip:f.copy&&!f.url?"网页拿不到原文件的位置，Claude 看到和修改的是副本：\n"+f.path:f.path||f.name;d.append(s,x);return d}));
   composer()}
 async function upload(file){
   const r=await checkedFetch("/api/upload",{method:"POST",headers:{"X-Token":TOKEN,"X-Name":encodeURIComponent(file.name)},body:file}).catch(e=>{if(e instanceof AccessError)throw e;throw Error("“"+file.name+"”读取失败，文件夹请从"+FM()+"里复制后粘贴")});
@@ -4212,6 +4218,7 @@ async function recallActive(explicitText=null,explicitFiles=null,sentItem=null){
       }
     }
     if(backFiles.length){
+      unmarkSent(backFiles,id);
       store[id]=[...held(id),...backFiles.map(f=>({...f}))];
       showFiles(id);
     }
@@ -4230,6 +4237,7 @@ async function recallQueued(q,putBack=true){
   try{
     const r=await api("/api/unqueue",{id,qid:q.qid});
     chatQueue=chatQueue.filter(x=>x.qid!==q.qid);
+    if(!putBack)unmarkSent(r.files||q.files||[],id);
     if(putBack){
       const backText=r.text??q.text??"";
       if(backText){
@@ -4239,6 +4247,7 @@ async function recallQueued(q,putBack=true){
       }
       const backFiles=(r.files?.length?r.files:q.files)||[];
       if(backFiles.length){
+        unmarkSent(backFiles,id);
         store[id]=[...held(id),...backFiles.map(f=>({...f}))];
         showFiles(id);
       }
@@ -4298,11 +4307,11 @@ function fileChip(name,path,dir,at){
   if(!dir&&TEXTY.test(extOf(name)))fileInfo(path).then(f=>{if(f.type==="text"&&f.text.trim())pic.replaceChildren(el("pre","",f.text.slice(0,3000).replace(PIC,"").replace(FILE,"$1").replace(/\n\s*\n+/g,"\n").trim().slice(0,400)))}).catch(()=>{});
   return c}
 /* 刚发出去的附件：图片是小缩略图，点一下放大，几张可以接着翻；其他文件点名字打开 */
-const picOf=f=>!f.dir&&(f.url||f.path&&IMG.test(f.name)),picGet=f=>async()=>f.url?.startsWith("blob:")?f.url:fileUrl(f.path);
+const picOf=f=>!f.snip&&!f.dir&&(f.url||f.path&&IMG.test(f.name)),picGet=f=>async()=>f.url?.startsWith("blob:")?f.url:fileUrl(f.path);
 function sentFiles(files){
   const shots=files.filter(picOf),zoom=f=>zoomPics(shots.map(y=>({name:y.name,path:y.path,get:picGet(y)})),shots.indexOf(f));
   const tap=(e,run)=>{e.tabIndex=0;e.setAttribute("role","button");e.onclick=run;e.onkeydown=k=>{if(k.key==="Enter"||k.key===" "){k.preventDefault();run()}};return e};
-  return files.map(f=>{const a=fileChip(f.path?baseName(f.path):f.name,f.path||f.name,f.dir);if(!picOf(f))return a;
+  return files.map(f=>{if(f.snip)return el("div","",f.docTitle+" · "+f.snip);const a=fileChip(f.path?baseName(f.path):f.name,f.path||f.name,f.dir);if(!picOf(f))return a;
     const g=tap(el("img","thumb"),()=>zoom(f));g.alt=f.name;g.title=f.name+"\n点一下放大";g.onerror=()=>g.replaceWith(a);picGet(f)().then(u=>g.src=u).catch(()=>g.replaceWith(a));return g})}
 function reconcileCurrentSent(){
   if(!view||view==="new")return;
@@ -4379,7 +4388,7 @@ async function say(text,files,quiet){
   const lastB=blocks.length?blocks[blocks.length-1]:null;
   const x={id,text,files,at:Date.now(),epoch:epoch||"",after:lastB?/*手机*/lastB.abs??/*完*/lastB.i:-1,queued:!!(live.on&&live.status==="busy"),idleAt:0,stuck:false};why="";slash=text[0]==="/";
   sent.push(x);sentOwned.add(id);saveSent();if(typed){t.value="";draft(id,"");delete editBanner[id];grow();store[id]=[];showFiles(id)}stick=true;showSending();composer();refreshBars();bottom();
-  try{const r=await api("/api/say",{id,text:withTick(text,files),raw_text:text,files:files.map(f=>f.path),files_meta:files.map(f=>({name:f.name,size:f.size,path:f.path,dir:!!f.dir,copy:!!f.copy})),skip:$("#skip").checked});if(lostIds.includes(id)){lostIds=lostIds.filter(k=>k!==id);setTitle()}
+  try{const r=await api("/api/say",{id,text:withTick(text,files),raw_text:text,files:filePaths(files),manual:manualGroups(files),files_meta:files.map(f=>f.snip?f:({name:f.name,size:f.size,path:f.path,dir:!!f.dir,copy:!!f.copy})),skip:$("#skip").checked});markSent(files,r.id||id);if(lostIds.includes(id)){lostIds=lostIds.filter(k=>k!==id);setTitle()}
     if(r.queued&&r.qid){
       sent=sent.filter(y=>y!==x);saveSent();
       if(id===view&&!chatQueue.some(q=>q.qid===r.qid))chatQueue=[...chatQueue,{qid:r.qid,text,files,at:Date.now()}];
@@ -5356,6 +5365,10 @@ function drawRail(){
   }),foldBtn);
 }
 /* 抽屉占掉宽度后，剩下的地方按窄窗口排版；实在放不下就盖在上面 */
+/* 看对话时可以把左边的列表收起来，对话占满 */
+const listOff=()=>localStorage.listoff==="1";
+function listGo(b=$("#listgo")){if(!b)return;const t=listOff()?"展开对话列表":"收起对话列表";b.title=t;b.setAttribute("aria-label",t);b.setAttribute("aria-expanded",!listOff());b.replaceChildren(icon(listOff()?"listopen":"listclose"))}
+function toggleList(){localStorage.listoff=listOff()?"":"1";fit();listGo()}
 function fit(){
   if(docFull&&innerWidth<=760)setDocFull(false);
   const railDesk=!inside&&innerWidth>760,railOn=railDesk&&!railHidden,rw=railOn?RAIL_W:0,avail=innerWidth-rw;
@@ -5364,7 +5377,7 @@ function fit(){
   /* 左边两栏可以拖宽，但总给右边留下地方；比默认宽出来的部分，按窗口变窄了算 */
   const lw=colw("list",use-540),nw=colw("nav",use-(view?lw:0)-540),more=view?lw-COL.list:0,wide=localStorage.nav==="1"&&use-more-(nw-COL.nav)>=1080,room=use-more-(!view||wide?nw-COL.nav:0);
   document.body.style.setProperty("--listw",lw+"px");document.body.style.setProperty("--navw",nw+"px");
-  document.body.style.setProperty("--docw",(innerWidth<=760?innerWidth:w)+"px");c.toggle("hasrail",railOn);c.toggle("docs",!!doc);c.toggle("docover",over);c.toggle("w-wide",wide);c.toggle("w-mid",room<=1000);c.toggle("w-slim",room<=800);placeUsage();placeScreen();syncHomeMode();if(view==="new")fitPills();const g=$("#navgo"),on=c.contains("w-wide");g.setAttribute("aria-pressed",on);g.title=on?"收起导航栏":"展开导航栏";g.setAttribute("aria-label",g.title);if(low)requestAnimationFrame(bottom);drawRail()}
+  document.body.style.setProperty("--docw",(innerWidth<=760?innerWidth:w)+"px");c.toggle("hasrail",railOn);c.toggle("docs",!!doc);c.toggle("docover",over);c.toggle("w-wide",wide);c.toggle("w-mid",room<=1000);c.toggle("w-slim",room<=800);c.toggle("nolist",listOff()&&innerWidth>760);placeUsage();placeScreen();syncHomeMode();if(view==="new")fitPills();const g=$("#navgo"),on=c.contains("w-wide");g.setAttribute("aria-pressed",on);g.title=on?"收起导航栏":"展开导航栏";g.setAttribute("aria-label",g.title);if(low)requestAnimationFrame(bottom);drawRail()}
 addEventListener("resize",fit);
 /* 拖一下就改大小：run(起点到现在的横竖距离)，松手 done */
 function dragBy(g,start,run,done){g.addEventListener("pointerdown",e=>{if(e.button||e.target.closest("button"))return;const from=start(e);if(!from)return;e.preventDefault();g.setPointerCapture(e.pointerId);g.classList.add("on");document.body.classList.add("sizing","drags");const x=e.clientX,y=e.clientY;
@@ -5463,6 +5476,18 @@ async function importDocFiles(files,folder=""){
     if(r.ids?.length===1)openDoc(r.ids[0]);
   }catch(e){toast(e.message,true)}
 }
+async function linkOriginal(){
+  try{
+    const {ids}=await api("/api/doc-link",{pick:true});
+    if(!ids.length)return;
+    localStorage.docsOpen="1";last="";await load(true);closeDrawer(true);
+    openDoc(ids.length===1?ids[0]:"list");toast("已关联 "+ids.length+" 篇，编辑会同步到原文件");
+  }catch(e){toast(e.message,true)}
+}
+function importMenu(e){
+  if(PHONE||isWin)return pickImportDocs("");
+  popMenu(e,[["导入副本",()=>pickImportDocs("")],["关联本机原文件（直接编辑）",linkOriginal]]);
+}
 function pickImportDocs(folder=""){
   const c=$("#docimport");c.value="";
   c.onchange=()=>{const f=[...c.files];c.value="";if(f.length)importDocFiles(f,folder)};
@@ -5495,7 +5520,7 @@ function docItemMenu(n){
     !PHONE&&["在"+FM()+"中显示",act(f=>diskDo("reveal",f.path))],
     ["复制路径",act(f=>copyText(f.path,"已复制路径"))],
     null,
-    ["删除",()=>ask("删除这篇文档？",n.title,"","会移到"+SYS_TRASH()+"。","删除",async()=>{
+    [n.linked?"移除关联":"删除",()=>ask(n.linked?"从文档列表移除？":"删除这篇文档？",n.title,"",n.linked?"原文件不会删除。":"会移到"+SYS_TRASH()+"。",n.linked?"移除":"删除",async()=>{
       try{toast((await api("/api/doc-delete",{id:n.id})).message);if(doc===n.id){note=null;openDoc("list")}last="";await load(true)}catch(e){toast(e.message,true)}
     }),true]
   ].filter(Boolean);
@@ -5733,7 +5758,7 @@ function bindDocDrop(elem,targetFolder){
   });
 }
 function docNav(){if(docSorting)return;const box=$("#docs"),open=localStorage.docsOpen==="1",key=JSON.stringify([notes.map(n=>[n.id,n.title,n.folder||"",n.pin||0,n.auto?.enabled?n.auto.state:"",n.auto?.agent||""]),docFolders,doc,open,[...docFolded],canAttach()]);if(box.dataset.key!==key&&!$("#pop")){box.dataset.key=key;
-    const flip=()=>{localStorage.docsOpen=open?"0":"1";docNav()},s=section("文档","doc","文档",open,()=>{closeDrawer(true);openDoc(doc==="list"?"":"list")},flip,[ib("mkdir","新建文件夹",()=>createDocFolder("")),ib("upload","导入文档",()=>pickImportDocs("")),ib("add","新建文档",()=>newDoc(""))]),out=[s],nm=s.querySelector(".nm");nm.append(el("small","",notes.length));nm.title="在右边列出文档，不影响正在看的对话（可拖入文档或文件）";
+    const flip=()=>{localStorage.docsOpen=open?"0":"1";docNav()},s=section("文档","doc","文档",open,()=>{closeDrawer(true);openDoc(doc==="list"?"":"list")},flip,[ib("mkdir","新建文件夹",()=>createDocFolder("")),ib("upload","导入文档",importMenu),ib("add","新建文档",()=>newDoc(""))]),out=[s],nm=s.querySelector(".nm");nm.append(el("small","",notes.length));nm.title="在右边列出文档，不影响正在看的对话（可拖入文档或文件）";
     bindDocDrop(s,"");
     if(open){
       const validFids=new Set(docFolders.map(f=>f.id));
@@ -7406,26 +7431,39 @@ function docHead(){
   if(one){box.title="可以直接拖进对话";movable(box,"文档",()=>noteCarry(note?.id||"new")())}
   if(one)out.push(ib("all","所有文档",()=>openDoc("list")));
   out.push(box);
-  if(!one){out.push(ib("mkdir","新建文件夹",()=>createDocFolder("")),ib("upload","导入文档",()=>pickImportDocs("")))}
+  if(!one){out.push(ib("mkdir","新建文件夹",()=>createDocFolder("")),ib("upload","导入文档",importMenu))}
   if(one){const cb=el("button","doc-auto-btn");cb.id="docchatbtn";cb.type="button";cb.hidden=true;cb.onclick=e=>openDocChat(e,note?.id);out.push(cb);const ab=el("button","doc-auto-btn");ab.id="docautobtn";ab.type="button";ab.onclick=()=>openDocAuto(note?.id);out.push(ab)}
+  if(one){const h=ib("hidedone",hideDone()?"显示已完成":"隐藏已完成",()=>{localStorage.dochide=hideDone()?"":"1";paper?.set(paper.text());docHead();noteSay(note?.dirty?"正在保存…":note?.id?"已保存":"第一行是标题，自动保存")});h.setAttribute("aria-pressed",hideDone());if(hideDone())h.style.background="var(--sel)";out.push(h)}
   if(one&&note?.id)out.push(ib("pin",pinned?"取消置顶":"置顶文档",()=>pinDoc(note.id,!pinned),pinned?"on":""));
   out.push(ib("add","新建文档",()=>newDoc(meta?.folder||"")));
   if(one)out.push(ib("dots","更多操作",e=>popMenu(e,noteMenu())));
   if(doc){const fb=ib(docFull?"shrink":"expand",docFull?"退出全屏":"全屏",()=>setDocFull(!docFull));fb.id="docfull";fb.setAttribute("aria-pressed",docFull);out.push(fb)}
   out.push(ib("minus","收起到右侧栏",dockClose,"noteclose"));$("#notetop").replaceChildren(...out);drawDocAutoUI()}
 addEventListener("keydown",e=>{if(e.key!=="Escape"||!docFull||e.isComposing||e.keyCode===229||e.defaultPrevented)return;if(document.querySelector("dialog[open]")||menu)return;if($("#pop")){popOff();return}e.preventDefault();e.stopImmediatePropagation();setDocFull(false)});
-const noteSay=t=>{if(doc==="file")return;const m=$("#notetop small");if(m)m.textContent=t;const b=$("#notetop b");if(b&&note)b.textContent=note.text.trim()?noteTitle(note.text):"新文档"};
+const noteSay=t=>{if(doc==="file")return;const m=$("#notetop small");if(m)m.textContent=(note?.linked?"原文件 · ":"")+t;const b=$("#notetop b");if(b&&note)b.textContent=note.text.trim()?noteTitle(note.text):"新文档"};
 const noteFile=n=>({name:noteTitle(n.text)+".md",size:new Blob([n.text]).size,url:"",path:n.path,note:true});
 /* “AI 完成后勾掉”：开着时，带文档发出去的话后面多一句交代，AI 每做完一条就回文档里勾上。文档开着会自己刷新 */
 const ticking=()=>localStorage.doctick==="1";
-function withTick(text,files){const l=ticking()?files.filter(f=>f.note&&f.path):[];if(!l.length)return text;
+const manualGroups=files=>files.filter(f=>f.snip&&f.lines).map(f=>({id:f.doc,base:f.base,lines:f.lines}));
+const filePaths=files=>files.flatMap(f=>f.snip?f.pics:[f.path]);
+function withSnips(text,files){const l=files.filter(f=>f.snip);if(!l.length)return text;const by={};for(const f of l)(by[f.docPath]??=[f.docTitle,[]])[1].push(f.snip);
+  const parts=Object.entries(by).map(([p,[t,xs]])=>"《"+t+"》（"+p+"）里的"+(xs.length>1?"这几条":"这一条")+"：\n\n"+xs.map((x,i)=>(xs.length>1?(i+1)+". ":"")+x).join("\n\n"));
+  return[parts.join("\n\n"),text,"只处理选中的内容。完成后把对应任务改成“- [x] ”开头，紧接下一行用“> 🤖 ”简述改动。未完成的不要勾，其他内容不要动。"].filter(Boolean).join("\n\n")}
+const docSent=()=>{try{return JSON.parse(localStorage.docsent||"{}")}catch{return{}}};
+function unmarkSent(files,id){
+  const m=docSent();let changed=false;
+  for(const f of files)if(f.snip)for(const k of f.keys||[f.key])if(m[f.doc]?.[k]===id){delete m[f.doc][k];changed=true}
+  if(changed)try{localStorage.docsent=JSON.stringify(m);paper?.marks()}catch{}
+}
+function markSent(files,id){const l=files.filter(f=>f.snip);if(!l.length||!id)return;const m=docSent();for(const f of l)for(const k of f.keys||[f.key])(m[f.doc]??={})[k]=id;try{localStorage.docsent=JSON.stringify(m);paper?.marks()}catch{}}
+function withTick(text,files){text=withSnips(text,files);const l=ticking()?files.filter(f=>f.note&&f.path):[];if(!l.length)return text;
   return[text,l.map(f=>"《"+f.name.replace(/\.md$/,"")+"》（"+baseName(f.path)+"）").join("、")+"里的事，每做完一条就回文档里勾掉：把那一条的“- [ ]”改成“- [x]”，没写成任务的，在那一行开头加上“- [x] ”。每勾掉一条后，在它紧接着的下一行补一条简短记录（必须用“> 🤖 ”开头，与我写的内容区分开）：如果是 bug 简写原因和改法；如果是新增功能，不需要写原因，只简写怎么改的。没做完的不要勾，其他内容不要动。"].filter(Boolean).join("\n\n")}
 function tickBox(){const l=el("label"),c=el("input");c.type="checkbox";c.checked=ticking();l.title="把文档发给 AI 时，请它每做完一条就回到文档里勾掉，没做完的不动";c.onchange=()=>{localStorage.doctick=c.checked?"1":"";showFiles(view)};l.append(c,"AI 完成后勾掉");return l}
-async function noteOut(run){await saveNote();const n=note;if(!n?.path)return toast("先写点内容",true);run(n)}
+async function noteOut(run){const n=note;await saveNote();if(n!==note)return;if(n?.dirty)return toast("文档还没保存，请稍后重试",true);if(!n?.path)return toast("先写点内容",true);run(n)}
 const noteCarry=id=>async()=>{if(note&&(note.id||"new")===id){await saveNote();if(!note?.path)throw Error("先写点内容");return noteFile(note)}return noteFile(await api("/api/doc?id="+id))};
 const noteFresh=()=>noteOut(n=>{setDocFull(false);store.new=[...held("new").filter(f=>f.path!==n.path),noteFile(n)];fresh(newAt())});
 const noteAttach=()=>noteOut(n=>{setDocFull(false);store[view]=held(view).filter(f=>f.path!==n.path);attach(view,[noteFile(n)]);toast("已加到输入框，写上要做什么再发送");$("#text").focus()});
-const noteMenu=()=>{const meta=note?.id?notes.find(x=>x.id===note.id):null,mv=meta?docMoveOptions(meta):[],chats=note?.id?docChats(note.id):[];return[chats.length&&["查看对话"+(chats.length>1?" ("+chats.length+")":""),e=>openDocChat(e,note.id)],["带着它新开对话",noteFresh],meta&&[meta.auto?.enabled?"自动执行设置…":"开启自动执行…",()=>openDocAuto(meta.id)],note?.id&&["下载文档",()=>noteOut(n=>downloadFile(n.path,noteTitle(n.text)+".md"))],meta&&[meta.pin?"取消置顶":"置顶",()=>pinDoc(meta.id,!meta.pin)],mv.length&&["移动到…",()=>popMenu(popEv,mv)],["插入图片或文件…",pickPic],!PHONE&&note?.id&&["在"+FM()+"中显示",()=>diskDo("reveal",note.path)],note?.id&&["复制路径",()=>copyText(note.path,"已复制路径")],["删除",dropNote,true]].filter(Boolean)};
+const noteMenu=()=>{const meta=note?.id?notes.find(x=>x.id===note.id):null,mv=meta?docMoveOptions(meta):[],chats=note?.id?docChats(note.id):[];return[chats.length&&["查看对话"+(chats.length>1?" ("+chats.length+")":""),e=>openDocChat(e,note.id)],["带着它新开对话",noteFresh],meta&&[meta.auto?.enabled?"自动执行设置…":"开启自动执行…",()=>openDocAuto(meta.id)],note?.id&&["下载文档",()=>noteOut(n=>downloadFile(n.path,noteTitle(n.text)+".md"))],meta&&[meta.pin?"取消置顶":"置顶",()=>pinDoc(meta.id,!meta.pin)],mv.length&&["移动到…",()=>popMenu(popEv,mv)],["插入图片或文件…",pickPic],!PHONE&&note?.id&&["在"+FM()+"中显示",()=>diskDo("reveal",note.path)],note?.id&&["复制路径",()=>copyText(note.path,"已复制路径")],[note?.linked?"移除关联":"删除",dropNote,true]].filter(Boolean)};
 /* ---------- 文档自动执行：按钮状态、状态条、配置弹窗 ---------- */
 const DA_PRESETS=[[10,"10 秒"],[30,"30 秒"],[60,"1 分钟"],[300,"5 分钟"],[600,"10 分钟"]];
 let daDocId="",daAgent="",daDeb=10,daCustom=false,daTickAt=0,daTickTimer=null;
@@ -7704,8 +7742,8 @@ function showNote(){
   openPaper(n.text,x=>{n.text=x;n.dirty=true;noteKeep(n.id||"new",n.text);noteSay("正在保存…");clearTimeout(noteTimer);noteTimer=setTimeout(saveNote,700)});drawNoteTool();if(!n.id)paper.focus()}
 const noteTitle=t=>(t.split("\n").map(x=>x.replace(PIC,"").replace(FILE,"$1").replace(/<\/?(?:span|u)\b[^>]*>|\*\*|~~|`/g,"")).find(x=>x.trim())||"无标题").replace(/^\s*(#+\s*|[-*+] \[[ xX]\] )/,"").trim().slice(0,60);
 /* 文档里的图片：存在 docs/images，正文里记成 ![图片|宽度](images/…)，编辑时直接显示成图 */
-const PIC=/!\[([^\]\n]*)\]\((images\/[\w-]+\.(?:png|jpe?g|gif|webp))\)/g,picCache={};
-const picUrl=p=>picCache[p]??=fetch("/api/doc-image?name="+encodeURIComponent(p.slice(7)),{headers:{"X-Token":TOKEN}}).then(async r=>{if(!r.ok)throw 0;return URL.createObjectURL(await r.blob())}).catch(()=>{delete picCache[p];return""});
+const PIC=/!\[([^\]\n]*)\]\(((?![a-z]+:|\/|~)[^)\s]+?\.(?:png|jpe?g|gif|webp))\)/g,picCache={};
+const picUrl=p=>{const d=note?.id||"";return picCache[d+"|"+p]??=checkedFetch(!note?.linked&&/^images\/[\w-]+\.\w+$/.test(p)?"/api/doc-image?name="+encodeURIComponent(p.slice(7)):"/api/doc-image?doc="+d+"&rel="+encodeURIComponent(p),{headers:{"X-Token":TOKEN}}).then(async r=>{if(!r.ok)throw 0;return URL.createObjectURL(await r.blob())}).catch(()=>{delete picCache[d+"|"+p];return""})};
 function picImg(p,alt=""){const i=el("img"),[,name,w]=alt.match(/^(.*?)(?:\|(\d+))?$/);i.alt=name||"图片";if(w)i.style.width=w+"px";picUrl(p).then(u=>{if(u)i.src=u;else i.replaceWith(el("code","","图片不在了："+p))});return i}
 /* 文档里的文件：正文里记成 [文件名](完整路径)，只存链接，不复制文件；显示成图标加文件名，点一下打开 */
 const FILE=/(?<!!)\[([^\]\n]+)\]\((?:<((?:\/|~\/)[^<>\n]+)>|((?:\/|~\/)[^()\s<>]+))\)/g,ATOM=new RegExp(PIC.source+"|"+FILE.source,"g"),fileRef=f=>"["+f.name.replace(/\[/g,"（").replace(/[\]\n]/g,"）")+(f.dir&&!f.name.endsWith("/")?"/":"")+"](<"+f.path+">)";
@@ -7828,7 +7866,7 @@ const inkLine=t=>{
   if(hm){const lv=hm[1].trim().length;return '<span class="md-h md-h'+lv+'">'+body+"</span>"}
   return out+body;
 };
-const inked=t=>t.split("\n").map(inkLine).join("<br>");
+const inkLines=t=>t.split("\n").map(inkLine).join("<br>");
 function hasFlat(node){return !!(node&&(node.textContent||node.querySelector?.("img,br")))}
 function offsetOf(root,targetNode,targetOff){
   let total=0,done=false;
@@ -7886,6 +7924,23 @@ function spotAt(root,target){
   walk(root);
   return x;
 }
+addEventListener("keydown",e=>paper?.undoKey?.(e),true);
+/* 文档里的“一条”：一行非空文字，连同它后面单独成行的图片。第一行是标题，分隔线不算；有缩进下级或 Markdown 子标题时，父级默认连同所有下级一起操作 */
+const IMGLINE=/^\s*(!\[[^\]\n]*\]\([^)\n]+\)\s*)+$/,DONE=/^\s*(✅|[-*+] \[[xX]\])/,hideDone=()=>localStorage.dochide==="1";
+const lineIndent=l=>{let n=0;for(const c of l){if(c===" ")n++;else if(c==="\t")n+=4-(n%4);else break}return n};
+const lineHead=l=>{const m=l.match(/^\s*(?:(?:✅|[-*+] \[[ xX]\])\s*)?(#{1,6})\s+/);return m?m[1].length:0};
+function docBlocks(t){const L=t.split("\n"),out=[];let off=0,first=true,cur=null,sec=0;
+  for(let i=0;i<L.length;i++){const l=L[i],a=off;off+=l.length+1;if(!l.trim())continue;if(AI_NOTE_PFX.test(l)||IMGLINE.test(l)){if(cur){cur.e=a+l.length;cur.l1=i}continue}
+    if(first){first=false;cur=null;continue}if(/^[\s\-—=_*]*(【[^】]*】)?[\s\-—=_*]*$/.test(l)){cur=null;sec++;continue}cur={s:a,e:a+l.length,l0:i,l1:i,line:l,sec,ind:lineIndent(l),h:lineHead(l)};out.push(cur)}
+  for(const b of out){b.done=DONE.test(b.line);b.key=b.l0+"|"+b.line.replace(/^\s*(✅|[-*+] \[[ xX]\] )\s*/,"").trim().slice(0,60);b.kids=[];b.subE=b.e;b.subL1=b.l1}
+  for(let i=0;i<out.length;i++){const p=out[i];
+    for(let j=i+1;j<out.length;j++){const c=out[j];if(c.sec!==p.sec)break;
+      if(p.h?(c.h>0&&c.h<=p.h):(c.h>0||c.ind<=p.ind))break;
+      p.kids.push(c);p.subE=c.e;p.subL1=c.l1}
+    p.subDone=p.done&&p.kids.every(k=>k.done)}
+  return out}
+const inked=x=>hideDone()?inkHide(x):inkLines(x);
+const inkHide=x=>{const L=x.split("\n"),gone=new Set();for(const b of docBlocks(x))if(b.done)for(let i=b.l0;i<=b.l1;i++)gone.add(i);let o="";for(let i=0;i<L.length;i++){const k=inkLine(L[i])+(i<L.length-1?"<br>":"");o+=gone.has(i)?'<span class="gone">'+k+"</span>":k}return o};
 function openPaper(text,changed){
   const sheet=el("div"),box=el("div"),frame=el("div"),size=el("small"),me={box};let pic=null,at=null;
   sheet.id="sheet";box.id="paper";frame.id="picbox";frame.hidden=true;box.contentEditable="true";box.setAttribute("role","textbox");box.setAttribute("aria-multiline","true");box.setAttribute("aria-label","文档内容");box.dataset.hint="记下你的每一个想法\n\n支持 Markdown 与富文本样式，可以粘贴图片和文件\n行首输入 [] 再按空格，就是一条任务";
@@ -7896,8 +7951,8 @@ function openPaper(text,changed){
   const spot=o=>spotAt(box,o);
   me.text=()=>flat(box).replace(/\n$/,"");me.span=()=>{const x=sel();return x?[to(x.startContainer,x.startOffset),to(x.endContainer,x.endOffset)]:null};me.caret=(a,b=a)=>{const x=spot(a);if(b>a){const y=spot(b);x.setEnd(y.startContainer,y.startOffset)}box.focus();use(x)};
   me.focus=()=>{const cur=sel()?.cloneRange();box.focus();if(cur)use(cur);else use(at&&box.contains(at.startContainer)?at:spot(1e9))};
-  me.set=x=>{const c=document.activeElement===box&&me.span();choosePic(null);at=null;box.innerHTML=inked(x)+"<br>";dress(false);if(c)me.caret(Math.min(c[0],x.length))};
-  me.insert=x=>{if(!sel())me.focus();const end=x.endsWith("\n");if(end)x=x.slice(0,-1);if(x)document.execCommand("insertHTML",false,inked(x));if(end)document.execCommand("insertLineBreak");update()};
+  me.set=x=>{const c=document.activeElement===box&&me.span();choosePic(null);clearPicked();showHov(null);at=null;box.innerHTML=inked(x)+"<br>";dress(false);if(c)me.caret(Math.min(c[0],x.length))};
+  me.insert=x=>{if(!sel())me.focus();const end=x.endsWith("\n");if(end)x=x.slice(0,-1);if(x)document.execCommand("insertHTML",false,inkLines(x));if(end)document.execCommand("insertLineBreak");update()};
   me.keep=x=>{at=x.cloneRange()};me.sel=sel;
   function dress(fresh=true){box.classList.toggle("empty",!me.text());for(const i of box.querySelectorAll("img")){if(!i.dataset.pic){i.remove();continue}if(i.dataset.on===i.dataset.pic)continue;i.dataset.on=i.dataset.pic;if(TASK.test(i.dataset.pic)){const on=/x/i.test(i.dataset.pic);i.className="todo";i.draggable=false;i.src=tick(on);i.alt=on?"已完成":"未完成";i.title=on?"点一下改回未完成":"点一下标为完成";continue}if(AI_NOTE_PFX.test(i.dataset.pic)){i.className="ai-badge";i.draggable=false;i.src=aiBadgeSrc();i.alt="AI 记录";i.title="AI 改动记录（与原文区分）";continue}const doc1=[...i.dataset.pic.matchAll(FILE)][0];if(doc1){i.draggable=false;fileTag(i,doc1[1],doc1[2]||doc1[3]);continue}const[,alt,ref]=[...i.dataset.pic.matchAll(PIC)][0]||[];if(!ref){i.remove();continue}const[,name,w]=alt.match(/^(.*?)(?:\|(\d+))?$/);i.style.width=w?w+"px":"";i.alt=name||"图片";i.title="双击放大";if(!i.src)picUrl(ref).then(u=>{if(u){if(fresh)i.onload=follow;i.src=u}else{i.classList.add("lost");i.alt="图片不在了"}})}
     if(pic&&!pic.isConnected)choosePic(null);place();
@@ -7916,7 +7971,7 @@ function openPaper(text,changed){
       CSS.highlights.set("ainote",new Highlight(...aiL));
       CSS.highlights.set("quote",new Highlight(...qL));
     }
-    syncNoteTool();
+    syncNoteTool();marks();
   }
   const lineAt=o=>{const t=flat(box),s=o?t.lastIndexOf("\n",o-1)+1:0;let e=t.indexOf("\n",o);if(e<0)e=t.length;return[t,s,e]};
   function replaceSpan(a,b,out,selStart,selEnd){
@@ -8087,7 +8142,7 @@ function openPaper(text,changed){
       h.onpointerup=h.onpointercancel=()=>{h.onpointermove=h.onpointerup=h.onpointercancel=null;size.textContent="";if(w){resize(w);update()}}};
     h.ondblclick=()=>{resize(0);update()};frame.append(h)}
   frame.append(size);
-  box.oninput=e=>{if(e.inputType==="insertText"&&/\s$/.test(e.data||""))toTask();update()};
+  box.oninput=e=>{clearPicked();if(e.inputType==="insertText"&&/\s$/.test(e.data||""))toTask();update()};
   box.addEventListener("beforeinput",e=>{if(e.inputType==="insertParagraph"){e.preventDefault();enter()}else if(/^(format|insertFromDrop|deleteByDrag)/.test(e.inputType))e.preventDefault()});
   box.addEventListener("paste",e=>{e.preventDefault();const f=pasted(e);if(f.length)return addPics(f,"paste");const x=e.clipboardData.getData("text/plain").replace(/\r\n?/g,"\n");if(x)me.insert(x)});
   for(const k of["copy","cut"])box.addEventListener(k,e=>{const x=sel();if(!x||x.collapsed)return;e.preventDefault();e.clipboardData.setData("text/plain",flat(x.cloneContents()));if(k==="cut"){document.execCommand("delete");update()}});
@@ -8095,9 +8150,71 @@ function openPaper(text,changed){
   box.addEventListener("dragstart",e=>{innerDrag=true;if(e.target.nodeName==="IMG"){choosePic(e.target);frame.hidden=true}});box.addEventListener("dragend",()=>{innerDrag=false;place()});
   box.addEventListener("drop",e=>{if(hasFiles(e))return;e.preventDefault();if(carried(e)){const c=getCarry(),n=note;setCarry(null);noMark();if(c?.get)c.get().then(f=>{if(note===n&&paper===me&&f.path!==n.path)putFile(me,f)}).catch(x=>toast(x.message,true));return}const x=document.caretRangeFromPoint(e.clientX,e.clientY),own=innerDrag&&me.span();if(!x||!box.contains(x.startContainer))return;let o=to(x.startContainer,x.startOffset),s=e.dataTransfer.getData("text/plain");
     if(own){const[a,b]=own;if(a===b||o>=a&&o<=b)return;s=flat(sel().cloneContents());document.execCommand("delete");if(o>=b)o-=b-a}if(s){me.caret(o);me.insert(s)}});
-  sheet.addEventListener("mousedown",e=>{if(e.target.nodeName==="IMG"||e.target.closest("#picbox"))return;if(pic)choosePic(null);if(e.target===sheet){e.preventDefault();me.caret(1e9)}});
+  /* 每一条：鼠标停上去出现“加到对话”和“完成”；父级默认连同所有下级一起选中；空白处或按住 ⌥ 可拖框多选，⌘+点击增删单条；派过的左边一条细线，做完的变淡 */
+  const hov=el("div"),acts=el("div","acts"),dbox=el("div"),selActs=el("div");hov.id="dhov";hov.hidden=true;hov.append(acts);dbox.id="dbox";dbox.hidden=true;selActs.id="dselacts";selActs.hidden=true;acts.onmousedown=selActs.onmousedown=e=>e.preventDefault();let hb=null,raf=0,anchor=null,swapT=0;const pickedS=new Set();
+  const blockRect=(b,end=b.subE)=>{const x=spot(b.s),y=spot(end);x.setEnd(y.startContainer,y.startOffset);const rs=[...x.getClientRects()].filter(r=>r.width||r.height);if(!rs.length)return null;return{top:Math.min(...rs.map(r=>r.top)),bottom:Math.max(...rs.map(r=>r.bottom))}};
+  const rel=r=>{const s=sheet.getBoundingClientRect(),b=box.getBoundingClientRect();return{top:r.top-s.top+sheet.scrollTop,bottom:r.bottom-s.top+sheet.scrollTop,left:b.left-s.left,width:b.width}};
+  function clearPicked(){if(!pickedS.size&&selActs.hidden&&!sheet.querySelector(".dsel"))return;pickedS.clear();for(const d of sheet.querySelectorAll(".dsel"))d.remove();selActs.hidden=true;dbox.hidden=true}
+  function drawPicked(dragging=false){
+    for(const d of sheet.querySelectorAll(".dsel"))d.remove();
+    const list=docBlocks(me.text()).filter(b=>pickedS.has(b.s)&&(!hideDone()||!b.done));
+    if(!list.length){pickedS.clear();selActs.hidden=true;return}
+    let lastQ=null;
+    for(const b of list){const r=blockRect(b,b.e);if(!r)continue;const q=rel(r),d=el("div","dsel");Object.assign(d.style,{top:q.top-4+"px",height:q.bottom-q.top+8+"px",left:q.left+14+"px",width:q.width-28+"px"});sheet.append(d);lastQ=q}
+    if(dragging||!lastQ){selActs.hidden=true;return}
+    const visB=sheet.scrollTop+sheet.clientHeight-36,top=Math.min(lastQ.bottom-26,visB);
+    selActs.style.top=Math.max(sheet.scrollTop+8,top)+"px";
+    selActs.style.right=Math.max(20,sheet.clientWidth-(lastQ.left+lastQ.width-20))+"px";
+    const on=canAttach(),allDone=list.every(b=>b.done),out=[el("span","cnt","已选 "+list.length+" 条")];
+    if(on)out.push(ib("plane","直接发送",()=>sendBlocks(list,true)));
+    out.push(ib(on?"msgplus":"send2",on?"加到输入框":"带着它们新开对话",()=>sendBlocks(list)));
+    out.push(ib("tick",allDone?"改回未完成":"标记完成",()=>doneBlocks(list)));
+    out.push(ib("close","取消选择",clearPicked));
+    selActs.replaceChildren(...out);selActs.hidden=false}
+  function isBlankSpot(e){
+    if(e.target===sheet)return true;
+    if(e.target!==box)return false;
+    const br=box.getBoundingClientRect();
+    if(e.clientX<br.left+22||e.clientX>br.right-22)return true;
+    const r=document.caretRangeFromPoint(e.clientX,e.clientY);
+    if(!r||!box.contains(r.startContainer)||r.startContainer.nodeType!==3)return true;
+    const n=r.startContainer,o=r.startOffset,hit=(a,b)=>{const z=document.createRange();z.setStart(n,a);z.setEnd(n,b);const q=z.getBoundingClientRect();return q.width&&e.clientX>=q.left-6&&e.clientX<=q.right+6&&e.clientY>=q.top-4&&e.clientY<=q.bottom+4};
+    if(o<n.length&&hit(o,o+1))return false;
+    if(o>0&&hit(o-1,o))return false;
+    return true}
+  sheet.addEventListener("mousedown",e=>{
+    if(e.target.nodeName==="IMG"||e.target.closest("#picbox,#dhov,#dselacts"))return;
+    if(pic)choosePic(null);
+    if(!PHONE&&e.button===0&&(e.metaKey||e.ctrlKey)&&!e.altKey&&!e.shiftKey){
+      const b=blockAt(e.clientX,e.clientY);
+      if(b){e.preventDefault();showHov(null);if(pickedS.has(b.s))pickedS.delete(b.s);else pickedS.add(b.s);drawPicked(false);return}
+    }
+    const hadPicked=pickedS.size>0,canDrag=!PHONE&&e.button===0&&(e.altKey||isBlankSpot(e));
+    if(!canDrag){if(hadPicked)clearPicked();return}
+    const fromSheet=e.target===sheet,alt=e.altKey;
+    if(alt||fromSheet)e.preventDefault();
+    const sr0=sheet.getBoundingClientRect(),sx=e.clientX-sr0.left,sy=e.clientY-sr0.top+sheet.scrollTop,cx0=e.clientX,cy0=e.clientY;
+    let active=false;
+    const onMove=m=>{
+      if(!sheet.isConnected){onUp();return}
+      if(!active){if(Math.hypot(m.clientX-cx0,m.clientY-cy0)<(alt?4:6))return;active=true;showHov(null);document.body.classList.add("sizing","drags");getSelection()?.removeAllRanges()}
+      const sr=sheet.getBoundingClientRect(),ex=m.clientX-sr.left,ey=m.clientY-sr.top+sheet.scrollTop;
+      const x1=Math.min(sx,ex),y1=Math.min(sy,ey),x2=Math.max(sx,ex),y2=Math.max(sy,ey);
+      Object.assign(dbox.style,{left:x1+"px",top:y1+"px",width:x2-x1+"px",height:y2-y1+"px"});dbox.hidden=false;
+      pickedS.clear();
+      const blocks=docBlocks(me.text());
+      for(const b of blocks){if(hideDone()&&b.done)continue;const r=blockRect(b,b.e);if(!r)continue;const q=rel(r);
+        if(q.bottom>=y1&&q.top<=y2&&q.left+q.width>=x1&&q.left<=x2)pickedS.add(b.s)}
+      drawPicked(true)};
+    const onUp=()=>{
+      removeEventListener("mousemove",onMove);removeEventListener("mouseup",onUp);removeEventListener("blur",onUp);
+      document.body.classList.remove("sizing","drags");dbox.hidden=true;
+      if(!active){if(hadPicked)clearPicked();if(fromSheet)me.caret(1e9);return}
+      drawPicked(false)};
+    addEventListener("mousemove",onMove);addEventListener("mouseup",onUp);addEventListener("blur",onUp);
+  });
   box.addEventListener("mousedown",e=>{if(e.target.className==="todo"||e.target.className==="ai-badge"||e.target.onfile)e.preventDefault()});
-  box.addEventListener("click",e=>{const i=e.target;if(i.className==="todo"){i.dataset.pic=i.dataset.pic.replace(/\[(.)\]/,(_,c)=>c===" "?"[x]":"[ ]");update()}else if(i.onfile)i.onfile();else if(i.nodeName==="IMG"&&i.className!=="ai-badge")choosePic(i)});
+  box.addEventListener("click",e=>{const i=e.target;if(i.className==="todo"){if(hideDone()){const b=docBlocks(me.text()).find(b=>b.s+b.line.search(/\S/)===to(i.parentNode,[...i.parentNode.childNodes].indexOf(i)));if(b)return doneBlock(b,false)}i.dataset.pic=i.dataset.pic.replace(/\[(.)\]/,(_,c)=>c===" "?"[x]":"[ ]");update()}else if(i.onfile)i.onfile();else if(i.nodeName==="IMG"&&i.className!=="ai-badge")choosePic(i)});
   box.addEventListener("contextmenu",e=>{if(e.target.onfile)fileMenu(e,e.target)});
   box.addEventListener("dblclick",e=>{const i=e.target;if(i.nodeName==="IMG"&&i.className!=="todo"&&i.className!=="ai-badge"&&!i.onfile&&i.naturalWidth){e.preventDefault();zoomFrom(i)}});
   box.addEventListener("keydown",e=>{
@@ -8107,7 +8224,56 @@ function openPaper(text,changed){
     }
     if(pic&&!e.metaKey&&!e.ctrlKey&&!e.altKey&&e.key!=="Shift"){if(e.key==="Escape")e.stopPropagation();const p=pic;choosePic(null);if(e.key==="Escape"){const x=document.createRange();x.setStartAfter(p);use(x)}}
   });
-  new ResizeObserver(place).observe(box);sheet.append(box,frame);paper=me;me.set(text);$("#notebody").replaceChildren(sheet)}
+  function marks(){for(const d of sheet.querySelectorAll(".dbar"))d.remove();if(!note)return;const sent=docSent()[note.id]||{},t=me.text(),fade=[];
+    for(const b of docBlocks(t)){if(b.done&&window.Highlight&&!hideDone()){const x=spot(b.s),y=spot(b.e);x.setEnd(y.startContainer,y.startOffset);fade.push(x)}
+      if(b.subDone||!Object.hasOwn(sent,b.key))continue;const r=blockRect(b);if(!r)continue;const q=rel(r),d=el("i","dbar");Object.assign(d.style,{top:q.top+4+"px",height:Math.max(8,q.bottom-q.top-8)+"px",left:q.left+10+"px"});sheet.append(d)}
+    if(window.Highlight)CSS.highlights.set("fade",new Highlight(...fade))}
+  me.marks=marks;
+  function showHov(b){clearTimeout(swapT);swapT=0;hb=b;if(!b){anchor=null;hov.hidden=true;return}const r=blockRect(b);if(!r){anchor=null;hov.hidden=true;return}const q=rel(r),h=q.bottom-q.top+8;Object.assign(hov.style,{top:q.top-4+"px",height:h+"px",left:q.left+14+"px",width:q.width-28+"px"});
+    const visB=sheet.scrollTop+sheet.clientHeight-6;acts.style.bottom=q.bottom>visB?Math.min(Math.max(4,h-32),Math.max(4,q.bottom-visB+4))+"px":"";
+    const was=(docSent()[note?.id]||{})[b.key],out=[];if(was&&!b.subDone){const w=el("button","was","已发给 "+(allRowOf(was)?.title||"对话"));w.title="打开这个对话";w.onclick=()=>{location.hash=was};out.push(w)}
+    const on=canAttach(),go=ib(on?"msgplus":"send2",on?"加到输入框":"带着它新开对话",()=>sendBlock(b)),dn=ib("tick",b.subDone?"改回未完成":"标记完成",()=>doneBlock(b));if(on)out.push(ib("plane","直接发送",()=>sendBlock(b,true)));out.push(go);acts.replaceChildren(...out,dn);hov.hidden=false}
+  function blockAt(x,y){const r=document.caretRangeFromPoint(x,y);if(!r||!box.contains(r.startContainer))return null;const o=to(r.startContainer,r.startOffset);return docBlocks(me.text()).find(b=>o>=b.s&&o<=b.e)||null}
+  /* 鼠标从父级往右下角按钮移动时，会经过下级文字：在通往按钮的扇形区域内先保持父级选中 */
+  function towardActs(ax,ay,px,py){const ar=acts.getBoundingClientRect();if(!ar.width&&!ar.height)return false;
+    const x1=ar.left-14,y1=ar.top-14,x2=ar.right+14,y2=ar.bottom+14;if(px>=x1&&px<=x2&&py>=y1&&py<=y2)return true;
+    const vx=px-ax,vy=py-ay,vl=vx*vx+vy*vy;if(!vl)return true;
+    const cs=[[x1,y1],[x2,y1],[x2,y2],[x1,y2]];let mn=Infinity,mx=-Infinity,md=0;
+    for(const[cx,cy]of cs){const dx=cx-ax,dy=cy-ay,cr=vx*dy-vy*dx;if(cr<mn)mn=cr;if(cr>mx)mx=cr;const d=dx*dx+dy*dy;if(d>md)md=d}
+    return mn<=0&&mx>=0&&vx*((x1+x2)/2-ax)+vy*((y1+y2)/2-ay)>0&&vl<=md}
+  sheet.addEventListener("mousemove",e=>{if(e.buttons||PHONE||pickedS.size)return;if(hov.contains(e.target)){cancelAnimationFrame(raf);clearTimeout(swapT);swapT=0;return}const mx=e.clientX,my=e.clientY,tgt=e.target;cancelAnimationFrame(raf);raf=requestAnimationFrame(()=>{if(pickedS.size)return;const b=box.contains(tgt)||tgt===box?blockAt(mx,my):null;
+    if(b&&hb&&b.s===hb.s&&b.e===hb.e){clearTimeout(swapT);swapT=0;anchor={x:mx,y:my};return}
+    if(hb&&hb.kids.length&&anchor&&(!b||(b.s>hb.s&&b.e<=hb.subE))&&towardActs(anchor.x,anchor.y,mx,my)){clearTimeout(swapT);swapT=setTimeout(()=>{swapT=0;showHov(b);anchor=b?{x:mx,y:my}:null},260);return}
+    if(b?.s!==hb?.s||b?.e!==hb?.e){showHov(b);anchor=b?{x:mx,y:my}:null}})});
+  sheet.addEventListener("mouseleave",()=>showHov(null));box.addEventListener("keydown",()=>showHov(null));sheet.addEventListener("scroll",()=>{if(hb)showHov(null);if(pickedS.size)drawPicked(false)});
+  const setDoneLine=(l,on)=>{const k=l.match(/^(\s*[-*+] \[)([ xX])\]/);if(k)return k[1]+(on?"x":" ")+"]"+l.slice(k[0].length);return l.replace(/^(\s*)(?:✅\s*)?/,"$1"+(on?"- [x] ":"- [ ] "))};
+  function doneBlocks(items,allDone=items.every(x=>x.done)){const t=me.text(),list=[...items].sort((a,b)=>a.s-b.s),on=!allDone;let x=t;
+    for(let i=list.length-1;i>=0;i--){const it=list[i],end=it.s+it.line.length;x=x.slice(0,it.s)+setDoneLine(it.line,on)+x.slice(end)}
+    showHov(null);clearPicked();hist.push([t,x]);if(hist.length>50)hist.shift();fut.length=0;me.set(x);update()}
+  function doneBlock(b,withKids=true){doneBlocks(withKids?[b,...b.kids]:[b],withKids?b.subDone:b.done)}
+  /* 点“完成”是整篇重写，浏览器自带的撤销管不到，自己记：⌘Z 撤销，⇧⌘Z 重做；之后又打过字就交给浏览器 */
+  const hist=[],fut=[];
+  me.undoKey=e=>{if(e.key==="Escape"&&pickedS.size&&!e.isComposing){e.preventDefault();e.stopPropagation();clearPicked();return}
+    if(!(e.metaKey||e.ctrlKey)||e.altKey||e.key.toLowerCase()!=="z"||e.isComposing)return;if(e.target.closest?.("input,textarea,select,#xt")||e.target.isContentEditable&&e.target!==box)return;
+    const[from,to]=e.shiftKey?[fut,hist]:[hist,fut],last=from[from.length-1];if(!last||me.text()!==(e.shiftKey?last[0]:last[1]))return;e.preventDefault();e.stopPropagation();from.pop();to.push(last);showHov(null);me.set(e.shiftKey?last[1]:last[0]);update()};
+  function sendBlocks(list,now=false){if(!list.length)return;
+    const t=me.text(),sorted=[...list].sort((a,b)=>a.s-b.s),raw=sorted.map(x=>t.slice(x.s,x.e)).join("\n").split("\n").filter(l=>!AI_NOTE_PFX.test(l)).join("\n"),keys=sorted.map(x=>x.key);
+    clearPicked();
+    noteOut(n=>{if(n.text!==t)return toast("文档已更新，请重新选择",true);
+      const lines=sorted.flatMap(x=>Array.from({length:x.l1-x.l0+1},(_,k)=>x.l0+k));
+      const sep=n.path.includes("\\")?"\\":"/",dir=n.path.slice(0,n.path.lastIndexOf(sep)+1),pics=[...raw.matchAll(PIC)].flatMap(m=>{
+        let rel;try{rel=decodeURIComponent(m[2])}catch{return []}
+        return rel.split(/[\\/]/).includes("..")||/^[\\/]|\0|:/.test(rel)?[]:[dir+rel.replaceAll("/",sep)]
+      });
+      const body=raw.replace(/!\[[^\]\n]*\]\([^)\n]+\)/g,"").replace(/^\s*(✅|[-*+] \[[ xX]\] )\s*/,"").replace(/[ \t]+$/gm,"").replace(/\n{3,}/g,"\n\n").trim(),first=body.split("\n")[0];
+      if(!body)return toast("选中的内容没有可发送的文字",true);
+      const label=sorted.length>1?(first.length>18?first.slice(0,18)+"…":first)+" 等"+sorted.length+"条":(first.length>22?first.slice(0,22)+"…":first);
+      const f={name:label,lines,base:n.base,snip:body,pics,path:"snip:"+n.id+":"+keys.join("|"),size:0,url:"",doc:n.id,key:keys[0],keys,docPath:n.path,docTitle:noteTitle(n.text)};
+      setDocFull(false);if(canAttach()){if(now)say("",[f],true);else attach(view,[f])}else{store.new=[...held("new").filter(x=>x.path!==f.path),f];fresh(newAt())}})}
+  function sendBlock(b,now=false){
+    sendBlocks([b,...b.kids].filter(x=>!hideDone()||!x.done),now)
+  }
+  new ResizeObserver(()=>{place();marks();if(pickedS.size)drawPicked(false)}).observe(box);sheet.append(box,frame,hov,dbox,selActs);paper=me;me.set(text);$("#notebody").replaceChildren(sheet)}
 function openFmtPop(anchor,render){
   closeFmtPop();
   const pop=el("div");pop.id="fmtpop";pop.onmousedown=e=>e.preventDefault();
@@ -8177,10 +8343,10 @@ function drawNoteTool(){
   });
   headBtn.id="nt-head";headBtn.textContent="H ▾";
 
-  const bBtn=mk("","加粗 (⌘B)",()=>paper?.toggleInline("b"));bBtn.dataset.k="b";bBtn.innerHTML="<b>B</b>";
-  const iBtn=mk("","倾斜 (⌘I)",()=>paper?.toggleInline("i"));iBtn.dataset.k="i";iBtn.innerHTML="<i>I</i>";
-  const uBtn=mk("","下划线 (⌘U)",()=>paper?.toggleInline("u"));uBtn.dataset.k="u";uBtn.innerHTML="<u>U</u>";
-  const sBtn=mk("","删除线",()=>paper?.toggleInline("s"));sBtn.dataset.k="s";sBtn.innerHTML="<s>S</s>";
+  const bBtn=mk("","加粗 (⌘B)",()=>paper?.toggleInline("b"));bBtn.dataset.k="b";bBtn.append(el("b","","B"));
+  const iBtn=mk("","倾斜 (⌘I)",()=>paper?.toggleInline("i"));iBtn.dataset.k="i";iBtn.append(el("i","","I"));
+  const uBtn=mk("","下划线 (⌘U)",()=>paper?.toggleInline("u"));uBtn.dataset.k="u";uBtn.append(el("u","","U"));
+  const sBtn=mk("","删除线",()=>paper?.toggleInline("s"));sBtn.dataset.k="s";sBtn.append(el("s","","S"));
   const cBtn=mk("","行内代码",()=>paper?.toggleInline("code"));cBtn.dataset.k="code";cBtn.append(icon("code"));
 
   const colBtn=mk("","文字颜色",()=>{
@@ -8197,7 +8363,7 @@ function drawNoteTool(){
       pop.append(g);
     });
   });
-  colBtn.id="nt-col";colBtn.innerHTML='<span class="nt-a">A<i style="background:'+lastFmtColor+'"></i></span>';
+  colBtn.id="nt-col";const ca=el("span","nt-a","A"),ci=el("i");ci.style.background=lastFmtColor;ca.append(ci);colBtn.append(ca);
 
   const bgBtn=mk("","文字底色（高亮）",()=>{
     const st=paper?.activeFmt()||{},saved=paper?.span();
@@ -8213,7 +8379,7 @@ function drawNoteTool(){
       pop.append(g);
     });
   });
-  bgBtn.id="nt-bg";bgBtn.innerHTML='<span class="nt-bg" style="background:'+lastFmtBg+'">底</span>';
+  bgBtn.id="nt-bg";const bg=el("span","nt-bg","底");bg.style.background=lastFmtBg;bgBtn.append(bg);
 
   const qBtn=mk("","引用",()=>paper?.toggleQuote());qBtn.textContent="❝";
   const clrBtn=mk("","清除选中文字的格式",()=>paper?.clearFmt());clrBtn.textContent="清除";
@@ -8240,18 +8406,18 @@ const putFile=(me,f)=>{if(/[<>\n]/.test(f.path))return toast("“"+f.name+"”�
 async function addPics(files,from){
   const n=note,me=paper;if(!me||!n)return;const rest=files.filter(f=>!isPic(f)),jobs=rest.length?await locate(rest,from):[];jobs.forEach(j=>j.catch(()=>{}));if(note!==n||paper!==me)return;
   for(const f of files){let r;if(!isPic(f)){let d;try{d=await jobs[rest.indexOf(f)]}catch(e){toast(e.message,true);continue}if(note!==n||paper!==me)return;putFile(me,{name:f.name||baseName(d.path),path:d.path,dir:d.dir});if(d.copy)toast("没找到“"+f.name+"”的原位置，链接指向存下来的副本");continue}
-    try{const q=await checkedFetch("/api/upload",{method:"POST",headers:{"X-Token":TOKEN,"X-Doc":"1","X-Name":encodeURIComponent(f.type.replace("image/","图片."))},body:f});r=await q.json();if(!q.ok)throw Error(r.error)}catch(e){toast(e.message,true);continue}
+    try{const q=await checkedFetch("/api/upload",{method:"POST",headers:{"X-Token":TOKEN,"X-Doc":n.id||"1","X-Name":encodeURIComponent(f.type.replace("image/","图片."))},body:f});r=await q.json();if(!q.ok)throw Error(r.error)}catch(e){toast(e.message,true);continue}
     if(note!==n||paper!==me)return;if(!me.sel())me.focus();const o=me.span()[0];me.insert((o&&me.text()[o-1]!=="\n"?"\n":"")+"![图片]("+r.ref+")\n")}}
 const pickPic=()=>{if(!paper)showNote();const c=$("#choose");c.value="";c.onchange=()=>addPics([...c.files]);c.click()};
 /* 同一篇排队保存，不会互相覆盖；失败时内容留在浏览器里，稍后重试 */
 function saveNote(){clearTimeout(noteTimer);const n=note;if(!n)return;return n.queue=(n.queue||Promise.resolve()).then(async()=>{
   if(!n.dirty||!n.id&&!n.text.trim())return;const text=n.text,key=n.id||"new";n.dirty=false;
-  try{const folder=!n.id?docNewFolder:"";const r=await api("/api/doc",{id:n.id,text,base:n.base,base_text:n.baseText??"",...(folder?{folder}:{})}),first=!n.id||r.moved;if(folder)docNewFolder="";Object.assign(n,{id:r.id,base:r.base,path:r.path,baseText:typeof r.text==="string"?r.text:text});if(noteKeep(key)===text)noteKeep(key,null);
+  try{const folder=!n.id?docNewFolder:"";const r=await api("/api/doc",{id:n.id,text,base:n.base,base_text:n.baseText??"",...(folder?{folder}:{})}),first=!n.id||r.moved;if(folder)docNewFolder="";Object.assign(n,{id:r.id,base:r.base,path:r.path,linked:r.linked,baseText:typeof r.text==="string"?r.text:text});if(noteKeep(key)===text)noteKeep(key,null);
     if(r.merged&&typeof r.text==="string"&&r.text!==text&&!n.dirty){n.text=r.text;if(note===n&&paper)paper.set(r.text);toast("已自动合并文档的外部更新")}
     if(note===n){if(first){localStorage.doc=doc=n.id;docHead()}noteSay(n.dirty?"正在保存…":"已保存")}
-    if(r.moved)toast("原文档已被删除，你写的已另存为新的一篇");load(true)}
+    if(r.conflict)toast("同一行有外部修改，已保留原文件，网页内容另存为新文档",true);else if(r.moved)toast("原文档已被删除，你写的已另存为新的一篇");load(true)}
   catch(e){n.dirty=true;if(note===n){noteSay("没保存上，内容还在，稍后自动重试");noteTimer=setTimeout(saveNote,4000)}}})}
-const dropNote=()=>{const n=note;if(!n)return;ask("删除这篇文档？",noteTitle(n.text),"","会移到"+SYS_TRASH()+"。","删除",async()=>{clearTimeout(noteTimer);
+const dropNote=()=>{const n=note;if(!n)return;ask(n.linked?"从文档列表移除？":"删除这篇文档？",noteTitle(n.text),"",n.linked?"原文件不会删除：\n"+n.path:"会移到"+SYS_TRASH()+"。",n.linked?"移除":"删除",async()=>{clearTimeout(noteTimer);
   try{await n.queue;clearTimeout(noteTimer);n.dirty=false;noteKeep(n.id||"new",null);if(n.id){toast((await api("/api/doc-delete",{id:n.id})).message);if(lastDocId===n.id){lastDocId="list";try{localStorage.setItem("ccdesk.lastDoc","list")}catch{}}}if(note===n){note=null;openDoc("list")}load(true)}catch(e){toast(e.message,true)}})};
 /* 文档在别处被改了（比如 Claude 改的），这边没有未保存的内容就直接更新 */
 setInterval(async()=>{const n=note;if(!n?.id||n.dirty||document.hidden||stopped)return;const m=notes.find(x=>x.id===n.id);if(!m||n.seen===m.ts)return;n.seen=m.ts;
@@ -8467,7 +8633,7 @@ function newHead(){
   ensureHomeShell();syncHomeMode();composer();
   if(key!==headKey){headKey=key;const box=el("div","info"),back=ib("back","返回列表",()=>home()),dc=ib("minus","收起这个对话",()=>home());back.id="up";dc.id="panel";box.append(el("div","t",who));
     const lead=multi?(()=>{const w=el("span","mlogos");kinds.slice(0,4).forEach(k=>w.append(logo({kind:k})));return w})():logo({kind:freshKind});
-    $("#top").replaceChildren(back,lead,box,...shellBtns($("#dir").value),dc);setTitle(who);
+    const lg=ib("listclose","",toggleList);lg.id="listgo";listGo(lg);$("#top").replaceChildren(back,lg,lead,box,...shellBtns($("#dir").value),dc);setTitle(who);
     const hd=$("#hhead"),ps=el("div","hpills");ps.id="hpills";hd.replaceChildren(el("h2","","想做点什么？"),ps);fitPills()}
   drawHomeExtra();
   if(freshFocus){freshFocus=false;$("#text").focus()}}
@@ -8635,20 +8801,20 @@ async function startNew(term){
   try{
     if(!multi){
       const pickModel=hasModel(kind)?$("#model").value:"",pickEffort=hasEffort(kind)?newEffortOptions(kind).val:"",isCC=fam(kind)==="claude";
-      if(web){const{id}=await api("/api/start",{...body,text:withTick(text,files),files:files.map(f=>f.path),kind,model:pickModel,...(pickEffort?{effort:pickEffort}:{})});done();sent.push({id,text,files,at:Date.now(),epoch:"",after:-1,queued:false,idleAt:0,stuck:false});sentOwned.add(id);saveSent();if(view==="new")location.replace("#"+id)}
-      else{const d=await api("/api/new",{...body,kind,...(pickModel?{model:pickModel}:{}),...(pickEffort?{effort:pickEffort}:{}),...(isCC?{}:{text:withTick(text,files),files:files.map(f=>f.path)})});toast(d.message);if(!isCC){done();if(view==="new"){t.value="";grow();showFiles("new")}}setTimeout(load,2500)}
+      if(web){const{id}=await api("/api/start",{...body,text:withTick(text,files),files:filePaths(files),manual:manualGroups(files),kind,model:pickModel,...(pickEffort?{effort:pickEffort}:{})});markSent(files,id);done();sent.push({id,text,files,at:Date.now(),epoch:"",after:-1,queued:false,idleAt:0,stuck:false});sentOwned.add(id);saveSent();if(view==="new")location.replace("#"+id)}
+      else{const d=await api("/api/new",{...body,kind,...(pickModel?{model:pickModel}:{}),...(pickEffort?{effort:pickEffort}:{}),...(isCC?{}:{text:withTick(text,files),files:filePaths(files),manual:manualGroups(files)})});toast(d.message);if(!isCC){done();if(view==="new"){t.value="";grow();showFiles("new")}}setTimeout(load,2500)}
       return;
     }
-    const ok=[],fail=[],payload=withTick(text,files),filePaths=files.map(f=>f.path);
+    const ok=[],fail=[],payload=withTick(text,files),paths=filePaths(files);
     for(const k of kinds){
       const pickModel=hasModel(k)?newModelOptions(k).val:"",pickEffort=hasEffort(k)?newEffortOptions(k).val:"",isCC=fam(k)==="claude";
       try{
         if(web){
-          const{id}=await api("/api/start",{...body,text:payload,files:filePaths,kind:k,model:pickModel,...(pickEffort?{effort:pickEffort}:{})});
+          const{id}=await api("/api/start",{...body,text:payload,files:paths,manual:manualGroups(files),kind:k,model:pickModel,...(pickEffort?{effort:pickEffort}:{})});
           sent.push({id,text,files,at:Date.now(),epoch:"",after:-1,queued:false,idleAt:0,stuck:false});
-          sentOwned.add(id);ok.push({kind:k,id});
+          markSent(files,id);sentOwned.add(id);ok.push({kind:k,id});
         }else{
-          await api("/api/new",{...body,kind:k,...(pickModel?{model:pickModel}:{}),...(pickEffort?{effort:pickEffort}:{}),...(isCC?{}:{text:payload,files:filePaths})});
+          await api("/api/new",{...body,kind:k,...(pickModel?{model:pickModel}:{}),...(pickEffort?{effort:pickEffort}:{}),...(isCC?{}:{text:payload,files:paths,manual:manualGroups(files)})});
           ok.push({kind:k});
         }
       }catch(e){fail.push({kind:k,err:e.message})}

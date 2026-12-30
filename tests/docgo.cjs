@@ -29,7 +29,7 @@ function makeFixture(baseDir) {
   fs.mkdirSync(srvDir, { recursive: true });
   fs.mkdirSync(homeDir, { recursive: true });
   for (const f of fs.readdirSync(REPO)) {
-    if (f.endsWith(".py")) fs.copyFileSync(path.join(REPO, f), path.join(srvDir, f));
+    if (f.endsWith(".py") || ["VERSION", "CHANGELOG.md"].includes(f)) fs.copyFileSync(path.join(REPO, f), path.join(srvDir, f));
   }
   fs.symlinkSync(path.join(REPO, "vendor"), path.join(srvDir, "vendor"));
   fs.symlinkSync(path.join(REPO, "index.html"), path.join(srvDir, "index.html"));
@@ -197,7 +197,7 @@ async function waitFor(fn, timeoutMs = 9000, stepMs = 200, label = "condition") 
     });
     // 不真的叫起 AI，只看发出去的内容
     await page.route("**/api/say", async route => { const b = route.request().postDataJSON(); said.push(b); await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ id: b.id }) }); });
-    await page.goto(baseUrl + "/", { waitUntil: "networkidle" });
+    await page.goto(baseUrl + "/", { waitUntil: "domcontentloaded" });
     await page.waitForFunction(() => notes.length === 3 && rows.length > 3);
     return { page, said, errs };
   }
@@ -290,6 +290,54 @@ async function waitFor(fn, timeoutMs = 9000, stepMs = 200, label = "condition") 
     assert.strictEqual(await m.page.evaluate(() => [view, doc].join()), sids.sid1 + ",");
     await m.page.screenshot({ path: path.join(SHOTS, "docgo-m2.png") });
     assert.deepStrictEqual(m.errs, []);
+    console.log("8) 收起和展开对话列表，父子联动，隐藏完成项，框选发送");
+    const ui = await open(false), tab = ui.page;
+    tab.setDefaultTimeout(6000);
+    await tab.evaluate(id => location.hash = id, sids.sid1);
+    await tab.waitForFunction(() => !!epoch && canAttach());
+    await tab.click("#listgo");
+    assert(!(await tab.isVisible("#list")));
+    await tab.click("#listgo");
+    assert(await tab.isVisible("#list"));
+    await openDocs(tab, none);
+    await tab.evaluate(async () => {
+      const text = "文档标题\n父任务\n  子任务\n> 🤖 之前的记录\n独立任务";
+      paper.set(text);
+      paper.box.dispatchEvent(new InputEvent("input"));
+      await saveNote();
+    });
+    const point = text => tab.evaluate(text => {
+      const tree = document.createTreeWalker(paper.box, NodeFilter.SHOW_TEXT);
+      while (tree.nextNode()) if(tree.currentNode.data.includes(text)){
+        const r = document.createRange();
+        r.selectNodeContents(tree.currentNode);
+        const b = r.getBoundingClientRect();
+        return [b.left + 6, b.top + b.height / 2];
+      }
+      throw Error(text);
+    }, text);
+    await tab.mouse.move(...await point("父任务"));
+    await tab.click("#dhov button[title='标记完成']");
+    const done = await tab.evaluate(() => paper.text());
+    assert.strictEqual(done, "文档标题\n- [x] 父任务\n  - [x] 子任务\n> 🤖 之前的记录\n独立任务");
+    await tab.click("#notetop [title='隐藏已完成']");
+    assert.strictEqual(await tab.evaluate(() => paper.text()), done);
+    assert(!(await tab.locator("#paper").innerText()).includes("父任务"));
+    await tab.click("#notetop [title='显示已完成']");
+    await tab.mouse.move(...await point("父任务"));
+    await tab.click("#dhov button[title='改回未完成']");
+    await tab.keyboard.down("Alt");
+    await tab.mouse.move(...await point("子任务"));
+    await tab.mouse.down();
+    await tab.mouse.move(...await point("独立任务"), { steps: 5 });
+    await tab.mouse.up();
+    await tab.keyboard.up("Alt");
+    await tab.click("#dselacts [title='直接发送']");
+    await waitFor(() => ui.said.length, 5000, 50, "框选发送");
+    assert.deepStrictEqual(ui.said[0].manual[0].lines, [2,3,4]);
+    assert(ui.said[0].text.includes("子任务") && ui.said[0].text.includes("独立任务"));
+    assert(!ui.said[0].text.includes("父任务") && !ui.said[0].text.includes("之前的记录"));
+    assert.deepStrictEqual(ui.errs, []);
     console.log("全部通过");
   } finally {
     await browser.close(); srv.kill();

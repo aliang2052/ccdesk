@@ -2,6 +2,7 @@
 import difflib, hashlib, json, os, re, threading, time, traceback
 from pathlib import Path
 import docs
+from contextlib import contextmanager
 
 CONFIG = docs.ROOT / "auto.json"
 DEBOUNCE_CHOICES = (10, 30, 60, 300, 600)
@@ -16,7 +17,7 @@ EMPTY_TASK_RE = re.compile(r"^\s*[-*+]\s+\[\s*\]\s*$")
 TASK_PREFIX_RE = re.compile(r"^\s*[-*+]\s+\[\s*[xX ]?\s*\]\s*")
 AI_NOTE_RE = re.compile(r"^\s*>\s*(?:🤖|(?:\*\*)?AI(?:\*\*)?[：:]|\[AI\])")
 DECOR_RE = re.compile(r"^\s*(?:[-*_]{3,}|#{1,6})\s*$")
-IMG_REF_RE = re.compile(r"!\[[^\]\n]*\]\((images/[\w-]+\.(?:png|jpe?g|gif|webp))\)")
+IMG_REF_RE = re.compile(r"!\[[^\]\n]*\]\(((?![a-z]+:|/|~)[^)\s]+?\.(?:png|jpe?g|gif|webp))\)")
 INLINE_HTML_RE = re.compile(r"</?(?:span|u)\b[^>]*>|\*\*|~~|`")
 
 _lock = threading.Lock()
@@ -59,7 +60,7 @@ def _core(line):
     return re.sub(r"\s+", "", TASK_PREFIX_RE.sub("", line or ""))
 
 
-def extract_changes(old_text, new_text):
+def extract_changes(old_text, new_text, exclude=()):
     """提取新增或修改的未完成内容，自动过滤仅勾选 [x]、空行、空任务和纯删除，防止自触发与浪费 token。"""
     old_lines = _norm_lines(old_text)
     new_lines = _norm_lines(new_text)
@@ -76,7 +77,7 @@ def extract_changes(old_text, new_text):
         old_chunk_cores = {re.sub(r"\s+", "", l) for l in old_chunk if l.strip()}
         for idx in range(j1, j2):
             line = new_lines[idx]
-            if _is_ignorable_line(line):
+            if idx in exclude or _is_ignorable_line(line):
                 continue
             # 文档原本已有内容时，仅微调第 1 行纯标题不触发执行
             if idx == 0 and len(old_nonempty) >= 2 and not TASK_PREFIX_RE.match(line) and not IMG_REF_RE.search(line):
@@ -105,12 +106,15 @@ def extract_uncompleted(text):
     return items
 
 
-def _resolve_images(items):
+def _resolve_images(items, doc_path):
     paths = []
     seen = set()
     for line in items:
         for rel in IMG_REF_RE.findall(line):
-            p = str((docs.ROOT / rel).resolve())
+            try:
+                p = str(docs.image_path(Path(doc_path), rel))
+            except (docs.Missing, OSError, ValueError):
+                continue
             if p not in seen and os.path.isfile(p):
                 seen.add(p)
                 paths.append(p)
@@ -131,16 +135,16 @@ def _clean_prompt(val):
     return str(val or "").strip()[:MAX_PROMPT_LEN]
 
 
-def build_prompt(title, doc_path, items, diff_mode=True, full_recheck=False, tick=True, custom_prompt=""):
+def build_prompt(title, doc_path, items, diff_mode=True, full_recheck=False, tick=True, custom_prompt="", selected_only=False):
     """构造紧凑提示词：增量模式只发变动行与绝对路径，减少重复读文档的 token 消耗。"""
     parts = []
-    use_diff = diff_mode and not full_recheck and bool(items) and len(items) <= 40
+    use_diff = selected_only or diff_mode and not full_recheck and bool(items) and len(items) <= 40
     if use_diff:
         body = "\n".join(items)
         parts.append(
             f"《{title}》（{doc_path}）新增/修改了以下内容，请直接完成（如缺少上下文再读取原文档）：\n\n{body}"
         )
-        imgs = _resolve_images(items)
+        imgs = _resolve_images(items, doc_path)
         if imgs:
             parts.append("相关图片：\n" + "\n".join(imgs))
     else:
@@ -186,6 +190,7 @@ def _clean_entry(raw):
         "diff_mode": raw.get("diff_mode", True) is not False,
         "skip": raw.get("skip", True) is not False,
         "prompt": _clean_prompt(raw.get("prompt")),
+        "manual": raw.get("manual") if isinstance(raw.get("manual"), dict) else {},
         "baseline_text": str(raw.get("baseline_text") or ""),
         "baseline_hash": str(raw.get("baseline_hash") or ""),
         "baseline_mtime_ns": int(raw.get("baseline_mtime_ns") or 0),
@@ -351,6 +356,7 @@ def configure(d):
             cfg = _configs.get(doc_id)
             if not cfg:
                 raise Problem("这篇文档还没配置自动执行")
+            cfg.pop("manual", None)
             cfg["baseline_text"] = cur_text
             cfg["baseline_hash"] = _sha(cur_text)
             cfg["baseline_mtime_ns"] = mtime_ns
@@ -419,6 +425,7 @@ def configure(d):
             "diff_mode": d.get("diff_mode", True) is not False,
             "skip": d.get("skip", True) is not False,
             "prompt": _clean_prompt(d.get("prompt")) if "prompt" in d else (prev.get("prompt", "") if prev else ""),
+            "manual": prev.get("manual", {}) if prev and was_enabled and not run_now else {},
             "baseline_text": prev.get("baseline_text", "") if (prev and was_enabled and not run_now) else cur_text,
             "baseline_hash": prev.get("baseline_hash", "") if (prev and was_enabled and not run_now) else _sha(cur_text),
             "baseline_mtime_ns": prev.get("baseline_mtime_ns", 0) if (prev and was_enabled and not run_now) else mtime_ns,
@@ -438,6 +445,71 @@ def configure(d):
         _wake.set()
     msg = ("已开启自动执行并立即开始" if run_now else "已开启自动执行") if enabled else "已关闭自动执行"
     return {"message": msg, "auto": summaries().get(doc_id)}
+
+
+def _sent_indices(cfg, text):
+    """只匹配手动发出时未改变的行。插入其他行后仍保留原行的位置关系。"""
+    sent = cfg.get("manual")
+    if not sent:
+        return set()
+    old = sent["text"]
+    indices = set(sent["lines"])
+    if old == text:
+        return indices
+    matches = difflib.SequenceMatcher(None, _norm_lines(old), _norm_lines(text), autojunk=False)
+    return {j + k for i, j, n in matches.get_matching_blocks() for k in range(n) if i + k in indices}
+
+
+@contextmanager
+def manual_send(groups):
+    """预留选中行直至发送返回。发送失败则交还监听器，不改变原文或其他任务。"""
+    if not groups:
+        yield
+        return
+    selected = {}
+    with _lock:
+        _load_locked()
+        for g in groups:
+            doc_id = g["id"]
+            cfg = _configs.get(doc_id)
+            if not cfg or not cfg["enabled"]:
+                continue
+            rt = _runtime(doc_id)
+            if rt["dispatching"] or rt.get("sending"):
+                raise Problem("文档正在派发，请稍后再试")
+            _, stamp, text = _stat_read(doc_id)
+            if str(stamp) != g["base"]:
+                raise Problem("文档已更新，请重新选择内容再发送")
+            indices = selected.setdefault(doc_id, (text, set()))[1]
+            lines = _norm_lines(text)
+            for i in g["lines"]:
+                if not isinstance(i, int) or not 0 <= i < len(lines):
+                    raise Problem("文档选区已改变，请重新选择")
+                indices.add(i)
+        for doc_id in selected:
+            _runtime(doc_id)["sending"] = True
+    sent = False
+    try:
+        yield
+        sent = True
+    finally:
+        with _lock:
+            for doc_id, (text, indices) in selected.items():
+                cfg = _configs.get(doc_id)
+                rt = _runtime(doc_id)
+                rt["sending"] = False
+                if sent and cfg and cfg["enabled"]:
+                    indices.update(_sent_indices(cfg, text))
+                    cfg["manual"] = {"text": text, "lines": sorted(indices)}
+                    rt["pending_hash"] = ""
+                    rt["pending_items"] = []
+            if sent and selected:
+                try:
+                    _save_locked()
+                except OSError:
+                    # 消息已经送达，不能让客户端因记录失败而重发。
+                    traceback.print_exc()
+        _wake.set()
 
 
 def _step_one(doc_id):
@@ -480,12 +552,15 @@ def _step_one(doc_id):
         if not live_cfg or not live_cfg.get("enabled"):
             return
         rt = _runtime(doc_id)
+        if rt.get("sending") or rt["dispatching"]:
+            return
+        excluded = _sent_indices(live_cfg, cur_text)
         rt["session_busy"] = busy
 
         if busy:
             rt["was_busy"] = True
             if cur_hash != live_cfg["baseline_hash"]:
-                items = extract_changes(live_cfg["baseline_text"], cur_text)
+                items = extract_changes(live_cfg["baseline_text"], cur_text, excluded)
                 if items:
                     if cur_hash != rt["pending_hash"]:
                         rt["pending_hash"] = cur_hash
@@ -502,8 +577,9 @@ def _step_one(doc_id):
         if rt["was_busy"]:
             rt["was_busy"] = False
             if cur_hash != live_cfg["baseline_hash"]:
-                items_after = extract_changes(live_cfg["baseline_text"], cur_text)
+                items_after = extract_changes(live_cfg["baseline_text"], cur_text, excluded)
                 if not items_after:
+                    live_cfg.pop("manual", None)
                     live_cfg["baseline_text"] = cur_text
                     live_cfg["baseline_hash"] = cur_hash
                     live_cfg["baseline_mtime_ns"] = mtime_ns
@@ -516,6 +592,8 @@ def _step_one(doc_id):
 
         if not force_now:
             if mtime_ns == live_cfg["baseline_mtime_ns"] and cur_hash == live_cfg["baseline_hash"]:
+                if live_cfg.pop("manual", None):
+                    _save_locked()
                 if rt["pending_items"]:
                     _clear_pending(rt)
                 return
@@ -525,9 +603,10 @@ def _step_one(doc_id):
                     _clear_pending(rt)
                 _save_locked()
                 return
-            items = extract_changes(live_cfg["baseline_text"], cur_text)
+            items = extract_changes(live_cfg["baseline_text"], cur_text, excluded)
             if not items:
                 # 仅勾掉 [x]、空行或删减，不消耗任何 token，静默推进基线
+                live_cfg.pop("manual", None)
                 live_cfg["baseline_text"] = cur_text
                 live_cfg["baseline_hash"] = cur_hash
                 live_cfg["baseline_mtime_ns"] = mtime_ns
@@ -547,11 +626,15 @@ def _step_one(doc_id):
                 return
             full_recheck = False
         else:
-            items = extract_changes(live_cfg["baseline_text"], cur_text)
+            items = extract_changes(live_cfg["baseline_text"], cur_text, excluded)
             full_recheck = force_full or not items
+            if excluded and not items:
+                _clear_pending(rt)
+                return
             if full_recheck and not items:
                 items = extract_uncompleted(cur_text)
                 if not items:
+                    live_cfg.pop("manual", None)
                     live_cfg["baseline_text"] = cur_text
                     live_cfg["baseline_hash"] = cur_hash
                     live_cfg["baseline_mtime_ns"] = mtime_ns
@@ -569,6 +652,7 @@ def _step_one(doc_id):
             str(p),
             items,
             diff_mode=live_cfg["diff_mode"],
+            selected_only=bool(excluded),
             full_recheck=full_recheck,
             tick=live_cfg["tick"],
             custom_prompt=live_cfg.get("prompt") or "",
@@ -592,6 +676,7 @@ def _step_one(doc_id):
                 live_cfg["last_error"] = err
                 live_cfg["fail_count"] = int(live_cfg.get("fail_count") or 0) + 1
                 # 推进基线防止无限重试同一改动；下次编辑或点“重试”再触发
+                live_cfg.pop("manual", None)
                 live_cfg["baseline_text"] = snap_text
                 live_cfg["baseline_hash"] = snap_hash
                 live_cfg["baseline_mtime_ns"] = snap_mtime
@@ -609,6 +694,7 @@ def _step_one(doc_id):
         if live_cfg:
             if new_sid:
                 live_cfg["sid"] = new_sid
+            live_cfg.pop("manual", None)
             live_cfg["baseline_text"] = snap_text
             live_cfg["baseline_hash"] = snap_hash
             live_cfg["baseline_mtime_ns"] = snap_mtime

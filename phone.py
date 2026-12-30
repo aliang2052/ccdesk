@@ -1542,7 +1542,7 @@ def _force_close(sock):
 VIEW = frozenset(("/", "/vendor/xterm.js", "/vendor/xterm.css", "/vendor/addon-fit.js",
                   "/vendor/addon-unicode11.js", "/api/list", "/api/chat", "/api/tasks",
                   "/api/term", "/api/search", "/api/agents", "/api/doc", "/api/doc-image",
-                  "/api/image", "/api/version", "/api/app/relay", "/api/app/update", "/api/app/apk"))
+                  "/api/image", "/api/version", "/api/changelog", "/api/app/relay", "/api/app/update", "/api/app/apk"))
 
 
 def _lan_source(ip):
