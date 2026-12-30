@@ -665,11 +665,12 @@ def resolve_model(mid, eff=""):
     return mid
 
 
-def args(sid, skip, text="", model="", effort="", look=False):
+def args(sid, skip, text="", model="", effort="", look=False, extra_dir=""):
     """标准启动参数；换命令、加代理由 agents.argv 按设置处理。look：侧聊只看不改，传路径时放行主对话目录。"""
     cli_model = resolve_model(model, effort)
     perm = ["--mode", "plan", *(["--add-dir", os.path.dirname(look)] if isinstance(look, str) else [])] if look else (["--dangerously-skip-permissions"] if skip else [])
-    return ["agy", *perm,
+    dirs = ["--add-dir", extra_dir] if extra_dir else []
+    return ["agy", *perm, *dirs,
             *(["--model", cli_model] if cli_model else []),
             *(["--effort", effort] if effort else []),
             *(["--resume", sid] if sid else []), *(["--prompt-interactive=" + text] if text else [])]
@@ -754,6 +755,11 @@ def activity(seen):
 def status(sid):
     i = index().get(sid) or {}
     return "waiting" if i.get("has_waiting_steps") else "busy" if "RUNNING" in (i.get("status") or "") else "idle"
+
+
+def turns(sid):
+    i = index().get(sid) or {}
+    return int(i.get("step_count") or 0)
 
 
 def files(sid):

@@ -804,27 +804,50 @@ def running(strict=False, *, sid=None, cached=False):
                     dirs[pid] = line[1:]
         states = dict(query("thread_history", "select thread_id, status from thread_turns where (thread_id, rollout_ordinal) in"
                             " (select thread_id, max(rollout_ordinal) from thread_turns where thread_id in (%s) group by 1)" % ",".join("?" * len(holder)), tuple(holder)))
+        web_named, web_pids = {}, set()
+        term_mod = sys.modules.get("term")
+        if term_mod and hasattr(term_mod, "alive"):
+            for t in term_mod.alive():
+                if getattr(t, "kind", "") != "codex":
+                    continue
+                wp = str(getattr(getattr(t, "proc", None), "pid", "") or "")
+                if not wp:
+                    continue
+                web_pids.add(wp)
+                if getattr(t, "known", False) and getattr(t, "sid", ""):
+                    web_named[t.sid] = wp
         named = {sid: p for sid in holder for p, v in tuis.items() if sid in v[1]}
+        for sid, wp in web_named.items():
+            if sid in holder and wp in tuis:
+                named[sid] = wp
+        claimed = set(named.values()) | web_pids
+        here_map, daemon_sids = {}, set()
+        for sid, p in holder.items():
+            tty, cmd = procs.get(p, ("??", ""))
+            if tty == "??" and "ChatGPT.app" not in cmd and "Codex.app" not in cmd and not re.search(r"(?:^|\s)exec(?:\s|$)", cmd):
+                daemon_sids.add(sid)
+                here_map[sid] = (exists(sid) or (0, ""))[1]
         result = {}
         for sid, p in holder.items():
             tty, cmd = procs.get(p, ("??", ""))
             near = []
             app = "ChatGPT.app" in cmd or "Codex.app" in cmd
             is_exec = bool(re.search(r"(?:^|\s)exec(?:\s|$)", cmd))
+            daemon_held = sid in daemon_sids
             owner_pid = p
-            if tty == "??" and not app and not is_exec:
-                here = (exists(sid) or (0, ""))[1]
-                free = [q for q in tuis if q not in named.values() and dirs.get(q) == here]
-                rivals = [x for x in holder if x not in named and (exists(x) or (0, ""))[1] == here]
+            if daemon_held:
+                here = here_map.get(sid, "")
+                free = [q for q in tuis if q not in claimed and dirs.get(q) == here]
+                rivals = [x for x in daemon_sids if x not in named and here_map.get(x, "") == here]
                 if sid not in named and not free:
-                    continue  # 终端已关，只是后台服务还没放开锁
+                    continue  # 终端已关（或同目录仅剩网页已接管的进程），只是后台服务还没放开锁
                 q = named.get(sid) or (free[0] if len(free) == 1 and len(rivals) == 1 else None)
                 tty = tuis[q][0] if q else "??"
                 if q:
                     owner_pid = q
                 near = [] if sid in named else [tuis[x][0] for x in free]  # 只是目录对得上，要看过画面才能确定
             st = "busy" if is_exec or states.get(sid) == "inProgress" else "idle"
-            result[sid] = {"tty": tty, "near": near, "app": app, "status": st, "name": "", "pid": int(owner_pid)}
+            result[sid] = {"tty": tty, "near": near, "app": app, "exec": is_exec, "daemon": daemon_held, "status": st, "name": "", "pid": int(owner_pid)}
         return result
     except (OSError, sqlite3.Error, subprocess.TimeoutExpired, RuntimeError):
         if strict:
@@ -837,14 +860,16 @@ def command(sid, skip, first="", images=(), model="", effort=""):
     return shlex.join(args(sid, skip, "", images, model=model, effort=effort)) + (" -- " + first if first else "")
 
 
-def args(sid, skip, text="", images=(), model="", effort="", look=False):
-    """look：只看不改（侧聊用），放进只读沙箱，也不逐个来问。"""
+def args(sid, skip, text="", images=(), model="", effort="", look=False, cd=""):
+    """look：只看不改（侧聊用），放进只读沙箱，也不逐个来问。cd：切换工作目录。"""
     pics = [x for p in images for x in ("-i", p)]
     extra = []
     if model:
         extra += ["-m", model]
     if effort:
         extra += ["-c", f'model_reasoning_effort="{effort}"']
+    if cd:
+        extra += ["-C", cd]
     perm = ["-s", "read-only", "-a", "never"] if look else (["--dangerously-bypass-approvals-and-sandbox"] if skip else [])
     return ["codex", *(["resume", sid] if sid else []), *extra, *perm, *pics, *(["--", text] if text else [])]
 

@@ -882,13 +882,18 @@ class Term:
         self.put(b" ")
 
     def _clean(self, more=0):
-        """清空输入框。more：里面可能有的字数，agy 有多行时 Ctrl+U 只清一行，后面的要往后删。"""
+        """清空输入框。agy 不要按新消息长度狂发几百个 Delete，避免把 TUI 输入队列堵死吞掉回车。"""
         if self.kind == "pi":
             self.put(b"\x05" + b"\x15\x7f" * 30)
         elif self.kind == "dsh":
             self.put(b"\x05\x15")
         elif agents.family(self.kind) == "claude":
             self.put(b"\x1b[101;5u" + b"\x1b[117;5u" * 300)
+        elif self.kind == "agy":
+            if self.typed:
+                self.put(b"\x05" + b"\x15" * 16 + b"\x1b[3~" * min(max(more, 0), 40))
+            else:
+                self.put(b"\x05" + b"\x15" * 4)
         else:
             self.put(b"\x05" + b"\x15" * 60 + b"\x1b[3~" * more)
 
@@ -898,6 +903,7 @@ class Term:
         if re.search(r"(^|\s)@\S*$|\\$", text):
             text += " "  # 结尾是 @文件 或反斜杠时，直接回车会变成选补全或换行
         with self.typing:
+            before_status = self.info().get("status")
             # 先清掉输入框里的残留：中断后 Claude 会把上一句放回去，不清就会和新的一句连在一起
             # （Ctrl+E 一次、Ctrl+U 多次；要用转义写法，连着的原始控制字符会被当成文字丢掉）
             if self.kind in ("pi", "dsh"):
@@ -907,7 +913,7 @@ class Term:
                 time.sleep(0.15)
                 self.put(b"\r")
             else:
-                self._clean(len(text) + 50 if self.kind == "agy" else 0)
+                self._clean(40 if self.kind == "agy" else 0)
                 time.sleep(0.1)
                 command = text.startswith("/")  # 命令必须在最前面，图片放后面
                 for path in () if command else images:
@@ -919,17 +925,33 @@ class Term:
                     self.put(b" ")
                     for path in images:
                         self.attach(path)
-                time.sleep(0.4 if self.kind == "codex" else 0.15)  # Codex 会把紧跟着的回车当成粘贴里的换行
+                # Codex 和 agy 收到长段多行文字后需要多等片刻，避免紧跟着的回车被当成粘贴换行吞掉
+                wait_enter = 0.45 if self.kind == "agy" and len(text) > 120 else (0.4 if self.kind == "codex" else 0.15)
+                time.sleep(wait_enter)
                 now = self.turns()
                 self.put(b"\r")
-                if self.kind == "codex":
-                    # 窗口大小刚变过时 Codex 会吞掉一个回车：确认它真的开始了，没有就补一个；忙的时候不补，免得替人点了确认
-                    for _ in range(8):
+                if self.kind in ("codex", "agy") and before_status != "busy":
+                    # 窗口大小变化或长文本渲染时 Codex/agy 可能吞掉回车：确认真的开始了，没开始就补回车（agy 必要时补一次重绘）
+                    def _started():
+                        return self.turns() != now or tools[self.kind].status(self.sid) in ("busy", "waiting")
+                    for _ in range(10):
                         time.sleep(0.2)
-                        if self.turns() != now or tools["codex"].status(self.sid) == "busy":
+                        if _started():
                             break
                     else:
                         self.put(b"\r")
+                        if self.kind == "agy":
+                            for _ in range(8):
+                                time.sleep(0.2)
+                                if _started():
+                                    break
+                            else:
+                                c, r = self.size
+                                self.resize(c, max(5, r - 1))
+                                time.sleep(0.08)
+                                self.resize(c, r)
+                                time.sleep(0.12)
+                                self.put(b"\r")
         old_typed = self.typed
         self.typed = False
         self.keyed = time.time()
@@ -962,7 +984,11 @@ class Term:
         threading.Thread(target=run, daemon=True).start()
 
     def turns(self):
-        return tools["codex"].turns(self.sid) if self.kind == "codex" else 0
+        if self.kind == "codex":
+            return tools["codex"].turns(self.sid)
+        if self.kind == "agy":
+            return tools["agy"].turns(self.sid)
+        return 0
 
     def resize(self, cols, rows):
         if self.kid is not None:

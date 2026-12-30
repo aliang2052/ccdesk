@@ -11,6 +11,7 @@ from urllib.parse import parse_qs, unquote, urlparse
 import agents
 import agy
 import asks
+import autodoc
 import branch
 import choices
 import codex
@@ -54,6 +55,70 @@ clean_env()
 WIN = sys.platform == "win32"
 HERE = Path(__file__).resolve().parent
 HOME = Path.home()
+
+
+def _read_app_version():
+    try:
+        v = (HERE / "VERSION").read_text(encoding="utf-8").strip()
+        if v:
+            return v
+    except OSError:
+        pass
+    return "0.3.0"
+
+
+APP_VERSION = _read_app_version()
+
+
+def _read_changelog():
+    """解析根目录 CHANGELOG.md，返回按版本分组的更新条目（重要在前、小的在后）。"""
+    path = HERE / "CHANGELOG.md"
+    try:
+        text = path.read_text(encoding="utf-8")
+    except OSError:
+        return []
+    entries, cur = [], None
+    for raw in text.splitlines():
+        line = raw.strip()
+        if not line:
+            continue
+        m = re.match(r"^##\s+v?([^\s(]+)(?:\s*\(([^)]+)\))?", line)
+        if m:
+            cur = {"version": m.group(1).strip(), "date": (m.group(2) or "").strip(), "items": []}
+            entries.append(cur)
+            continue
+        if cur is not None:
+            mi = re.match(r"^(?:\d+[.)、]\s*|[-*]\s+)(.+)$", line)
+            if mi:
+                cur["items"].append(mi.group(1).strip())
+    return [e for e in entries if e["items"]]
+
+
+def _android_update_info():
+    """读取本机最新 Android App 版本与安装包信息，供手机端“检查更新”查询。"""
+    gradle = HERE / "dev/android/app/build.gradle.kts"
+    apk = HERE / "dev/android/app/build/outputs/apk/release/app-release.apk"
+    ver_code, ver_name = 0, ""
+    try:
+        txt = gradle.read_text(encoding="utf-8", errors="replace")
+        mc = re.search(r"versionCode\s*=\s*(\d+)", txt)
+        mn = re.search(r'versionName\s*=\s*"([^"]+)"', txt)
+        if mc:
+            ver_code = int(mc.group(1))
+        if mn:
+            ver_name = mn.group(1).strip()
+    except OSError:
+        pass
+    apk_ready = apk.is_file()
+    apk_size = apk.stat().st_size if apk_ready else 0
+    return {
+        "server_version": APP_VERSION,
+        "version_code": ver_code,
+        "version_name": ver_name,
+        "apk_ready": apk_ready,
+        "apk_size": apk_size,
+        "download_url": "/api/app/apk" if apk_ready else "",
+    }
 PROJECTS = HOME / ".claude/projects"
 RUNNING = HOME / ".claude/sessions"
 CACHE = HERE / "cache.json"
@@ -609,8 +674,230 @@ def model_now(sid, s):
     return new or now
 
 
+_UNSET = object()
+
+
+def _cwd_override(sid, mark=_UNSET):
+    """返回用户在 marks.json 中为对话指定的目录覆盖（已展开 ~）；未设置返回空串。"""
+    if mark is _UNSET:
+        if not isinstance(sid, str) or not UUID.fullmatch(sid):
+            return ""
+        try:
+            mark = marks().get(sid)
+        except Fail:
+            mark = None
+    ov = (mark or {}).get("cwd") if isinstance(mark, dict) else ""
+    return os.path.expanduser(ov.strip()) if isinstance(ov, str) and ov.strip() else ""
+
+
+def _set_cwd_mark(sid, dest):
+    """在 marks.json 中写入或清除目录覆盖（dest 为空则清除）。"""
+    with mark_lock:
+        all_marks = marks()
+        m = dict(all_marks.get(sid) or {})
+        if dest:
+            m["cwd"] = dest
+        else:
+            m.pop("cwd", None)
+        if m:
+            all_marks[sid] = m
+        else:
+            all_marks.pop(sid, None)
+        write_marks(all_marks)
+
+
+def _rewrite_jsonl_cwd(src, dst, dest, match_fn):
+    """安全改写 JSONL 中匹配的顶层 cwd 字段，写入目标文件并保留原修改时间。返回修改的行数。"""
+    st = src.stat()
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp_name = tempfile.mkstemp(prefix=".ccdesk-move-", suffix=".tmp", dir=str(dst.parent))
+    tmp = Path(tmp_name)
+    changed = 0
+    try:
+        with os.fdopen(fd, "wb") as out, src.open("rb") as inp:
+            for idx, raw in enumerate(inp):
+                wrote = False
+                if b'"cwd"' in raw:
+                    try:
+                        d = json.loads(raw.decode("utf-8"))
+                        if isinstance(d, dict) and match_fn(idx, d):
+                            d["cwd"] = dest
+                            nl = b"\n" if raw.endswith(b"\n") else b""
+                            out.write(json.dumps(d, ensure_ascii=False, separators=(",", ":")).encode("utf-8") + nl)
+                            changed += 1
+                            wrote = True
+                    except (UnicodeDecodeError, ValueError):
+                        pass
+                if not wrote:
+                    out.write(raw)
+        try:
+            os.utime(tmp, ns=(st.st_atime_ns, st.st_mtime_ns))
+        except OSError:
+            pass
+        os.replace(tmp, dst)
+    except Exception:
+        try:
+            tmp.unlink()
+        except OSError:
+            pass
+        raise
+    return changed
+
+
+def move_chat(sid, target_dir):
+    """将对话移动到目标目录：Claude 与 pi 原生搬移会话文件并更新 cwd；Codex / agy / dsh 记录目录覆盖并在恢复时切换到新目录。"""
+    if tasks.is_subagent_id(sid):
+        raise Fail("子 Agent 只读，不能移动目录")
+    if not isinstance(sid, str) or not UUID.fullmatch(sid):
+        raise Fail("对话编号无效")
+    if (TRASH / sid).exists():
+        raise Fail("请先从废纸篓恢复这个对话再移动")
+    if side.of(sid):
+        raise Fail("侧聊跟随主对话，请移动主对话")
+    if not isinstance(target_dir, str) or not target_dir.strip():
+        raise Fail("请选择目标目录")
+    dest = os.path.abspath(os.path.expanduser(target_dir.strip()))
+    if len(dest) > 1:
+        dest = dest.rstrip("/")
+    if not os.path.isdir(dest):
+        raise Fail("目标目录不存在：" + target_dir.strip())
+    short_dest = dest.replace(str(HOME), "~", 1)
+
+    with start_lock:
+        t = term.of(sid)
+        if t:
+            st = t.info().get("status")
+            if t.opening or st in ("busy", "waiting"):
+                raise Fail("对话正在运行中，请等它说完或先停止再移动")
+            try:
+                t.stop()
+            except OSError:
+                pass
+
+        # 识别对话来源与当前原生目录
+        kind = ""
+        native_cwd = ""
+        src_path = None
+        if is_codex_id(sid):
+            kind = "codex"
+            if codex.running().get(sid):
+                raise Fail("这个 Codex 对话正在运行中，请先结束后再移动")
+            archived, native_cwd = codex.exists(sid)
+            if archived:
+                raise Fail("这个对话已归档，请先恢复")
+        else:
+            with lock:
+                scan()
+                hit = next(((k, dict(s)) for k, s in cache.items() if Path(k).stem == sid), None)
+                if hit:
+                    src_path = Path(hit[0])
+                    kind = claude_agent_of(hit[0]) or "claude"
+                    native_cwd = project_dir(hit[0], hit[1])
+                elif sid in pi_cache:
+                    kind = "pi"
+                    src_path = pi.path_of(sid)
+                    native_cwd = project_dir("", pi_cache[sid])
+                elif sid in dsh_cache:
+                    kind = "dsh"
+                    native_cwd = project_dir("", dsh_cache[sid])
+                elif sid in agy_cache:
+                    kind = "agy"
+                    s = agy.finish(sid, agy_cache[sid], agy.index().get(sid) or {})
+                    native_cwd = project_dir("", s)
+        if not kind:
+            raise Fail("找不到这个对话，可能已被清理")
+
+        # 检查外部终端是否正在运行
+        ext_run = (running() if agents.family(kind) == "claude" else
+                   pi.running() if kind == "pi" else
+                   dsh.running() if kind == "dsh" else
+                   agy.running() if kind == "agy" else {}).get(sid)
+        if ext_run:
+            raise Fail("这个对话正在终端里运行，请先结束后再移动")
+        if kind == "dsh" and dsh.is_locked(sid):
+            raise Fail("这个对话正在 DeepSeek Harness 里打开，请先关闭后再移动")
+
+        old_cwd = _cwd_override(sid) or native_cwd
+        short_old = old_cwd.replace(str(HOME), "~", 1) if old_cwd else ""
+        if old_cwd and os.path.isdir(old_cwd) and os.path.realpath(old_cwd) == os.path.realpath(dest):
+            return {"ok": True, "same": True, "id": sid, "cwd": short_dest, "old": short_old, "message": "对话已经在这个目录里了"}
+
+        native_moved = False
+        if agents.family(kind) == "claude":
+            if not src_path or not src_path.is_file():
+                raise Fail("找不到对话记录文件")
+            old_folder = src_path.parent.name
+            new_folder = re.sub(r"[^a-zA-Z0-9]", "-", dest)
+            dst_dir = src_path.parent.parent / new_folder
+            dst_file = dst_dir / src_path.name
+            same_file = dst_file.exists() and os.path.samefile(src_path, dst_file)
+            if dst_file.exists() and not same_file:
+                raise Fail("目标目录中已存在同编号对话")
+            old_real = os.path.realpath(native_cwd) if native_cwd and os.path.exists(native_cwd) else native_cwd
+            def _match_claude(_idx, d):
+                c = d.get("cwd")
+                if not isinstance(c, str) or not c:
+                    return False
+                if c == native_cwd or re.sub(r"[^a-zA-Z0-9]", "-", c) == old_folder:
+                    return True
+                return bool(old_real and os.path.exists(c) and os.path.realpath(c) == old_real)
+            changed = _rewrite_jsonl_cwd(src_path, dst_file, dest, _match_claude)
+            if not same_file:
+                try:
+                    src_path.unlink()
+                except OSError:
+                    pass
+                src_sub = src_path.with_suffix("")
+                dst_sub = dst_dir / src_sub.name
+                if src_sub.is_dir() and not dst_sub.exists():
+                    shutil.move(str(src_sub), str(dst_sub))
+                try:
+                    src_path.parent.rmdir()
+                except OSError:
+                    pass
+            _set_cwd_mark(sid, "" if changed else dest)
+            with lock:
+                cache.pop(str(src_path), None)
+                cache.pop(str(dst_file), None)
+                scan()
+            native_moved = True
+        elif kind == "pi":
+            if not src_path or not src_path.is_file():
+                raise Fail("找不到 pi 对话记录文件")
+            new_folder = "--" + re.sub(r"[/\\:]", "-", dest.lstrip("/\\")) + "--"
+            dst_dir = pi._sessions_dir() / new_folder
+            dst_file = dst_dir / src_path.name
+            same_file = dst_file.exists() and os.path.samefile(src_path, dst_file)
+            if dst_file.exists() and not same_file:
+                raise Fail("目标目录中已存在同编号对话")
+            changed = _rewrite_jsonl_cwd(src_path, dst_file, dest, lambda idx, d: idx == 0 and d.get("type") == "session")
+            if not same_file:
+                try:
+                    src_path.unlink()
+                except OSError:
+                    pass
+                try:
+                    src_path.parent.rmdir()
+                except OSError:
+                    pass
+            _set_cwd_mark(sid, "" if changed else dest)
+            with lock:
+                pi_cache.pop(sid, None)
+                scan_pi()
+            native_moved = True
+        else:
+            same_native = bool(native_cwd and os.path.exists(native_cwd) and os.path.realpath(native_cwd) == os.path.realpath(dest))
+            _set_cwd_mark(sid, "" if same_native else dest)
+
+        side.retarget(sid, dest)
+        with _list_lock:
+            _list_last.clear()
+        label = Path(dest).name or dest
+        return {"ok": True, "id": sid, "cwd": short_dest, "old": short_old, "native": native_moved, "message": f"已移动到「{label}」"}
+
+
 def make_row(path, s, run=None, kind="claude", sid=None, mark=None):
-    cwd = project_dir(path, s)
+    cwd = _cwd_override(sid, mark) or project_dir(path, s)
     name = (mark or {}).get("name") or ""
     title = name or s["custom"] or (run or {}).get("name") or s["title"] or plain(s["first"])[:40] or "（无标题）"
     return {"id": sid or Path(path).stem, "kind": kind, "title": title, "named": bool(name), "cwd": osapi.win_short(cwd, str(HOME)) if WIN else cwd.replace(str(HOME), "~", 1),
@@ -1038,8 +1325,10 @@ def listing(query, auto=False, keep=None, doc_query=""):
     branches_list.sort(key=lambda x: x["time"])
     places_list = disk.places()
     repo_dirs = [r["cwd"] for r in rows if r.get("cwd")] + [r["cwd"] for r in trash if r.get("cwd")] + [x["path"] for x in places_list if x.get("path")]
+    auto_map = autodoc.summaries()
+    docs_list = [dict(x, auto=auto_map.get(x["id"])) for x in docs.listing(doc_query, doc_used)]
     return {"rows": rows, "trash": trash, "live": live_list, "lost": lost_list, "unread": unread_out, "web": len(web), "shells": [{"id": t.sid, "cwd": disk.short(t.cwd)} for t in term.open_shells()],
-            "docs": docs.listing(doc_query, doc_used), "doc_folders": docs.folders(), "models": usage.models(),
+            "docs": docs_list, "doc_folders": docs.folders(), "models": usage.models(),
             "codex_models": codex.models(), "agy_models": agy.models(), "claude_efforts": list(CLAUDE_EFFORTS), "agy_efforts": list(agy.EFFORTS),
             "choices": choices.public(),
             "pi_models": pi.models(), "dsh_models": dsh.models(), "agents": agents.public(), "latest": latest(items, others, codex_items, pi_items, dsh_items),
@@ -1962,23 +2251,32 @@ def act_codex(sid, action, skip, model="", effort=""):
         osapi.open_terminal(agents.argv("codex", codex.args(sid if action == "open" else None, skip, model=model, effort=effort)), cwd, env=agents.proxy_env("codex"))
         return "已在新终端继续对话" if action == "open" else "已新开对话"
     if action == "open" and run:
-        if run["app"]:
+        if run.get("app"):
             subprocess.run(["open", "codex://threads/" + sid], timeout=20)
             return "已在 ChatGPT App 里打开"
-        tty = codex_tty(sid, run)
-        if tty != "??" and osa(JUMP, "/dev/" + tty) == "ok":
-            return "已跳转到终端"
-        raise Fail("这个对话正在运行，但分不清是哪个终端窗口（同一目录开了多个 Codex，或在后台运行），请手动切换")
-    archived, cwd = codex.exists(sid)
+        if run.get("exec"):
+            raise Fail("这个对话正在后台命令（codex exec）里运行，没有终端窗口可跳转")
+        tty, state = codex_probe(sid, run)
+        if state == "gone" and run.get("daemon") and run.get("status") != "busy":
+            run = None
+        else:
+            if tty != "??" and osa(JUMP, "/dev/" + tty) == "ok":
+                return "已跳转到终端"
+            if state == "other":
+                raise Fail("这个对话正在其他终端或编辑器里运行，无法自动跳转，请手动切换")
+            raise Fail("这个对话正在运行，但分不清是哪个终端窗口（同一目录开了多个 Codex，或在后台运行），请手动切换")
+    archived, native_cwd = codex.exists(sid)
     if archived:
         raise Fail("这个对话已归档，请先恢复")
-    if not os.path.isdir(cwd):
-        raise Fail("原目录已不存在：" + cwd)
+    ov = _cwd_override(sid)
+    cwd = ov or native_cwd
+    if not cwd or not os.path.isdir(cwd):
+        raise Fail("原目录已不存在：" + (cwd or "未知"))
     use_model = wanted.get(sid, "") if action == "open" else model
     use_effort = wanted_effort.get(sid, "") if action == "open" else effort
     check_codex_model(use_model)
     check_codex_effort(use_effort)
-    osa(OPEN, "cd " + shlex.quote(cwd) + " && " + shlex.join(agents.argv("codex", codex.args(sid if action == "open" else None, skip, model=use_model, effort=use_effort))))
+    osa(OPEN, "cd " + shlex.quote(cwd) + " && " + shlex.join(agents.argv("codex", codex.args(sid if action == "open" else None, skip, model=use_model, effort=use_effort, cd=cwd if (action == "open" and ov) else ""))))
     if action == "open":
         wanted.pop(sid, None)
         wanted_effort.pop(sid, None)
@@ -2482,23 +2780,44 @@ def asking(dev):
 
 
 def shows(sid, seen):
-    """这个终端画面里是不是这个 Codex 对话：找它最后一句提问，或最后回复的结尾几行。"""
+    """这个终端画面里是不是这个 Codex 对话：找它最后两句提问或最后回复的结尾几行。"""
+    if not seen or not seen.startswith("ok"):
+        return False
     flat = lambda s: re.sub(r"[\W_]+", "", s)
     with chat_lock:
         blocks = [dict(b) for b in get_chat(sid, True, None).blocks]
-    said = next((b["text"] for b in reversed(blocks) if b["k"] == "user"), "")
-    reply = next((b["text"] for b in reversed(blocks) if b["k"] == "text"), "")
-    marks = [flat(said)[:20]] + [flat(x)[-20:] for x in [x for x in reply.splitlines() if x.strip()][-4:]]
-    seen = flat(seen)
+    users = [b["text"] for b in reversed(blocks) if b["k"] == "user" and b.get("text")][:2]
+    replies = [b["text"] for b in reversed(blocks) if b["k"] == "text" and b.get("text")][:2]
+    marks = [flat(u)[:20] for u in users]
+    for r in replies:
+        marks += [flat(x)[-20:] for x in [x for x in r.splitlines() if x.strip()][-4:]]
+    seen = flat(seen[2:])
     return any(len(m) >= 4 and m in seen for m in marks)
+
+
+def codex_probe(sid, run):
+    """判断 Codex 外部终端归属，返回 (tty, state)：ok / gone / other / ambig。"""
+    near = run.get("near") or []
+    if not near:
+        tty = run.get("tty") or "??"
+        return (tty, "ok" if tty != "??" else "ambig")
+    views = [(x, osa(LOOK, "/dev/" + x)) for x in near]
+    hits = [x for x, s in views if s.startswith("ok") and shows(sid, s)]
+    if len(hits) == 1:
+        return (hits[0], "ok")
+    if len(hits) > 1:
+        return ("??", "ambig")
+    unseen = [x for x, s in views if not s.startswith("ok")]
+    if not unseen:
+        return ("??", "gone")
+    if len(unseen) == len(views):
+        return ("??", "other")
+    return ("??", "ambig")
 
 
 def codex_tty(sid, run):
     """对话开在哪个终端窗口。命令行里带着编号的直接认；否则逐个看画面，只有一个对得上才算。"""
-    if not run["near"]:
-        return run["tty"]
-    hits = [x for x in run["near"] if shows(sid, osa(LOOK, "/dev/" + x))]
-    return hits[0] if len(hits) == 1 else "??"
+    return codex_probe(sid, run)[0]
 
 
 def unsent(seen, text):
@@ -2536,10 +2855,18 @@ def say_tty(sid, kind, run, text, images):
         raise Fail("Windows 暂不支持直接向外部终端发送内容，请到外部终端继续")
     if run.get("app"):
         raise Fail("这个对话正在 ChatGPT App 里开着，请在那边继续")
+    if run.get("exec"):
+        raise Fail("这个对话正在后台命令（codex exec）里运行，暂不能插话，请等它跑完后再继续")
     if run["status"] == "waiting":
         raise Fail("它正在等你确认，请点“跳转”到终端里处理")
-    tty = codex_tty(sid, run) if kind == "codex" else run["tty"]
+    state = "ok"
+    if kind == "codex":
+        tty, state = codex_probe(sid, run)
+    else:
+        tty = run["tty"]
     if tty == "??":
+        if state == "other":
+            raise Fail("这个对话正在其他终端或编辑器里运行，无法直接送入，请到对应窗口继续")
         raise Fail("这个对话正在运行，但分不清是哪个终端窗口，请到终端里继续")
     dev = "/dev/" + tty
     if agents.family(kind) != "claude":  # 非 Claude 的状态里看不出在等确认；这时送一个回车过去等于替你点了同意，所以先看一眼画面
@@ -2567,17 +2894,9 @@ def say_other(sid, kind, text, skip, images, raw_text=None, files_meta=None):
         status = t.info().get("status")
         if status == "waiting":
             raise Fail("它正在等你确认，请先在终端画面里处理")
-        if not status:
+        if not status or t.opening:
             raise Fail("它还没准备好，请看终端画面")
-        if status == "busy" or t.opening:
-            qid = str(uuid.uuid4())
-            item = {"qid": qid, "text": raw_text if raw_text is not None else text, "send_text": text,
-                    "images": list(images), "files": files_meta or [], "skip": bool(skip), "at": int(time.time() * 1000)}
-            with _q_lock:
-                _msg_queue.setdefault(sid, []).append(item)
-                _ensure_queue_worker(sid)
-            return {"id": sid, "queued": True, "qid": qid}
-        if want or want_eff:
+        if status != "busy" and (want or want_eff):
             can_swap(t)
             t.stop()
             t = None
@@ -2596,30 +2915,41 @@ def say_other(sid, kind, text, skip, images, raw_text=None, files_meta=None):
     else:
         run = (codex if kind == "codex" else pi if kind == "pi" else dsh if kind == "dsh" else agy).running().get(sid)
     if run:
-        say_tty(sid, kind, run, text, images)
-        drop_lost(sid)
-        unread.clear(sid)
-        return {"id": sid}
+        if kind == "codex" and run.get("daemon") and run.get("near") and run.get("status") != "busy":
+            tty, state = codex_probe(sid, run)
+            if state == "gone":
+                run = None  # 候选终端里都不是它，只是后台 daemon 残留锁，回网页接续
+            elif state == "ok":
+                run = dict(run, tty=tty, near=[])
+            elif state == "other":
+                raise Fail("这个对话正在其他终端或编辑器里运行，无法直接送入，请到对应窗口继续")
+        if run:
+            say_tty(sid, kind, run, text, images)
+            drop_lost(sid)
+            unread.clear(sid)
+            return {"id": sid}
     is_slash = text.strip().startswith("/") and kind in ("codex", "agy", "pi")
     is_side = bool(side.of(sid))
+    ov = _cwd_override(sid)
     if kind == "codex":
-        archived, cwd = codex.exists(sid)
+        archived, native_cwd = codex.exists(sid)
         if archived:
             raise Fail("这个对话已归档，请先恢复")
+        cwd = ov or native_cwd
         use_model = wanted.pop(sid, "")
         use_eff = wanted_effort.pop(sid, "")
         if use_model:
             swapped[sid] = ((codex.scan(blank).get(sid) or {}).get("model") or "", use_model)
         if use_model or use_eff:
             codex.set_live(sid, model=use_model, effort=use_eff)
-        args = agents.argv("codex", codex.keep_daemon(codex.args(sid, skip, "" if is_slash else text, () if is_slash else images, model=use_model, effort=use_eff, look=is_side)))
+        args = agents.argv("codex", codex.keep_daemon(codex.args(sid, skip, "" if is_slash else text, () if is_slash else images, model=use_model, effort=use_eff, look=is_side, cd=cwd if ov else "")))
     elif kind == "pi":
         with lock:
             scan()
             s = dict(pi_cache.get(sid) or {})
         if not s:
             raise Fail("找不到这个 pi 对话，可能已被清理")
-        cwd = project_dir("", s)
+        cwd = ov or project_dir("", s)
         want = wanted.pop(sid, "")
         if want:
             swapped[sid] = (s.get("model") or "", want)
@@ -2632,7 +2962,7 @@ def say_other(sid, kind, text, skip, images, raw_text=None, files_meta=None):
             s = dict(dsh_cache.get(sid) or {})
         if not s:
             raise Fail("找不到这个 DeepSeek Harness 对话，可能已被清理")
-        cwd = project_dir("", s)
+        cwd = ov or project_dir("", s)
         want = wanted.pop(sid, "")
         if want:
             swapped[sid] = (s.get("model") or "", want)
@@ -2641,12 +2971,12 @@ def say_other(sid, kind, text, skip, images, raw_text=None, files_meta=None):
         s = agy_cache.get(sid) and agy.finish(sid, agy_cache[sid], agy.index().get(sid) or {})
         if not s:
             raise Fail("这个对话刚开始，记录还没写好，稍等一下再发")
-        cwd = project_dir("", s)
+        cwd = ov or project_dir("", s)
         use_model = wanted.pop(sid, "")
         use_eff = wanted_effort.pop(sid, "")
         if use_model:
             swapped[sid] = (s.get("model") or "", use_model)
-        args = agents.argv("agy", agy.args(sid, skip, "" if is_slash else with_paths(text, images), model=use_model, effort=use_eff, look=is_side))
+        args = agents.argv("agy", agy.args(sid, skip, "" if is_slash else with_paths(text, images), model=use_model, effort=use_eff, look=is_side, extra_dir=cwd if ov else ""))
     if not cwd or not os.path.isdir(cwd):
         raise Fail("原目录已不存在：" + (cwd or "未知"))
     t_new = web_start(sid, cwd, args, kind)
@@ -2754,7 +3084,7 @@ def say(sid, text, skip, files=None, raw_text=None, files_meta=None):
                 return {"id": sid}
             with lock:
                 scan()
-                cwd = project_dir(path, cache.get(path) or blank())
+                cwd = _cwd_override(aside["parent"] if fork else sid) or project_dir(path, cache.get(path) or blank())
             if not cwd or not os.path.isdir(cwd):
                 raise Fail("原目录已不存在：" + (cwd or "未知"))
             if run:
@@ -2776,14 +3106,6 @@ def say(sid, text, skip, files=None, raw_text=None, files_meta=None):
         raise Fail(f"{who} 正在等你确认，请先在终端画面里处理")
     if not status or t.opening:
         raise Fail(f"{who} 还没准备好，请看终端画面")
-    if status == "busy":
-        qid = str(uuid.uuid4())
-        item = {"qid": qid, "text": raw_text if raw_text is not None else text, "send_text": text,
-                "images": list(images), "files": files_meta or [], "skip": bool(skip), "at": int(time.time() * 1000)}
-        with _q_lock:
-            _msg_queue.setdefault(sid, []).append(item)
-            _ensure_queue_worker(sid)
-        return {"id": sid, "queued": True, "qid": qid}
     try:
         t.say(text, images)
     except OSError:
@@ -2865,6 +3187,77 @@ def _turn_busy(sid, kind):
     else:
         run = (codex.running() if fam == "codex" else pi.running() if fam == "pi" else dsh.running() if fam == "dsh" else agy.running() if fam == "agy" else running()).get(sid)
     return bool(run and run.get("status") in ("busy", "waiting"))
+
+
+def _autodoc_resolve_sid(sid):
+    if not sid:
+        return ""
+    for t in term.alive():
+        t.info()
+        if t.sid == sid or sid in getattr(t, "old", ()):
+            return t.sid
+    return sid
+
+
+def _autodoc_is_busy(sid, agent):
+    if not sid:
+        return False
+    t = term.of(sid)
+    if t:
+        st = t.info().get("status")
+        return bool(t.opening or st in ("busy", "waiting", ""))
+    return _turn_busy(sid, agent)
+
+
+def _autodoc_session_exists(sid, expected_kind):
+    if not sid or not isinstance(sid, str) or not UUID.fullmatch(sid):
+        return False
+    if (TRASH / sid).exists():
+        return False
+    t = term.of(sid)
+    if t:
+        return t.kind == expected_kind
+    fam = agents.family(expected_kind) or expected_kind
+    if fam == "codex":
+        archived, native_cwd = codex.exists(sid)
+        return bool(native_cwd) and not archived
+    if fam == "pi":
+        with lock:
+            scan()
+            return sid in pi_cache
+    if fam == "dsh":
+        with lock:
+            scan()
+            return sid in dsh_cache
+    if fam == "agy":
+        with lock:
+            scan()
+            return sid in agy_cache or sid in agy.index()
+    p = claude_file(sid)
+    if not p:
+        return False
+    return (claude_agent_of(p) or "claude") == expected_kind
+
+
+def _autodoc_dispatch(cfg, doc_id, doc_path, title, prompt):
+    agent = cfg.get("agent") or "claude"
+    if not agents.get(agent):
+        raise Fail(f"Agent 不可用：{agent}")
+    sid = _autodoc_resolve_sid(cfg.get("sid") or "")
+    skip = cfg.get("skip", True) is not False
+    if sid and _autodoc_session_exists(sid, agent):
+        res = say(sid, prompt, skip)
+        return (res or {}).get("id") or sid
+    cwd = os.path.expanduser(cfg.get("cwd") or "")
+    if not cwd or not os.path.isdir(cwd):
+        raise Fail("工作目录不存在：" + (cwd or "未选择"))
+    new_sid = web_new(cwd, prompt, skip, files=None, model=cfg.get("model") or "", kind=agent, effort=cfg.get("effort") or "")
+    if (agents.family(agent) or agent) in ("claude", "pi"):
+        try:
+            save_name(new_sid, title)
+        except Fail:
+            pass
+    return new_sid
 
 
 def branch_chat(sid, at, mode):
@@ -3180,7 +3573,8 @@ def act(sid, action, skip, model="", effort=""):
         raise Fail("这个对话正在运行，但不在“终端”App 里（可能在后台，或在编辑器里）")
     if is_dsh and action == "open" and dsh.is_locked(sid):
         raise Fail("这个对话正在 DeepSeek Harness 里打开")
-    cwd = project_dir(*hit)
+    ov = _cwd_override(sid)
+    cwd = ov or project_dir(*hit)
     if not cwd or not os.path.isdir(cwd):
         raise Fail("原目录已不存在：" + (cwd or "未知"))
     if is_agy:
@@ -3188,7 +3582,7 @@ def act(sid, action, skip, model="", effort=""):
         use_eff = wanted_effort.get(sid, "") if action == "open" else effort
         check_agy_model(use_model)
         check_agy_effort(use_eff)
-        line = shlex.join(agents.argv("agy", agy.args(sid if action == "open" else None, skip, model=use_model, effort=use_eff)))
+        line = shlex.join(agents.argv("agy", agy.args(sid if action == "open" else None, skip, model=use_model, effort=use_eff, extra_dir=cwd if (action == "open" and ov) else "")))
     elif is_pi:
         use_model = wanted.get(sid, "") if action == "open" else model
         check_pi_model(use_model)
@@ -3216,7 +3610,17 @@ def used_dirs():
     with lock:
         scan()
         every = [*cache.values(), *agy_cache.values(), *pi_cache.values(), *dsh_cache.values(), *codex.scan(blank).values(), *(i["summary"] for i in trashed())]
-        return {c for s in every for c in s["cwds"] if isinstance(c, str) and os.path.isabs(c)}
+        out = {c for s in every for c in s["cwds"] if isinstance(c, str) and os.path.isabs(c)}
+    try:
+        for m in marks().values():
+            c = (m or {}).get("cwd") if isinstance(m, dict) else ""
+            if isinstance(c, str) and c.strip():
+                p = os.path.expanduser(c.strip())
+                if os.path.isabs(p):
+                    out.add(p)
+    except Fail:
+        pass
+    return out
 
 
 def first_words(text):
@@ -4029,7 +4433,28 @@ class Handler(BaseHTTPRequestHandler):
             else:
                 # 手机专用代码不发给电脑，保持原来的页面逐字不变。
                 page = PHONE_JS.sub("", page)
-            return self.send(200, page.replace("__TOKEN__", self.page_token()).replace("__THUMB__", self.thumb_token()).replace("__PHONE__", "1" if self.is_phone else "").replace("__PAIR_V2__", "1"), "text/html")
+            ver = _read_app_version()
+            return self.send(200, page.replace("__TOKEN__", self.page_token()).replace("__THUMB__", self.thumb_token()).replace("__PHONE__", "1" if self.is_phone else "").replace("__PAIR_V2__", "1").replace("__VERSION__", ver), "text/html")
+        if u.path == "/api/version" and self.allowed():
+            return self.send(200, {"name": "CCDesk", "version": _read_app_version()})
+        if u.path == "/api/changelog" and self.allowed():
+            return self.send(200, {"name": "CCDesk", "version": _read_app_version(), "entries": _read_changelog()})
+        if u.path == "/api/app/update" and self.allowed(False):
+            return self.send(200, _android_update_info())
+        if u.path == "/api/app/apk" and self.allowed(False):
+            apk = HERE / "dev/android/app/build/outputs/apk/release/app-release.apk"
+            if not apk.is_file():
+                return self.send(404, {"error": "电脑上暂无可下载的新版安装包"})
+            info = _android_update_info()
+            fname = f"CCDesk-v{info.get('version_name') or 'latest'}.apk"
+            data = apk.read_bytes()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/vnd.android.package-archive")
+            self.send_header("Content-Disposition", f'attachment; filename="{fname}"')
+            self.send_header("Content-Length", str(len(data)))
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            return self.wfile.write(data)
         if u.path in VENDOR and self.allowed(False):
             return self.send(200, (HERE / u.path[1:]).read_bytes(), VENDOR[u.path])
         if u.path == "/api/term" and self.allowed():
@@ -4289,8 +4714,8 @@ class Handler(BaseHTTPRequestHandler):
             return threading.Thread(target=bye).start()
         if self.path == "/api/upload":
             return self.upload()
-        if self.path not in ("/api/open", "/api/new", "/api/delete", "/api/restore", "/api/purge", "/api/mark", "/api/rename", "/api/autoname", "/api/file", "/api/rules", "/api/side", "/api/side-drop", "/api/branch",
-                             "/api/say", "/api/unqueue", "/api/recall", "/api/start", "/api/key", "/api/size", "/api/stop", "/api/model", "/api/origin", "/api/doc", "/api/doc-delete", "/api/doc-pin", "/api/doc-folder", "/api/doc-import", "/api/dirs", "/api/disk", "/api/place", "/api/paths", "/api/agents", "/api/lib", "/api/worktree", "/api/shell", "/api/lost", "/api/seen", "/api/nap", "/api/prefs", "/api/phone", "/api/answer", "/api/preview"):
+        if self.path not in ("/api/open", "/api/new", "/api/delete", "/api/restore", "/api/purge", "/api/mark", "/api/rename", "/api/move", "/api/autoname", "/api/file", "/api/rules", "/api/side", "/api/side-drop", "/api/branch",
+                             "/api/say", "/api/unqueue", "/api/recall", "/api/start", "/api/key", "/api/size", "/api/stop", "/api/model", "/api/origin", "/api/doc", "/api/doc-delete", "/api/doc-pin", "/api/doc-folder", "/api/doc-import", "/api/doc-auto", "/api/dirs", "/api/disk", "/api/place", "/api/paths", "/api/agents", "/api/lib", "/api/worktree", "/api/shell", "/api/lost", "/api/seen", "/api/nap", "/api/prefs", "/api/phone", "/api/answer", "/api/preview"):
             return self.send(404, {"error": "不可用"})
         try:
             if WIN:
@@ -4327,6 +4752,9 @@ class Handler(BaseHTTPRequestHandler):
                     "/api/purge": lambda: purge([d.get("id")]), "/api/side-drop": lambda: side_drop(d.get("id"))}
             web = {"/api/key": lambda: web_key(d), "/api/size": lambda: web_size(d), "/api/stop": lambda: web_stop(d.get("id")),
                    "/api/model": lambda: set_model(d.get("id"), d.get("model") if "model" in d else None, d.get("effort") if "effort" in d else None)}
+            if self.path == "/api/move":
+                with trash_lock:
+                    return self.send(200, move_chat(d.get("id"), d.get("cwd")))
             if self.path == "/api/shell":
                 return self.send(200, shell(d))
             if self.path == "/api/lost":
@@ -4371,9 +4799,15 @@ class Handler(BaseHTTPRequestHandler):
             if self.path == "/api/autoname":
                 return self.send(200, {"name": naming.suggest(*whole_chat(d.get("id")))})
             if self.path == "/api/doc":
-                return self.send(200, docs.save(d.get("id"), d.get("text"), d.get("base"), d.get("folder") or ""))
+                res = docs.save(d.get("id"), d.get("text"), d.get("base"), d.get("folder") or "", d.get("base_text"))
+                autodoc.notify_user_save(res.get("id"))
+                return self.send(200, res)
             if self.path == "/api/doc-delete":
-                return self.send(200, {"message": docs.delete(d.get("id"))})
+                msg = docs.delete(d.get("id"))
+                autodoc.remove(d.get("id"))
+                return self.send(200, {"message": msg})
+            if self.path == "/api/doc-auto":
+                return self.send(200, autodoc.configure(d))
             if self.path == "/api/doc-pin":
                 return self.send(200, {"message": docs.pin(d.get("id"), d.get("on") is True)})
             if self.path == "/api/doc-folder":
@@ -4388,6 +4822,10 @@ class Handler(BaseHTTPRequestHandler):
                     return self.send(200, {"message": docs.move_doc(d.get("id"), d.get("folder") or "")})
                 if do in ("move-folder", "move_folder"):
                     return self.send(200, {"message": docs.move_folder(d.get("id"), d.get("parent") or "")})
+                if do in ("reorder-docs", "reorder_docs"):
+                    return self.send(200, {"message": docs.reorder_docs(d.get("ids"), d.get("folder") if "folder" in d else None)})
+                if do in ("reorder-folders", "reorder_folders"):
+                    return self.send(200, {"message": docs.reorder_folders(d.get("ids"), d.get("parent") if "parent" in d else None)})
                 raise Fail("请求无效")
             if self.path == "/api/doc-import":
                 return self.send(200, docs.import_docs(d.get("files") or d.get("items"), d.get("folder") or ""))
@@ -4425,7 +4863,7 @@ class Handler(BaseHTTPRequestHandler):
             if self.path == "/api/open":
                 drop_lost(d.get("id"))
             self.send(200, {"message": msg})
-        except (Fail, branch.Problem, docs.Missing, disk.Problem, naming.Problem, rules.Problem, agents.Problem, library.Problem, gitview.Problem, nap.Problem, prefs.Problem, unread.Problem, phone.Problem, preview.Problem) as e:
+        except (Fail, autodoc.Problem, branch.Problem, docs.Missing, disk.Problem, naming.Problem, rules.Problem, agents.Problem, library.Problem, gitview.Problem, nap.Problem, prefs.Problem, unread.Problem, phone.Problem, preview.Problem) as e:
             self.send(400, {"error": str(e)})
         except OSError as e:
             self.send(400, {"error": f"操作失败：{e.strerror or e}"})
@@ -4437,6 +4875,9 @@ phone.configure(Handler, PORT)
 
 
 if __name__ == "__main__":
+    if any(a in ("-V", "--version") for a in sys.argv[1:]):
+        print(f"CCDesk v{APP_VERSION}")
+        sys.exit(0)
     clean_env()
     try:
         saved = json.loads(CACHE.read_text(encoding="utf-8") if WIN else CACHE.read_text())
@@ -4458,6 +4899,12 @@ if __name__ == "__main__":
     load_lost()  # 接回来的不算中断，所以要放在后面
     nap.start(nap_once)
     unread.start(unread_once)
+    autodoc.start({
+        "has_agent": lambda k: bool(agents.get(k)),
+        "resolve_sid": _autodoc_resolve_sid,
+        "is_busy": _autodoc_is_busy,
+        "dispatch": _autodoc_dispatch,
+    })
     phone.auto_start(Handler, PORT)
     term.serve_guests()
     def _on_term(*a):

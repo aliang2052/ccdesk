@@ -1,5 +1,5 @@
 """文档：每篇一个 .md 文件，第一行是标题。支持文件夹、置顶、导入。"""
-import json, os, re, secrets, subprocess, sys, threading, time
+import difflib, json, os, re, secrets, subprocess, sys, threading, time
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -16,7 +16,7 @@ ID = re.compile(r"\d{8}-\d{6}-[0-9a-f]{4}")
 MENTION = re.compile(r"[/\\]docs[/\\](\d{8}-\d{6}-[0-9a-f]{4})\.md")
 FID = re.compile(r"f_[0-9a-f]{8}")
 _seen = {}
-_meta_cache = {"stamp": None, "data": {"folders": [], "map": {}, "pins": {}}}
+_meta_cache = {"stamp": None, "data": {"folders": [], "map": {}, "pins": {}, "order": []}}
 _lock = threading.Lock()
 
 
@@ -30,7 +30,7 @@ def _meta_stamp():
 
 def _clean_meta(raw):
     if not isinstance(raw, dict):
-        return {"folders": [], "map": {}, "pins": {}}
+        return {"folders": [], "map": {}, "pins": {}, "order": []}
     f_raw = raw.get("folders") if isinstance(raw.get("folders"), list) else []
     folders_out, seen_ids = [], set()
     for x in f_raw:
@@ -56,15 +56,21 @@ def _clean_meta(raw):
         for sid, ts in raw["pins"].items():
             if isinstance(sid, str) and ID.fullmatch(sid) and isinstance(ts, (int, float)) and ts > 0:
                 pins[sid] = float(ts)
-    return {"folders": folders_out, "map": fmap, "pins": pins}
+    order, seen_ord = [], set()
+    if isinstance(raw.get("order"), list):
+        for sid in raw["order"]:
+            if isinstance(sid, str) and ID.fullmatch(sid) and sid not in seen_ord:
+                seen_ord.add(sid)
+                order.append(sid)
+    return {"folders": folders_out, "map": fmap, "pins": pins, "order": order}
 
 
 def _load_meta():
     stamp = _meta_stamp()
     if _meta_cache["stamp"] == stamp and _meta_cache["data"] is not None:
         d = _meta_cache["data"]
-        return {"folders": [dict(x) for x in d["folders"]], "map": dict(d["map"]), "pins": dict(d["pins"])}
-    data = {"folders": [], "map": {}, "pins": {}}
+        return {"folders": [dict(x) for x in d["folders"]], "map": dict(d["map"]), "pins": dict(d["pins"]), "order": list(d.get("order") or ())}
+    data = {"folders": [], "map": {}, "pins": {}, "order": []}
     if stamp is not None:
         try:
             data = _clean_meta(json.loads(META.read_text(encoding="utf-8")))
@@ -72,7 +78,7 @@ def _load_meta():
             pass
     _meta_cache["stamp"] = stamp
     _meta_cache["data"] = data
-    return {"folders": [dict(x) for x in data["folders"]], "map": dict(data["map"]), "pins": dict(data["pins"])}
+    return {"folders": [dict(x) for x in data["folders"]], "map": dict(data["map"]), "pins": dict(data["pins"]), "order": list(data.get("order") or ())}
 
 
 def _save_meta(data):
@@ -103,7 +109,8 @@ def summary(p):
     if _seen.get(p.name, (0,))[0] != st.st_mtime_ns:
         text = p.read_text(encoding="utf-8", errors="replace")
         text = REF.sub("", text)
-        lines = [re.sub(r"^\s*(#+|[-*+>]|\d+\.)\s+(\[[ xX]\]\s+)?|\*\*|`", "", x).strip() for x in text.split("\n")]
+        text = re.sub(r"</?(?:span|u)\b[^>]*>", "", text)
+        lines = [re.sub(r"^\s*(#+|[-*+>]|\d+\.)\s+(\[[ xX]\]\s+)?|\*\*|~~|`", "", x).strip() for x in text.split("\n")]
         lines = [x for x in lines if x]
         _seen[p.name] = (st.st_mtime_ns, {"id": p.stem, "title": lines[0][:80] if lines else "无标题", "intro": " ".join(lines[1:4])[:160],
                                           "ts": datetime.fromtimestamp(st.st_mtime, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), "size": st.st_size}, text.lower())
@@ -138,6 +145,7 @@ def listing(query, usage=None):
     with _lock:
         meta = _load_meta()
     fmap, pins = meta["map"], meta["pins"]
+    ord_map = {sid: idx for idx, sid in enumerate(meta.get("order") or ())}
     for p in ROOT.glob("*.md"):
         if ID.fullmatch(p.stem):
             try:
@@ -146,7 +154,12 @@ def listing(query, usage=None):
                 continue
             pin_ts = pins.get(p.stem, 0)
             out.append(dict(d, hit=all(w in text for w in words), folder=fmap.get(p.stem, ""), pin=pin_ts, used=(usage or {}).get(p.stem, [])))
-    return sorted(out, key=lambda d: (1 if d["pin"] else 0, d["pin"], d["ts"]), reverse=True)
+    out.sort(key=lambda d: (d["pin"], d["ts"]), reverse=True)
+    if ord_map:
+        out.sort(key=lambda d: (0 if d["pin"] else 1, ord_map.get(d["id"], 10**9)))
+    else:
+        out.sort(key=lambda d: 0 if d["pin"] else 1)
+    return out
 
 
 def read(sid):
@@ -172,15 +185,127 @@ def write(p, text):
         raise
 
 
-def save(sid, text, base, folder=""):
-    """base 是打开时的版本。中途被别处改过或删掉时，不覆盖，把你写的另存一篇。"""
+def _merge_text(base_text, disk_text, user_text):
+    """三方按行合并：保留 AI/外部对其他行的修改（如勾选 [x]），同时保留用户当前编辑；同一行冲突以用户为准。"""
+    b = (base_text or "").replace("\r\n", "\n").replace("\r", "\n")
+    d = (disk_text or "").replace("\r\n", "\n").replace("\r", "\n")
+    u = (user_text or "").replace("\r\n", "\n").replace("\r", "\n")
+    if d == b or d == u:
+        return u
+    if u == b:
+        return d
+    bl = b.split("\n")
+    dl = d.split("\n")
+    ul = u.split("\n")
+
+    def hunks(src, dst):
+        sm = difflib.SequenceMatcher(None, src, dst, autojunk=False)
+        return [(i1, i2, dst[j1:j2]) for tag, i1, i2, j1, j2 in sm.get_opcodes() if tag != "equal"]
+
+    dh = hunks(bl, dl)
+    uh = hunks(bl, ul)
+
+    def apply_cluster(ops, start, end):
+        out = []
+        cur = start
+        for i1, i2, rep in ops:
+            if i1 > cur:
+                out.extend(bl[cur:i1])
+            out.extend(rep)
+            cur = i2
+        if cur < end:
+            out.extend(bl[cur:end])
+        return out
+
+    out = []
+    pos = 0
+    di = ui = 0
+    nd, nu = len(dh), len(uh)
+    n_base = len(bl)
+
+    while di < nd or ui < nu:
+        next_d = dh[di][0] if di < nd else n_base + 1
+        next_u = uh[ui][0] if ui < nu else n_base + 1
+        nxt = min(next_d, next_u)
+        if nxt > pos:
+            out.extend(bl[pos:nxt])
+            pos = nxt
+
+        # 纯插入（零长度区间）在同一位置
+        d_ins = di < nd and dh[di][0] == pos and dh[di][1] == pos
+        u_ins = ui < nu and uh[ui][0] == pos and uh[ui][1] == pos
+        if d_ins and u_ins:
+            d_rep, u_rep = dh[di][2], uh[ui][2]
+            if d_rep == u_rep:
+                out.extend(u_rep)
+            else:
+                out.extend(d_rep)
+                out.extend(u_rep)
+            di += 1
+            ui += 1
+            continue
+        if d_ins and not (ui < nu and uh[ui][0] == pos):
+            out.extend(dh[di][2])
+            di += 1
+            continue
+        if u_ins and not (di < nd and dh[di][0] == pos):
+            out.extend(uh[ui][2])
+            ui += 1
+            continue
+
+        # 单侧非重叠块
+        if di < nd and dh[di][0] == pos and (ui >= nu or dh[di][1] <= uh[ui][0] and not (uh[ui][0] == pos)):
+            out.extend(dh[di][2])
+            pos = dh[di][1]
+            di += 1
+            continue
+        if ui < nu and uh[ui][0] == pos and (di >= nd or uh[ui][1] <= dh[di][0] and not (dh[di][0] == pos)):
+            out.extend(uh[ui][2])
+            pos = uh[ui][1]
+            ui += 1
+            continue
+
+        # 重叠区间：聚合成一个冲突簇，两边改得一样就取一致结果，否则以用户当前编辑为准
+        c_start = pos
+        c_end = max(dh[di][1] if di < nd and dh[di][0] == pos else pos,
+                    uh[ui][1] if ui < nu and uh[ui][0] == pos else pos)
+        d_cl, u_cl = [], []
+        while True:
+            grew = False
+            while di < nd and (dh[di][0] < c_end or (dh[di][0] == c_start and dh[di][1] == c_start)):
+                d_cl.append(dh[di])
+                if dh[di][1] > c_end:
+                    c_end = dh[di][1]
+                    grew = True
+                di += 1
+            while ui < nu and (uh[ui][0] < c_end or (uh[ui][0] == c_start and uh[ui][1] == c_start)):
+                u_cl.append(uh[ui])
+                if uh[ui][1] > c_end:
+                    c_end = uh[ui][1]
+                    grew = True
+                ui += 1
+            if not grew:
+                break
+        u_seg = apply_cluster(u_cl, c_start, c_end)
+        out.extend(u_seg)
+        pos = c_end
+
+    if pos < n_base:
+        out.extend(bl[pos:])
+    return "\n".join(out)
+
+
+def save(sid, text, base, folder="", base_text=None):
+    """base 是打开时的版本。文档在盘上被 AI/外部改过时优先三方合并写回原文档，保留自动执行与关联记录；仅当原文件被删时才另存。"""
     if not isinstance(text, str):
         raise Missing("请求无效")
     ROOT.mkdir(mode=0o700, exist_ok=True)
     with _lock:
         moved = False
+        merged = False
         old_ns = 0
         was_new = not sid
+        final_text = text
         if sid:
             p = file(sid)
             if p.exists():
@@ -189,9 +314,17 @@ def save(sid, text, base, folder=""):
             else:
                 now = ""
             if now != base:
-                if now and p.read_text(encoding="utf-8", errors="replace") == text:
-                    return dict(read(sid), moved=False)
-                sid, moved, old_ns = None, True, 0
+                if now:
+                    disk_text = p.read_text(encoding="utf-8", errors="replace")
+                    if disk_text == text:
+                        return dict(read(sid), moved=False, merged=False)
+                    if isinstance(base_text, str):
+                        final_text = _merge_text(base_text, disk_text, text)
+                        merged = final_text != text
+                    else:
+                        sid, moved, old_ns = None, True, 0
+                else:
+                    sid, moved, old_ns = None, True, 0
         if not sid:
             while True:
                 cand = time.strftime("%Y%m%d-%H%M%S-") + secrets.token_hex(2)
@@ -199,16 +332,22 @@ def save(sid, text, base, folder=""):
                     sid = cand
                     break
         target = file(sid)
-        write(target, text)
+        write(target, final_text)
         if old_ns and target.stat().st_mtime_ns == old_ns:
             os.utime(target, ns=(old_ns + 1, old_ns + 1))
-        if was_new and isinstance(folder, str) and folder:
+        if was_new:
             meta = _load_meta()
-            if any(f["id"] == folder for f in meta["folders"]):
+            meta_dirty = False
+            if isinstance(folder, str) and folder and any(f["id"] == folder for f in meta["folders"]):
                 meta["map"][sid] = folder
+                meta_dirty = True
+            if meta.get("order"):
+                meta["order"] = [sid] + [x for x in meta["order"] if x != sid]
+                meta_dirty = True
+            if meta_dirty:
                 _save_meta(meta)
         d = read(sid)
-        return {"id": sid, "base": d["base"], "path": d["path"], "moved": moved}
+        return {"id": sid, "base": d["base"], "path": d["path"], "moved": moved, "merged": merged, "text": d["text"]}
 
 
 def new_image(name):
@@ -273,8 +412,11 @@ def delete(sid):
             q.rename(p)
             raise Missing("没删掉，请重试")
         meta = _load_meta()
-        changed = bool(meta["map"].pop(sid, None) or meta["pins"].pop(sid, None))
+        old_ord = meta.get("order") or []
+        new_ord = [x for x in old_ord if x != sid]
+        changed = bool(meta["map"].pop(sid, None) or meta["pins"].pop(sid, None) or len(new_ord) != len(old_ord))
         if changed:
+            meta["order"] = new_ord
             _save_meta(meta)
         return "已移到电脑的系统废纸篓"
 
@@ -396,6 +538,75 @@ def move_folder(fid, parent_id=""):
         hit["parent"] = parent_id
         _save_meta(meta)
         return "已移动"
+
+
+def reorder_docs(ids, folder=None):
+    if not isinstance(ids, list) or not ids:
+        raise Missing("排序列表无效")
+    clean, seen = [], set()
+    for sid in ids:
+        if isinstance(sid, str) and ID.fullmatch(sid) and sid not in seen and file(sid).exists():
+            seen.add(sid)
+            clean.append(sid)
+    if not clean:
+        raise Missing("没有可排序的文档")
+    with _lock:
+        meta = _load_meta()
+        if folder is not None:
+            folder_id = str(folder or "").strip()
+            if folder_id and not any(f["id"] == folder_id for f in meta["folders"]):
+                raise Missing("找不到目标文件夹")
+            for sid in clean:
+                if folder_id:
+                    meta["map"][sid] = folder_id
+                else:
+                    meta["map"].pop(sid, None)
+        existing = [x for x in (meta.get("order") or ()) if file(x).exists()]
+        first_pos = min((existing.index(sid) for sid in clean if sid in existing), default=len(existing))
+        rest = [x for x in existing if x not in seen]
+        pos = min(first_pos, len(rest))
+        meta["order"] = rest[:pos] + clean + rest[pos:]
+        _save_meta(meta)
+        return "已更新排序"
+
+
+def reorder_folders(ids, parent=None):
+    if not isinstance(ids, list) or not ids:
+        raise Missing("排序列表无效")
+    with _lock:
+        meta = _load_meta()
+        by_id = {f["id"]: f for f in meta["folders"]}
+        clean, seen = [], set()
+        for fid in ids:
+            if isinstance(fid, str) and fid in by_id and fid not in seen:
+                seen.add(fid)
+                clean.append(fid)
+        if not clean:
+            raise Missing("没有可排序的文件夹")
+        if parent is not None:
+            parent_id = str(parent or "").strip()
+            if parent_id:
+                if parent_id not in by_id:
+                    raise Missing("目标文件夹无效")
+                for fid in clean:
+                    if parent_id == fid:
+                        raise Missing("不能把文件夹移到自己里面")
+                    cur = parent_id
+                    while cur:
+                        if cur == fid:
+                            raise Missing("不能把文件夹移到自己的子文件夹里")
+                        cur = (by_id.get(cur) or {}).get("parent") or ""
+                if _folder_depth(by_id, parent_id) >= 5:
+                    raise Missing("文件夹层级太深了")
+            for fid in clean:
+                by_id[fid]["parent"] = parent_id
+        order_ids = [f["id"] for f in meta["folders"]]
+        first_pos = min((order_ids.index(fid) for fid in clean), default=len(order_ids))
+        rest = [f for f in meta["folders"] if f["id"] not in seen]
+        pos = min(first_pos, len(rest))
+        meta["folders"] = rest[:pos] + [by_id[fid] for fid in clean] + rest[pos:]
+        _save_meta(meta)
+        return "已更新排序"
 
 
 def import_docs(items, folder=""):
