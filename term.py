@@ -684,14 +684,17 @@ class Term:
                 self._save_meta()
             if self.kind == "agy":
                 seen = self.look()
+                quiet_for = time.time() - self.heard
                 bg = tool.bg_tasks(seen)
                 if bg:
                     d["bg"] = bg
                 if d.get("status") == "idle":
                     if bg:
                         d["status"] = "shell"
-                    elif tool.activity(seen):
+                    elif quiet_for <= 6 and tool.activity(seen):
                         d["status"] = "busy"
+                elif d.get("status") == "busy" and quiet_for > 8 and not bg and getattr(tool, "at_idle_prompt", None) and tool.at_idle_prompt(seen):
+                    d["status"] = "idle"
         if time.time() - self.heard > 2 and d.get("status") in (None, "busy") and ASKING.search("\n".join(self.look().rstrip().splitlines()[-18:])):
             d["status"] = "waiting"  # 忙的时候画面一直在动；停住不动又有这些字，就是在等人确认
         self.seen = (time.time(), d)

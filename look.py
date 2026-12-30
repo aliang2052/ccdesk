@@ -2,7 +2,7 @@
 
 内容分两步取：describe() 说明这是什么、带上文字；图片这类由网页凭一次性的取件号到 /file/ 取。
 """
-import gzip, hashlib, mimetypes, os, plistlib, re, secrets, shutil, stat, subprocess, sys, tarfile, tempfile, threading, zipfile
+import base64, gzip, hashlib, html, mimetypes, os, plistlib, re, secrets, shutil, stat, subprocess, sys, tarfile, tempfile, threading, zipfile
 from collections import OrderedDict
 from datetime import datetime, timezone
 from pathlib import Path
@@ -145,7 +145,7 @@ def stamp(real):
     return hashlib.md5(real.encode()).hexdigest()[:16] + f"-{st.st_mtime_ns:x}-{st.st_size:x}"
 
 
-def made(real, make):
+def made(real, make, tag=""):
     """转换一次，留着下次用；最多留 40 份。"""
     if WIN and not osapi.win_plain(WORK):
         raise disk.Problem("临时文件夹不可用")
@@ -155,7 +155,7 @@ def made(real, make):
             raise disk.Problem("临时文件夹不可用")
     elif WORK.is_symlink() or WORK.stat().st_uid != os.getuid():
         raise disk.Problem("临时文件夹不可用")
-    out = WORK / stamp(real)
+    out = WORK / (stamp(real) + tag)
     with making:
         if WIN and not osapi.win_plain(out):
             raise disk.Problem("临时文件夹不可用")
@@ -168,7 +168,7 @@ def made(real, make):
                 shutil.rmtree(tmp, ignore_errors=True)
         os.utime(out)
         for old in sorted((p for p in WORK.iterdir() if p.is_dir()), key=lambda p: p.stat().st_mtime, reverse=True)[40:]:
-            if WIN and (not re.fullmatch(r"[0-9a-f]{16}-[0-9a-f]+-[0-9a-f]+", old.name) or not osapi.win_below(old, WORK)):
+            if WIN and (not re.fullmatch(r"[0-9a-f]{16}-[0-9a-f]+-[0-9a-f]+(?:-[a-z0-9]+)?", old.name) or not osapi.win_below(old, WORK)):
                 continue
             shutil.rmtree(old, ignore_errors=True)
     return out
@@ -195,6 +195,98 @@ def as_png(real):
     return str(made(real, make) / "image.png")
 
 
+def _scope_css(css, prefix):
+    """把工作表 CSS 选择器限定在指定容器内，避免多 Sheet 样式互相覆盖。"""
+    def repl(m):
+        sel = m.group(1).strip()
+        if not sel or sel.startswith("@") or sel in ("from", "to") or sel.endswith("%"):
+            return m.group(0)
+        parts = [f"{prefix} {p.strip()}" for p in sel.split(",") if p.strip()]
+        return ", ".join(parts) + " {"
+    return re.sub(r"(?m)([^{}@;]+)\{", repl, css)
+
+
+def _inline_assets(html_text, base_dir):
+    """把 qlmanage 生成的本地 CSS/小图内联进单页，避免 sandbox iframe 因隔离源加载不到子资源。"""
+    def repl_css(m):
+        f = base_dir / os.path.basename(m.group(1))
+        if f.is_file():
+            return "<style>" + f.read_text(errors="replace") + "</style>"
+        return m.group(0)
+
+    def repl_img(m):
+        q, ref = m.group(1), m.group(2)
+        f = base_dir / os.path.basename(ref)
+        if f.is_file() and f.stat().st_size <= 5_000_000:
+            mime = IMAGE.get(f.suffix.lower()) or mimetypes.guess_type(str(f))[0] or "application/octet-stream"
+            b64 = base64.b64encode(f.read_bytes()).decode("ascii")
+            return f"src={q}data:{mime};base64,{b64}{q}"
+        return m.group(0)
+
+    html_text = re.sub(r'<link\b[^>]*\bhref=["\'](Attachment[^"\']+\.css)["\'][^>]*>', repl_css, html_text, flags=re.I)
+    html_text = re.sub(r'\bsrc=(["\'])(Attachment[^"\']+\.(?:png|jpe?g|gif|webp|svg))\1', repl_img, html_text, flags=re.I)
+    return html_text
+
+
+def _flatten_workbook_preview(page, base_dir):
+    """qlmanage 预览 Excel/Numbers 会生成嵌套 iframe + JS 切换工作表，在无脚本沙箱里会被拦截成碎图标；改写成纯 HTML+CSS 单页标签。"""
+    text = page.read_text(errors="replace")
+    if "<iframe" not in text.lower():
+        inlined = _inline_assets(text, base_dir)
+        if inlined != text:
+            page.write_text(inlined)
+        return
+    tabs = re.findall(r'<div\s+class="TabHeader">(.*?)</div>\s*<a\s+href="([^"]+)"', text, re.S | re.I)
+    if not tabs:
+        m = re.search(r'<iframe\b[^>]*\bsrc=["\']([^"\']+\.html?)["\']', text, re.I)
+        if m:
+            tabs = [("Sheet1", m.group(1))]
+    sheets = []
+    for name, href in tabs:
+        f = base_dir / os.path.basename(href)
+        if not f.is_file():
+            continue
+        raw = _inline_assets(f.read_text(errors="replace"), base_dir)
+        styles = "\n".join(re.findall(r"<style[^>]*>(.*?)</style>", raw, re.S | re.I))
+        bm = re.search(r"<body[^>]*>(.*)</body>", raw, re.S | re.I)
+        body = bm.group(1) if bm else raw
+        sheets.append((html.unescape(re.sub(r"<[^>]+>", "", name)).strip() or f"Sheet{len(sheets) + 1}", styles, body))
+    if not sheets:
+        return
+    title_m = re.search(r"<title>(.*?)</title>", text, re.S | re.I)
+    title = title_m.group(1) if title_m else "表格预览"
+    css_parts = [
+        "html,body{margin:0;height:100%;font-family:-apple-system,'PingFang SC','Microsoft YaHei',Arial,sans-serif;font-size:12px;background:#fff;color:#111}",
+        ".wb{display:flex;flex-direction:column;height:100%}",
+        ".wb>input[type=radio]{display:none}",
+        ".sheets{flex:1;min-height:0;overflow:auto;padding:8px}",
+        ".pane{display:none}",
+        ".tabs{flex:none;display:flex;gap:2px;padding:4px 8px 0;background:#f3f4f6;border-top:1px solid #d1d5db;overflow-x:auto}",
+        ".tabs label{padding:6px 14px;border-radius:6px 6px 0 0;cursor:pointer;font-size:12.5px;color:#4b5563;user-select:none;white-space:nowrap;border:1px solid transparent;border-bottom:0}",
+        ".tabs label:hover{background:#e5e7eb;color:#111}",
+        "td{white-space:pre;font-family:-apple-system,'PingFang SC',Arial,sans-serif;font-size:12px}",
+        "p{margin:0}",
+        "table.worksheet{border-collapse:collapse;table-layout:fixed}",
+        ".showGridlines,.showGridlines td,.showGridlines th{border:thin solid #d2d2df}",
+    ]
+    radios, panes, labels = [], [], []
+    for i, (sname, sc, body) in enumerate(sheets):
+        css_parts.append(f"#t{i}:checked~.sheets>#pane{i}{{display:block}}")
+        css_parts.append(f"#t{i}:checked~.tabs label[for=t{i}]{{background:#fff;color:#111;font-weight:600;border-color:#d1d5db;margin-bottom:-1px;padding-bottom:7px}}")
+        if sc:
+            css_parts.append(_scope_css(sc, f"#pane{i}"))
+        radios.append(f'<input type="radio" name="sh" id="t{i}"{" checked" if i == 0 else ""}>')
+        panes.append(f'<div class="pane" id="pane{i}">{body}</div>')
+        labels.append(f'<label for="t{i}">{html.escape(sname)}</label>')
+    tab_bar = f'<div class="tabs">{"".join(labels)}</div>' if len(sheets) > 1 else ""
+    out_html = (
+        f'<!doctype html><html><head><meta charset="utf-8"><title>{title}</title>'
+        f'<style>{"".join(css_parts)}</style></head>'
+        f'<body><div class="wb">{"".join(radios)}<div class="sheets">{"".join(panes)}</div>{tab_bar}</div></body></html>'
+    )
+    page.write_text(out_html)
+
+
 def office(real):
     """用系统自带的“快速查看”转成网页。返回 (文件夹或文件, 种类)。"""
     if WIN:
@@ -208,7 +300,7 @@ def office(real):
                 pass
             if not any(d.glob("Preview.*")):
                 raise disk.Problem("Windows 暂不支持网页内预览 Office 文档，请点打开查看")
-        out = made(real, make_win)
+        out = made(real, make_win, "-o2")
         for p in (out / "Preview.pdf", out / "Preview.jpg"):
             if p.is_file() and osapi.win_plain(p):
                 return p
@@ -227,6 +319,8 @@ def office(real):
             tool("/usr/bin/sips", "-s", "format", "png", "--resampleHeightWidthMax", "1600", *pdfs, "--out", str(d))
             text = page.read_text(errors="replace")
             page.write_text(re.sub(r'(Attachment\d+)\.pdf', lambda m: m[1] + (".png" if (d / (m[1] + ".png")).exists() else ".pdf"), text))
+        if page.exists():
+            _flatten_workbook_preview(page, d)
         if not any(d.glob("Preview.*")):  # Pages 这几种自己带着一张预览
             try:
                 with zipfile.ZipFile(real) as z:
@@ -237,7 +331,7 @@ def office(real):
                 pass
         if not any(d.glob("Preview.*")):
             raise disk.Problem("这个文件转换不了预览")
-    out = made(real, make)
+    out = made(real, make, "-o2")
     hit = next(p for p in (out / "Preview.html", *sorted(out.glob("Preview.*"))) if p.exists())
     return hit
 

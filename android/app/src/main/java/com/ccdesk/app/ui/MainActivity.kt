@@ -70,6 +70,8 @@ import com.ccdesk.app.tunnel.TunnelException
 import com.ccdesk.app.tunnel.VerifyClient
 import com.ccdesk.app.tunnel.VerifyProtocol
 import com.ccdesk.app.tunnel.VerifyTriggerController
+import com.ccdesk.app.web.DownloadStatus
+import com.ccdesk.app.web.DownloadTask
 import com.ccdesk.app.web.TunnelDownloader
 import com.ccdesk.app.web.WebViewSecurity
 import java.io.File
@@ -120,6 +122,8 @@ class MainActivity : AppCompatActivity() {
     private var relayAskedAt = -10_000L
     private var biometricPromptShowing = false
     private var pendingOpenConnectionInfo = false
+    private var pendingOpenDownloads = false
+    private var askedNotificationPermission = false
 
     private val verifyTriggerController = VerifyTriggerController()
     private val enrollInFlight = AtomicBoolean(false)
@@ -198,6 +202,12 @@ class MainActivity : AppCompatActivity() {
             Toast.makeText(this, "未获得相机权限，改为从相册选择", Toast.LENGTH_SHORT).show()
             launchDocumentPicker(arrayOf("image/*"), allowMultiple = true)
         }
+    }
+
+    private val requestNotificationPermission = registerForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { _ ->
+        // Download proceeds regardless; granting enables status-bar progress notifications.
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -287,6 +297,10 @@ class MainActivity : AppCompatActivity() {
             pendingOpenConnectionInfo = false
             startActivity(Intent(this, ConnectionInfoActivity::class.java))
         }
+        if (pendingOpenDownloads && !app.appLockManager.needsUnlock()) {
+            pendingOpenDownloads = false
+            startActivity(Intent(this, DownloadsActivity::class.java))
+        }
     }
 
     override fun onResume() {
@@ -342,8 +356,9 @@ class MainActivity : AppCompatActivity() {
      * to open ConnectionInfoActivity after App Lock verification; ignore all other extras/data.
      */
     private fun inspectUntrustedIntent(incoming: Intent?) {
-        if (incoming?.action == ACTION_CONNECTION_INFO) {
-            pendingOpenConnectionInfo = true
+        when (incoming?.action) {
+            ACTION_CONNECTION_INFO -> pendingOpenConnectionInfo = true
+            ACTION_DOWNLOADS -> pendingOpenDownloads = true
         }
     }
 
@@ -363,6 +378,7 @@ class MainActivity : AppCompatActivity() {
                     biometricPromptShowing = false
                     app.appLockManager.markUnlocked()
                     proceedAfterUnlock()
+                    silentSyncAuthAfterUnlock()
                 }
 
                 override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
@@ -390,6 +406,10 @@ class MainActivity : AppCompatActivity() {
         if (pendingOpenConnectionInfo) {
             pendingOpenConnectionInfo = false
             startActivity(Intent(this, ConnectionInfoActivity::class.java))
+        }
+        if (pendingOpenDownloads) {
+            pendingOpenDownloads = false
+            startActivity(Intent(this, DownloadsActivity::class.java))
         }
         when {
             pairingInProgress -> {
@@ -768,6 +788,24 @@ class MainActivity : AppCompatActivity() {
                     handleVerifyUrlTrigger(view, request, isChildPreview)
                     return true
                 }
+                if (uri?.toString() == "ccdesk://downloads") {
+                    if (!isChildPreview && request.isForMainFrame &&
+                        VerifyProtocol.isAllowedTunnelPageOrigin(view.url, app.currentTunnelPort()) &&
+                        !app.appLockManager.needsUnlock()
+                    ) {
+                        startActivity(Intent(this@MainActivity, DownloadsActivity::class.java))
+                    }
+                    return true
+                }
+                if (uri?.toString() == "ccdesk://settings") {
+                    if (!isChildPreview && request.isForMainFrame &&
+                        VerifyProtocol.isAllowedTunnelPageOrigin(view.url, app.currentTunnelPort()) &&
+                        !app.appLockManager.needsUnlock()
+                    ) {
+                        startActivity(Intent(this@MainActivity, ConnectionInfoActivity::class.java))
+                    }
+                    return true
+                }
                 if (WebViewSecurity.isAllowedInAppOrigin(uri, app.currentTunnelPort())) {
                     return false
                 }
@@ -1076,6 +1114,7 @@ class MainActivity : AppCompatActivity() {
             return
         }
         pendingCameraUri = uri
+        app.appLockManager.suppressNextBackgroundLock()
         try {
             takePictureLauncher.launch(uri)
         } catch (_: Exception) {
@@ -1098,6 +1137,7 @@ class MainActivity : AppCompatActivity() {
                 }
             }
         }
+        app.appLockManager.suppressNextBackgroundLock()
         try {
             openFilesLauncher.launch(intent)
         } catch (_: Exception) {
@@ -1112,6 +1152,20 @@ class MainActivity : AppCompatActivity() {
         pendingCameraUri = null
     }
 
+    private fun ensureNotificationPermissionForDownload() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU || askedNotificationPermission) return
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) ==
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            return
+        }
+        askedNotificationPermission = true
+        try {
+            requestNotificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+        } catch (_: Exception) {
+        }
+    }
+
     private fun handleDownload(
         webView: WebView,
         url: String,
@@ -1119,6 +1173,7 @@ class MainActivity : AppCompatActivity() {
         contentDisposition: String?,
         mimeType: String?
     ) {
+        ensureNotificationPermissionForDownload()
         val allowedOrigin = app.currentOrigin()
         if (url.startsWith("blob:$allowedOrigin/")) {
             if (WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) {
@@ -1161,20 +1216,21 @@ class MainActivity : AppCompatActivity() {
             return
         }
         val port = app.currentTunnelPort()
-        Toast.makeText(this, "开始下载…", Toast.LENGTH_SHORT).show()
-        ioExecutor.execute {
-            val res = TunnelDownloader.downloadFromTunnel(
-                context = this,
-                url = url,
-                allowedPort = port,
-                expectedAppFingerprint = peer.appFingerprint,
-                keyManagers = keyManagers,
-                userAgent = userAgent,
-                contentDisposition = contentDisposition,
-                mimeType = mimeType
-            )
-            runOnUiThread { handleSaveResult(res) }
-        }
+        Toast.makeText(this, "开始下载，可在通知栏查看进度", Toast.LENGTH_SHORT).show()
+        app.downloadManager.startTunnelDownload(
+            url = url,
+            allowedPort = port,
+            expectedAppFingerprint = peer.appFingerprint,
+            keyManagers = keyManagers,
+            userAgent = userAgent,
+            contentDisposition = contentDisposition,
+            mimeType = mimeType,
+            onFinished = { task ->
+                if (!isFinishing && !isDestroyed) {
+                    handleDownloadTaskFinished(task)
+                }
+            }
+        )
     }
 
     private fun handleBlobBridgeMessage(rawJson: String?) {
@@ -1186,8 +1242,11 @@ class MainActivity : AppCompatActivity() {
                 val mime = (obj["mime"] as? String)?.takeIf { it.isNotBlank() } ?: "text/markdown"
                 val b64 = obj["b64"] as? String ?: return@execute
                 val bytes = Base64.decode(b64, Base64.DEFAULT)
-                val res = TunnelDownloader.saveBytesToDownloads(this, name, mime, bytes)
-                runOnUiThread { handleSaveResult(res) }
+                app.downloadManager.saveBlobDownload(name, mime, bytes) { task ->
+                    if (!isFinishing && !isDestroyed) {
+                        handleDownloadTaskFinished(task)
+                    }
+                }
             } catch (_: Exception) {
                 runOnUiThread {
                     Toast.makeText(this, "导出文件失败", Toast.LENGTH_SHORT).show()
@@ -1196,14 +1255,18 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun handleSaveResult(res: TunnelDownloader.SaveResult) {
-        when (res) {
-            is TunnelDownloader.SaveResult.SavedToDownloads -> {
-                Toast.makeText(this, "已保存到「下载」：${res.displayName}", Toast.LENGTH_LONG).show()
+    private fun handleDownloadTaskFinished(task: DownloadTask) {
+        when (task.status) {
+            DownloadStatus.COMPLETED -> {
+                Toast.makeText(this, "已保存到「下载」：${task.fileName}", Toast.LENGTH_LONG).show()
             }
-            is TunnelDownloader.SaveResult.Failed -> {
-                Toast.makeText(this, res.message, Toast.LENGTH_LONG).show()
+            DownloadStatus.FAILED -> {
+                Toast.makeText(this, task.errorMessage ?: "下载失败", Toast.LENGTH_LONG).show()
             }
+            DownloadStatus.CANCELED -> {
+                Toast.makeText(this, "已取消下载：${task.fileName}", Toast.LENGTH_SHORT).show()
+            }
+            DownloadStatus.RUNNING -> {}
         }
     }
 
@@ -1254,7 +1317,15 @@ class MainActivity : AppCompatActivity() {
                 finishRemoteVerify(false, MSG_REOPEN_ON_LAN)
                 return
             }
-            VerifyKeyStore.KeyState.READY,
+            VerifyKeyStore.KeyState.READY -> {
+                if (!app.verifyKeyStore.isSyncedForPeer(peer)) {
+                    finishRemoteVerify(false, MSG_REOPEN_ON_LAN)
+                    return
+                }
+                // Key is already unlocked from recent entry authentication; verify silently without a second popup.
+                submitRemoteVerifyAfterAuth(peer)
+                return
+            }
             VerifyKeyStore.KeyState.LOCKED -> {
                 if (!app.verifyKeyStore.isSyncedForPeer(peer)) {
                     finishRemoteVerify(false, MSG_REOPEN_ON_LAN)
@@ -1478,8 +1549,8 @@ class MainActivity : AppCompatActivity() {
                             }
                         }
                         VerifyKeyStore.SignResult.AuthRequired -> {
-                            handedOffToPrompt = true
-                            runOnUiThread { promptForLanEnroll(peer) }
+                            // Never interrupt active usage with an unsolicited second biometric popup;
+                            // silent enrollment will automatically succeed on next App Lock unlock.
                         }
                         VerifyKeyStore.SignResult.KeyInvalidated -> {
                             app.verifyKeyStore.deleteKeyForPeer(peer)
@@ -1495,6 +1566,79 @@ class MainActivity : AppCompatActivity() {
             }
         } catch (_: Exception) {
             enrollInFlight.set(false)
+        }
+    }
+
+    /**
+     * Reuses the freshly unlocked AndroidKeyStore window right after App Lock authentication succeeds
+     * to silently enroll (on LAN) or pre-verify the remote session (on Relay) so active usage
+     * never triggers a second biometric prompt.
+     */
+    private fun silentSyncAuthAfterUnlock() {
+        if (!app.appLockManager.isDeviceScreenLockSet()) return
+        val peer = app.peerRepository.getActivePeer() ?: return
+        try {
+            ioExecutor.execute {
+                try {
+                    val port = app.ensureTunnelStarted()
+                    val keyManagers = DeviceIdentityStore.buildKeyManagers(peer) ?: return@execute
+                    val cookie = app.currentTunnelCookie(port)?.takeIf { it.isNotBlank() } ?: return@execute
+                    val status = (VerifyClient.fetchStatus(
+                        tunnelPort = port,
+                        appFingerprint = peer.appFingerprint,
+                        keyManagers = keyManagers,
+                        cookieHeader = cookie
+                    ) as? VerifyClient.StatusResult.Ok)?.status ?: return@execute
+
+                    val alias = VerifyKeyStore.aliasForPeer(peer)
+                    val keyState = app.verifyKeyStore.checkKeyState(alias)
+                    val needsEnroll = !status.enrolled ||
+                        keyState == VerifyKeyStore.KeyState.MISSING ||
+                        keyState == VerifyKeyStore.KeyState.INVALIDATED ||
+                        !app.verifyKeyStore.isSyncedForPeer(peer)
+
+                    if (needsEnroll && app.isCurrentlyOnLan()) {
+                        if (keyState == VerifyKeyStore.KeyState.MISSING || keyState == VerifyKeyStore.KeyState.INVALIDATED) {
+                            app.verifyKeyStore.deleteKeyForPeer(peer)
+                            runCatching { app.verifyKeyStore.generateKeyPair(alias) }.onFailure { return@execute }
+                        }
+                        val enrollInput = VerifyProtocol.enrollSigningInput(status.deviceId, status.nonce)
+                        val sig = app.verifyKeyStore.sign(alias, enrollInput)
+                        if (sig is VerifyKeyStore.SignResult.Signed) {
+                            val res = VerifyClient.submitEnroll(
+                                tunnelPort = port,
+                                appFingerprint = peer.appFingerprint,
+                                keyManagers = keyManagers,
+                                cookieHeader = cookie,
+                                spkiDer = sig.spkiDer,
+                                signatureDer = sig.signatureDer,
+                                nonce = status.nonce
+                            )
+                            if (res is VerifyClient.SubmitResult.Ok) {
+                                app.verifyKeyStore.markSyncedForPeer(peer, sig.spkiDer)
+                            }
+                        }
+                        return@execute
+                    }
+
+                    if (status.enrolled && !status.ok && app.verifyKeyStore.isSyncedForPeer(peer)) {
+                        val signInput = VerifyProtocol.verifySigningInput(status.deviceId, status.nonce)
+                        val sig = app.verifyKeyStore.sign(alias, signInput)
+                        if (sig is VerifyKeyStore.SignResult.Signed) {
+                            VerifyClient.submitVerify(
+                                tunnelPort = port,
+                                appFingerprint = peer.appFingerprint,
+                                keyManagers = keyManagers,
+                                cookieHeader = cookie,
+                                signatureDer = sig.signatureDer,
+                                nonce = status.nonce
+                            )
+                        }
+                    }
+                } catch (_: Exception) {
+                }
+            }
+        } catch (_: Exception) {
         }
     }
 
@@ -1704,6 +1848,7 @@ class MainActivity : AppCompatActivity() {
 
     companion object {
         const val ACTION_CONNECTION_INFO = "com.ccdesk.app.ACTION_CONNECTION_INFO"
+        const val ACTION_DOWNLOADS = "com.ccdesk.app.ACTION_DOWNLOADS"
         private const val BLOB_BRIDGE_NAME = "__ccdeskBlobDownload"
         private const val BAR_BRIDGE_NAME = "__ccdeskBar"
         private val BAR_COLOR = Regex("#[0-9a-fA-F]{6}")

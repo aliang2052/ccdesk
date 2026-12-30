@@ -20,8 +20,11 @@ import androidx.core.view.WindowInsetsControllerCompat
 import com.ccdesk.app.BuildConfig
 import com.ccdesk.app.CCDeskApp
 import com.ccdesk.app.R
+import com.ccdesk.app.storage.DeviceIdentityStore
 import com.ccdesk.app.tunnel.RouteKind
 import com.ccdesk.app.tunnel.TunnelException
+import com.ccdesk.app.tunnel.VerifyClient
+import com.ccdesk.app.web.DownloadStatus
 import java.util.concurrent.Executors
 
 class ConnectionInfoActivity : AppCompatActivity() {
@@ -33,6 +36,10 @@ class ConnectionInfoActivity : AppCompatActivity() {
     private lateinit var modeValue: TextView
     private lateinit var latencyValue: TextView
     private lateinit var versionValue: TextView
+    private lateinit var serverVersionValue: TextView
+    private lateinit var updateStatusText: TextView
+    private lateinit var checkUpdateBtn: Button
+    private lateinit var downloadsCount: TextView
     private lateinit var appLockCard: View
     private lateinit var appLockSwitch: SwitchCompat
     private lateinit var refreshBtn: Button
@@ -69,15 +76,24 @@ class ConnectionInfoActivity : AppCompatActivity() {
         modeValue = findViewById(R.id.info_mode)
         latencyValue = findViewById(R.id.info_latency)
         versionValue = findViewById(R.id.info_version)
+        serverVersionValue = findViewById(R.id.info_server_version)
+        updateStatusText = findViewById(R.id.info_update_status)
+        checkUpdateBtn = findViewById(R.id.info_check_update_btn)
+        downloadsCount = findViewById(R.id.info_downloads_count)
         appLockCard = findViewById(R.id.info_applock_card)
+        findViewById<View>(R.id.info_downloads_card).setOnClickListener {
+            startActivity(Intent(this, DownloadsActivity::class.java))
+        }
         appLockSwitch = findViewById(R.id.info_applock_switch)
         refreshBtn = findViewById(R.id.info_refresh_btn)
         disconnectBtn = findViewById(R.id.info_disconnect_btn)
 
         findViewById<ImageButton>(R.id.info_back_btn).setOnClickListener { finish() }
         findViewById<Button>(R.id.info_unlock_btn).setOnClickListener { triggerUnlockPrompt() }
-        versionValue.text = BuildConfig.VERSION_NAME
+        versionValue.text = "v${BuildConfig.VERSION_NAME} (Build ${BuildConfig.VERSION_CODE})"
+        serverVersionValue.text = "—"
 
+        checkUpdateBtn.setOnClickListener { checkForUpdates(userInitiated = true) }
         refreshBtn.setOnClickListener { runProbe() }
         disconnectBtn.setOnClickListener { confirmDisconnect() }
 
@@ -110,6 +126,7 @@ class ConnectionInfoActivity : AppCompatActivity() {
             showUnlockedContent()
         } else {
             syncAppLockCard()
+            syncDownloadsCount()
         }
     }
 
@@ -127,8 +144,10 @@ class ConnectionInfoActivity : AppCompatActivity() {
         lockContainer.visibility = View.GONE
         contentContainer.visibility = View.VISIBLE
         syncAppLockCard()
+        syncDownloadsCount()
         renderStaticInfo()
         runProbe()
+        checkForUpdates(userInitiated = false)
     }
 
     private fun triggerUnlockPrompt() {
@@ -160,6 +179,16 @@ class ConnectionInfoActivity : AppCompatActivity() {
             prompt.authenticate(app.appLockManager.buildPromptInfo())
         } catch (_: Exception) {
             biometricPromptShowing = false
+        }
+    }
+
+    private fun syncDownloadsCount() {
+        val active = app.downloadManager.activeCount()
+        val total = app.downloadManager.totalCount()
+        downloadsCount.text = when {
+            active > 0 -> "下载中 $active"
+            total > 0 -> "$total 项"
+            else -> "查看"
         }
     }
 
@@ -256,6 +285,132 @@ class ConnectionInfoActivity : AppCompatActivity() {
                 }
             }
         }
+    }
+
+    private fun checkForUpdates(userInitiated: Boolean) {
+        val peer = app.peerRepository.getActivePeer()
+        if (peer == null) {
+            serverVersionValue.text = "未连接"
+            updateStatusText.text = if (userInitiated) "请先连接电脑后再检查更新" else ""
+            updateStatusText.visibility = if (updateStatusText.text.isNotEmpty()) View.VISIBLE else View.GONE
+            if (userInitiated) {
+                Toast.makeText(this, "请先连接电脑后再检查更新", Toast.LENGTH_SHORT).show()
+            }
+            return
+        }
+        if (userInitiated) {
+            checkUpdateBtn.isEnabled = false
+            checkUpdateBtn.text = getString(R.string.info_checking_update)
+            updateStatusText.text = getString(R.string.info_checking_update)
+            updateStatusText.visibility = View.VISIBLE
+        }
+        probeExecutor.execute {
+            val port = app.ensureTunnelStarted()
+            val keyManagers = DeviceIdentityStore.buildKeyManagers(peer)
+            val cookie = app.currentTunnelCookie(port).orEmpty()
+            val result = if (keyManagers == null || cookie.isBlank()) {
+                VerifyClient.UpdateResult.Error("尚未登录或连接已失效，请重新连接")
+            } else {
+                VerifyClient.fetchAppUpdate(
+                    tunnelPort = port,
+                    appFingerprint = peer.appFingerprint,
+                    keyManagers = keyManagers,
+                    cookieHeader = cookie
+                )
+            }
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                checkUpdateBtn.isEnabled = true
+                checkUpdateBtn.text = getString(R.string.info_check_update_btn)
+                when (result) {
+                    is VerifyClient.UpdateResult.Ok -> {
+                        val info = result.info
+                        serverVersionValue.text = if (info.serverVersion.isNotBlank()) "v${info.serverVersion}" else "—"
+                        val hasNew = info.latestVersionCode > BuildConfig.VERSION_CODE && info.latestVersionName.isNotBlank()
+                        if (hasNew) {
+                            updateStatusText.text = "发现新版本 v${info.latestVersionName}（当前 v${BuildConfig.VERSION_NAME}）"
+                            updateStatusText.visibility = View.VISIBLE
+                            if (userInitiated) {
+                                showUpdateAvailableDialog(info)
+                            }
+                        } else {
+                            updateStatusText.text = "已是最新版本（v${BuildConfig.VERSION_NAME}）"
+                            updateStatusText.visibility = View.VISIBLE
+                            if (userInitiated) {
+                                Toast.makeText(this, "当前已是最新版本 v${BuildConfig.VERSION_NAME}", Toast.LENGTH_SHORT).show()
+                            }
+                        }
+                    }
+                    is VerifyClient.UpdateResult.Error -> {
+                        if (userInitiated) {
+                            updateStatusText.text = result.message
+                            updateStatusText.visibility = View.VISIBLE
+                            Toast.makeText(this, result.message, Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private fun showUpdateAvailableDialog(info: VerifyClient.AppUpdateInfo) {
+        val sizeText = if (info.apkSize > 0L) {
+            String.format(java.util.Locale.US, "（%.1f MB）", info.apkSize / (1024.0 * 1024.0))
+        } else {
+            ""
+        }
+        val builder = AlertDialog.Builder(this)
+            .setTitle("发现新版本 v${info.latestVersionName}")
+            .setMessage(
+                if (info.apkReady) {
+                    "电脑上已有新版安装包$sizeText，下载完成后可在「下载管理」中点击安装。"
+                } else {
+                    "电脑上检测到新版本号 v${info.latestVersionName}，但暂未找到已打包的安装包。"
+                }
+            )
+            .setNegativeButton("稍后", null)
+        if (info.apkReady && info.downloadPath.startsWith("/")) {
+            builder.setPositiveButton("下载更新") { _, _ ->
+                startApkUpdateDownload(info)
+            }
+        }
+        builder.show()
+    }
+
+    private fun startApkUpdateDownload(info: VerifyClient.AppUpdateInfo) {
+        val peer = app.peerRepository.getActivePeer() ?: return
+        val keyManagers = DeviceIdentityStore.buildKeyManagers(peer)
+        if (keyManagers == null) {
+            Toast.makeText(this, "设备安全证书缺失，请重新扫码配对", Toast.LENGTH_LONG).show()
+            return
+        }
+        val port = app.currentTunnelPort()
+        val url = "https://127.0.0.1:$port${info.downloadPath}"
+        val fileName = "CCDesk-v${info.latestVersionName}.apk"
+        Toast.makeText(this, "开始下载 $fileName，可在通知栏查看进度", Toast.LENGTH_SHORT).show()
+        app.downloadManager.startTunnelDownload(
+            url = url,
+            allowedPort = port,
+            expectedAppFingerprint = peer.appFingerprint,
+            keyManagers = keyManagers,
+            userAgent = "Mozilla/5.0" + app.buildUserAgentSuffix(),
+            contentDisposition = "attachment; filename=\"$fileName\"",
+            mimeType = "application/vnd.android.package-archive",
+            onFinished = { task ->
+                runOnUiThread {
+                    if (!isFinishing && !isDestroyed) {
+                        val msg = when (task.status) {
+                            DownloadStatus.COMPLETED -> "已下载 ${task.fileName}，点击安装"
+                            DownloadStatus.CANCELED -> "已取消下载"
+                            else -> task.errorMessage ?: "下载失败"
+                        }
+                        Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
+                        syncDownloadsCount()
+                    }
+                }
+            }
+        )
+        startActivity(Intent(this, DownloadsActivity::class.java))
     }
 
     private fun confirmDisconnect() {

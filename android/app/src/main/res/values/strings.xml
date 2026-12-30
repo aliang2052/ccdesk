@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">CCDesk</string>
-    <string name="shortcut_connection_info_short">连接信息</string>
-    <string name="shortcut_connection_info_long">查看 CCDesk 连接状态</string>
+    <string name="shortcut_connection_info_short">App 设置</string>
+    <string name="shortcut_connection_info_long">打开 CCDesk App 设置与版本更新</string>
 
     <string name="welcome_title">连接你的电脑</string>
     <string name="welcome_desc">在电脑上打开 CCDesk 的「设置 → 手机访问」，扫描二维码完成一次配对。在家走 Wi‑Fi，出门自动加密转发，随时打开就是完整的手机界面。</string>
@@ -22,7 +22,7 @@
 
     <string name="error_retry_btn">重试</string>
     <string name="error_rescan_btn">重新扫码</string>
-    <string name="error_info_btn">连接信息</string>
+    <string name="error_info_btn">App 设置</string>
 
     <string name="scan_title">扫码连接电脑</string>
     <string name="scan_hint">对准电脑上的 CCDesk 二维码</string>
@@ -35,9 +35,22 @@
     <string name="info_computer_label">已连接电脑</string>
     <string name="info_route_label">当前线路</string>
     <string name="info_latency_label">连接延迟</string>
-    <string name="info_version_label">版本号</string>
+    <string name="info_version_label">App 版本</string>
+    <string name="info_server_version_label">电脑端版本</string>
+    <string name="info_check_update_btn">检查更新</string>
+    <string name="info_checking_update">正在检查更新…</string>
     <string name="info_applock_label">应用锁</string>
-    <string name="info_applock_desc">打开或离开超过 5 分钟后需验证指纹、面容或锁屏密码</string>
+    <string name="info_applock_desc">首次打开或退回桌面再进入时验证身份，使用过程中不再打扰</string>
     <string name="info_refresh_btn">重新检测连接</string>
     <string name="info_disconnect_btn">断开这台电脑</string>
+
+    <string name="downloads_title">下载管理</string>
+    <string name="shortcut_downloads_long">查看 CCDesk 下载进度与文件</string>
+    <string name="downloads_clear_btn">清空记录</string>
+    <string name="downloads_empty_title">还没有下载记录</string>
+    <string name="downloads_empty_desc">在对话、文档或本机文件里点下载，文件会保存到系统「下载」目录，并在这里显示进度和记录。</string>
+    <string name="download_channel_name">文件下载</string>
+    <string name="download_channel_desc">显示从电脑下载文件的进度和完成提醒</string>
+    <string name="info_downloads_label">下载管理</string>
+    <string name="info_downloads_desc">查看下载进度与已保存的文件</string>
 </resources>

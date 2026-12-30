@@ -26,6 +26,7 @@ import com.ccdesk.app.tunnel.RouteInfo
 import com.ccdesk.app.tunnel.RouteKind
 import com.ccdesk.app.tunnel.RouteSelector
 import com.ccdesk.app.tunnel.TunnelException
+import com.ccdesk.app.web.DownloadManagerStore
 import com.ccdesk.app.web.PageCache
 import java.io.File
 
@@ -48,6 +49,9 @@ class CCDeskApp : Application() {
         private set
 
     lateinit var pageCache: PageCache
+        private set
+
+    lateinit var downloadManager: DownloadManagerStore
         private set
 
     @Volatile
@@ -75,6 +79,7 @@ class CCDeskApp : Application() {
         AppCompatDelegate.setDefaultNightMode(AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM)
 
         pageCache = PageCache(File(noBackupFilesDir, "page_cache"))
+        downloadManager = DownloadManagerStore(this)
         verifyKeyStore = VerifyKeyStore(this)
         peerRepository = PeerRepository(
             context = this,

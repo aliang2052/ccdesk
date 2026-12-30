@@ -573,6 +573,7 @@ def plain(t):
     t = re.sub(r"```.*?(```|$)", " ", t, flags=re.S).strip() or re.sub(r"```\w*", " ", t)
     t = re.sub(r"\[Image #\d+\]", "[图]", t)
     t = re.sub(r"^\s*\|?[\s:|-]+\|?\s*$", "", t, flags=re.M)
+    t = re.sub(r":+codex-file-citation\{[^}\n]*\bpath=[\"']([^\"'\n]+)[\"'][^}\n]*\}", lambda m: Path(m[1]).name, t)
     t = re.sub(r"\[([^\]]+)\]\([^)]+\)", r"\1", t)
     t = re.sub(r"^\s*(#+|[-*>]|\d+\.)\s+", "", t, flags=re.M)
     t = re.sub(r"\*\*|`", "", t).replace("|", " ")
@@ -1275,7 +1276,7 @@ def listing(query, auto=False, keep=None, doc_query=""):
         br = all_branches.get(r["id"])
         if br:
             r["from"] = br["parent"]
-    rows.sort(key=lambda r: (r["pin"], r["running"], r["ts"]), reverse=True)
+    rows.sort(key=lambda r: (r["pin"], r["running"], r.get("start") or r["ts"], r["id"]), reverse=True)
     all_trashed = trashed()
     trashed_ids = {i["id"] for i in all_trashed}
     trash = search([(dict(make_row(i["path"], i["summary"], None, i.get("kind", "claude"), i["id"], marked.get(i["id"])), trashed=i["deleted"]), i["summary"]) for i in all_trashed], query)
@@ -1551,7 +1552,7 @@ class Chat:
         self.path, self.ino, self.offset, self.rev = path, ino, 0, 0
         self.sidechain = sidechain
         self.epoch = secrets.token_hex(6)
-        self.blocks, self.seen, self.last = [], set(), ""
+        self.blocks, self.seen, self.last, self.api_err = [], set(), "", ""
         self.full = {}  # 还没出结果的命令原文，等你确认时要给你看完整的
         self.open, self.out = {}, {}  # 还没出结果的工具；这一轮每条回复的输出 token
         self.bg, self.names = {}, {}  # 放到后台还没做完的任务：编号 -> [名字, 开始时间]；调用编号 -> 名字
@@ -1618,7 +1619,7 @@ class Chat:
                 if not line.endswith(b"\n"):
                     break
                 at, self.offset = self.offset, self.offset + len(line)
-                if line.startswith(b'{"type":"') and not line.startswith(KEEP[2:]):
+                if line.startswith(b'{"type":"') and not line.startswith(KEEP[2:]) and b'"api_error"' not in line:
                     continue
                 try:
                     self.take(json.loads(line), at)
@@ -1686,7 +1687,10 @@ class Chat:
 
     def doing(self):
         tools = list(self.open.values())
-        return {"bg": list(self.bg.values()), "tool": tools[-1] if tools else None, "tools": len(tools), "out": sum(self.out.values()), "last": self.last}
+        out = {"bg": list(self.bg.values()), "tool": tools[-1] if tools else None, "tools": len(tools), "out": sum(self.out.values()), "last": self.last}
+        if self.api_err:
+            out["err"] = self.api_err
+        return out
 
     def take(self, d, at):
         if not d.get("isSidechain"):
@@ -1697,6 +1701,17 @@ class Chat:
         kind, uid = d.get("type"), d.get("uuid")
         if d.get("subtype") == "local_command":
             return self.local(str(d.get("content") or ""), d.get("timestamp") or "")
+        if kind == "system" and d.get("subtype") == "api_error" and not d.get("isSidechain"):
+            err = d.get("error")
+            if isinstance(err, dict):
+                msg = str(err.get("message") or (err.get("error") or {}).get("message") or err.get("type") or err.get("status") or "").strip()
+            else:
+                msg = str(err or d.get("message") or "").strip()
+            att, mx = d.get("retryAttempt"), d.get("maxRetries")
+            tail = f" · 重试 {att}/{mx}" if att and mx else (f" · 重试第 {att} 次" if att else "")
+            self.api_err = (("API 错误：" + msg[:120]) if msg else "API error") + tail
+            self.last = d.get("timestamp") or self.last
+            return
         if kind not in ("user", "assistant") or (d.get("isSidechain") and not self.sidechain) or (uid and uid in self.seen):
             return
         if uid:
@@ -1705,6 +1720,8 @@ class Chat:
         content = msg.get("content")
         self.track(kind, d, msg, content, ts)
         if kind == "assistant":
+            if not d.get("isApiErrorMessage"):
+                self.api_err = ""
             u = msg.get("usage")
             if isinstance(u, dict) and msg.get("model") != "<synthetic>":
                 mid = msg.get("id") or uid or f"_at_{at}"
@@ -1714,19 +1731,27 @@ class Chat:
                 if inp + out_t + cache > 0:
                     prev = self.turn_usage.get(mid, (0, 0, 0))
                     self.turn_usage[mid] = (max(prev[0], inp), max(prev[1], out_t), max(prev[2], cache))
+            emitted = False
             for b in content if isinstance(content, list) else [{"type": "text", "text": content}]:
                 if b.get("type") == "text" and (b.get("text") or "").strip():
+                    emitted = True
                     if msg.get("stop_reason") == "tool_use":
                         self.step("text", b["text"], ts)
                     else:
                         self._add_text(b["text"], ts)
                 elif b.get("type") == "tool_use":
+                    emitted = True
                     plan = (b.get("input") or {}).get("plan")
                     if b.get("name") == "ExitPlanMode" and isinstance(plan, str):
                         self._add_text(plan, ts)
                     else:
                         name, detail = tool_line(b)
                         self.step("tool", name, ts, detail)
+            if d.get("isApiErrorMessage"):
+                err_txt = str(d.get("error") or "").strip()
+                if not emitted and err_txt:
+                    self.add(k="note", text="API 错误：" + err_txt[:200])
+                self.api_err = ("API 错误：" + err_txt[:120]) if err_txt else (self.api_err or "API error")
             self._sync_turn_usage()
         elif d.get("isCompactSummary"):
             self.add(k="note", text="前面的内容已压缩，对话从这里继续")
@@ -1759,6 +1784,7 @@ class Chat:
                     n = sum(isinstance(b, dict) and b.get("type") == "image" for b in content)
                     images = [[at, i] for i in range(n)]
                 if text or images:
+                    self.api_err = ""
                     self._reset_turn()
                     self.add(k="user", text=text, images=images, ts=ts)
                 elif raw.startswith("[Request interrupted"):
@@ -1884,6 +1910,87 @@ def get_chat(sid, is_codex, path, is_pi=False, is_dsh=False):
 
 
 glances = {}  # 对话编号 -> (什么时候看的, 看到什么)
+err_glances = {}  # 外部终端报错缓存：对话编号 -> (什么时候看的, 报错行)
+
+_TERM_ERR_SKIP = re.compile(
+    r"^\s*(?:[─━═\-]{8,}|[❯›>]\s*$|▸▸|bypass permissions|shift\+tab|esc to interrupt|\? for shortcuts|context left|tokens?\b)",
+    re.I,
+)
+_TERM_ERR_RE = re.compile(
+    r"(?:"
+    r"\bapi\s+error\b"
+    r"|\bretrying(?:\.\.\.|…|\s+in\s+\d+)"
+    r"|\breconnecting(?:\.\.\.|…|\s+\d+/\d+)"
+    r"|\battempt\s+\d+\s*/\s*\d+"
+    r"|\brate\s*limit(?:ed|\s+reached|\s+exceeded)?"
+    r"|\boverloaded(?:_error)?"
+    r"|\bstream\s+disconnected\b"
+    r"|\bcredit\s+balance\s+is\s+too\s+low\b"
+    r"|\b(?:invalid\s+api\s+key|authentication\s+failed|unauthorized|quota\s+exceeded)\b"
+    r"|\bconnection\s+error\b"
+    r"|\bhttp\s+(?:401|403|429|500|502|503|504|529)\b"
+    r")",
+    re.I,
+)
+_TERM_ERR_PFX = re.compile(r"^[\s*✻✶✢✳✴·•●○⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏⚠✖✗×⎿│]+")
+
+
+def parse_term_error(seen):
+    """从终端画面输入框紧上方提取当前 API/运行错误或重试提示，避免误抓历史输出。"""
+    if not seen:
+        return ""
+    lines = [ln.rstrip() for ln in seen.splitlines()]
+    while lines and not lines[-1].strip():
+        lines.pop()
+    if not lines:
+        return ""
+    win = lines[-12:]
+    rules = [i for i, x in enumerate(win) if re.match(r"^\s*[─━═]{12,}\s*$", x)]
+    if len(rules) >= 2:
+        cut = len(lines) - len(win) + rules[-2]
+        tail = lines[:max(0, cut)]
+    else:
+        tail = list(lines)
+        while tail and (not tail[-1].strip() or _TERM_ERR_SKIP.match(tail[-1])):
+            tail.pop()
+    checked = 0
+    for raw in reversed(tail):
+        if not raw.strip() or _TERM_ERR_SKIP.match(raw):
+            continue
+        checked += 1
+        if re.match(r"^\s{2,}(?![*✻✶✢✳✴·•⚠✖✗×])", raw) and not re.search(r"\bapi\s+error\b|\bretrying\b|\breconnecting\b", raw, re.I):
+            if checked >= 3:
+                break
+            continue
+        cleaned = _TERM_ERR_PFX.sub("", raw).strip()
+        if cleaned and _TERM_ERR_RE.search(cleaned):
+            return cleaned[:160]
+        if checked >= 3:
+            break
+    return ""
+
+
+def term_err(sid, live):
+    """读取网页终端或外部“终端”App 画面里的当前报错/重试行，供界面实时提示。"""
+    if live.get("on"):
+        t = term.of(sid)
+        if not t or t.kind == "dsh":
+            return ""
+        return parse_term_error(t.look())
+    run = next((x[sid] for x in live_all() if sid in x), None)
+    if not run or run.get("tty") in (None, "", "??"):
+        err_glances.pop(sid, None)
+        return ""
+    at, was = err_glances.get(sid, (0, ""))
+    if time.time() - at > 2.0:
+        err_glances[sid] = (time.time(), was)
+        try:
+            seen = osa(PEEK, "/dev/" + run["tty"])
+            was = parse_term_error("\n".join(seen[2:].rstrip().splitlines()[-24:])) if seen.startswith("ok") else ""
+        except Fail:
+            was = ""
+        err_glances[sid] = (time.time(), was)
+    return was
 
 
 def glance(sid, live):
@@ -2027,6 +2134,9 @@ def chat(sid, epoch, since):
             card = ask_card(sid, live) if live["on"] and live.get("kind") != "dsh" else None
             if card:
                 doing_val = dict(doing_val or {}, card=card)
+            t_err = term_err(sid, live)
+            if t_err:
+                doing_val = dict(doing_val or {}, err=t_err)
             aside_out = dict(aside, kind=aside.get("kind") or kind_of(aside["parent"]) or "claude") if aside else None
             return {"epoch": "new", "rev": 0, "blocks": [], "live": live, "side": aside_out, "branch": br, "doing": doing_val, "queue": _queue_public(sid)}
         raise
@@ -2034,11 +2144,14 @@ def chat(sid, epoch, since):
     if card and live["on"] and live.get("status") == "busy":
         live = dict(live, status="waiting")
     now = dsh_now if is_dsh else (glance(sid, live) if not is_sub and not is_codex and not is_pi and path.endswith(agy.LOG) else "")
+    t_err = "" if is_sub else term_err(sid, live)
     with chat_lock:
         c = get_chat(sid, is_codex, path, is_pi, is_dsh)
         if epoch != c.epoch:
             since = 0
         doing_d = dict(c.doing() or {}, now=now)
+        if t_err:
+            doing_d["err"] = t_err
         if agy_bg:
             doing_d["bg"] = agy_bg
         if dsh_ask:

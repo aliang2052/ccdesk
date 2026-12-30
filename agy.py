@@ -741,15 +741,33 @@ def bg_tasks(seen):
     return out
 
 
+_IDLE_PROMPT = re.compile(r"(?:\?\s*for shortcuts|Auto mode:|shift\+tab to cycle|Type a message)", re.I)
+_BUSY_HINT = re.compile(r"\besc\s+to\s+(?:cancel|interrupt)\b", re.I)
+
+
 def activity(seen):
-    """终端里带转动小点的那一行：正在做的动作，或者正在想的那句话。"""
-    for line in reversed(seen.splitlines()):
+    """终端底部状态区带转动小点的那一行：正在做的动作，或者正在想的那句话。"""
+    lines = [ln for ln in (seen or "").splitlines() if ln.strip()]
+    tail = lines[-10:]
+    has_busy_hint = any(_BUSY_HINT.search(ln) for ln in tail[-4:])
+    if not has_busy_hint and any(_IDLE_PROMPT.search(ln) for ln in tail[-4:]):
+        return ""
+    for line in reversed(tail):
         if "\u2800" <= line.lstrip()[:1] <= "\u28ff":
             t = re.sub(r"\s*(\d+h\s*)?(\d+m\s*)?(\d+(\.\d+)?s)?\s*$", "", line.strip()[1:].strip())
             t = re.sub(r"\s*(\.+|…)$", "", t)
             hit = next((v for k, v in DOING.items() if t == k or t.startswith(k + " ") and len(t) < 30), None)
             return hit or ("正在想：" + t if len(t) > 3 else "")
     return ""
+
+
+def at_idle_prompt(seen):
+    """终端底部已回到空闲输入提示符且无取消/中断提示。"""
+    lines = [ln for ln in (seen or "").splitlines() if ln.strip()]
+    tail = lines[-6:]
+    if not tail or any(_BUSY_HINT.search(ln) for ln in tail):
+        return False
+    return any(_IDLE_PROMPT.search(ln) for ln in tail) and not activity(seen)
 
 
 def status(sid):
