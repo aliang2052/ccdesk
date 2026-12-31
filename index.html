@@ -2488,9 +2488,10 @@ function when(ts){
   const k=days(ts);if(k===0)return"今天 "+hm;if(k===1)return"昨天 "+hm;
   return(d.getFullYear()!==n.getFullYear()?d.getFullYear()+"年":"")+(d.getMonth()+1)+"月"+d.getDate()+"日 "+hm}
 function days(ts){const a=new Date(ts),b=new Date();a.setHours(0,0,0,0);b.setHours(0,0,0,0);return Math.round((b-a)/864e5)}
-const bornOf=r=>r.start||r.ts||"";
-const byBorn=(a,b)=>{const ba=bornOf(a),bb=bornOf(b);return ba<bb?1:ba>bb?-1:(a.id<b.id?1:a.id>b.id?-1:0)};
-const group=r=>{if(r.running)return"正在运行";const k=days(bornOf(r));return k<=0?"今天":k===1?"昨天":k<7?"近 7 天":"更早"};
+// 分支会继承原对话的创建时间，按列表显示的最近活动时间排序和分组。
+const activityAt=r=>+new Date(r.ts)||+new Date(r.start)||0;
+const byActivity=(a,b)=>activityAt(b)-activityAt(a)||(a.id<b.id?1:a.id>b.id?-1:0);
+const group=r=>{if(r.running)return"正在运行";const k=days(activityAt(r));return k<=0?"今天":k===1?"昨天":k<7?"近 7 天":"更早"};
 const state=s=>s==="busy"?["执行中","st busy"]:s==="waiting"?["等你处理","st busy"]:s==="shell"?["在等后台任务","st busy"]:["已打开","st"];
 function ask(title,name,info,note,yes,run,list=[]){
   $("#askl").hidden=!list.length;$("#askl").replaceChildren(...list.map(r=>{const l=el("li");l.append(el("span","",r.title),el("small","",mb(r.size)));return l}));
@@ -2633,7 +2634,7 @@ function row(r,deep,todoGroup=""){/*手机*/
   ln.href="#"+r.id;t.append(ln);box.append(t);const p=path(r);/*手机*/
   if(PHONE&&(full||$("#full").checked||!isPhoneUI())&&!detailsFor.has(r.id)){li.dataset.detail=r.id;detailWatch.observe(li)}/*完*/
   if(r.running){const[a,c]=state(r.status),me=memEl(r);p.prepend(...(me?[el("span",c,a),me]:[el("span",c,a)]))}else{const ne=napEl(r);if(ne)p.prepend(ne)}
-  const mt=el("span","mtime","· "+(r.trashed?when(r.trashed*1000)+"删除":when(r.ts)));p.append(mt);
+  const mt=el("span","mtime","· "+(r.trashed?when(r.trashed*1000)+"删除":when(activityAt(r))));p.append(mt);
   if(r.turns){const q=el("span","mturns","· "+r.turns+" 次提问");q.style.flex="none";p.append(q)}
   if(r.by){const par=allRows.find(x=>x.id===r.by)||rows.find(x=>x.id===r.by),pt=par?.title||r.by.slice(0,8),by=el("button","by","· 由「"+(pt.length>24?pt.slice(0,24)+"…":pt)+"」派出");by.type="button";by.title="打开父对话："+pt;by.onclick=e=>{e.stopPropagation();location.hash=r.by};p.append(by)}
   box.append(p);
@@ -2642,7 +2643,7 @@ function row(r,deep,todoGroup=""){/*手机*/
   const hit=r.trashed?null:ft?ft.busy?null:ft.hits[r.id]:spots.hits[r.id];
   if(hit)add("命中",(hit.n>1?"（"+hit.n+" 处）":"")+hit.text);else if(spots.busy&&!ft&&!r.trashed&&words.length&&!has([r.title,r.intro,r.reply].join("\n"),words))add("命中","正在找那句话…","finding");
   add("简介",r.intro,"one");if(full&&r.prompt!==r.intro)add("最后提问",r.prompt);add("最新进展",r.reply);if(dl.children.length)box.append(dl);
-  w.append(el("span","",r.trashed?when(r.trashed*1000)+"删除":when(r.ts)));w.title="开始于 "+new Date(r.start).toLocaleString("zh-CN");if(r.size!=null)w.append(size(r));if(pct(r)!=null){const c=el("span","cx"+heat(pct(r)));c.append(ring(r),pct(r)+"%");c.title=ctxTip(r);w.append(c)}
+  w.append(el("span","",r.trashed?when(r.trashed*1000)+"删除":when(activityAt(r))));w.title="开始于 "+new Date(r.start).toLocaleString("zh-CN");if(r.size!=null)w.append(size(r));if(pct(r)!=null){const c=el("span","cx"+heat(pct(r)));c.append(ring(r),pct(r)+"%");c.title=ctxTip(r);w.append(c)}
   if(sort==="size"&&r.size&&src!=="todo"){const h=el("div","share"),i=el("i");i.style.width=100*r.size/most+"%";h.append(i);w.append(h)}
   const more=ib(full?"less":"more",full?"收起":"展开",()=>{full?opened.delete(r.id):opened.add(r.id);draw()});act.append(w,tools);
   if(picking){const c=el("input");c.type="checkbox";c.checked=picked.has(r.id);c.disabled=!canPick(r);c.setAttribute("aria-label","选中 "+r.title);
@@ -2776,8 +2777,8 @@ function drawSrc(kinds,pool,cur,pick,todoInfo){
     b.setAttribute("aria-pressed",v===cur);b.onclick=()=>{closeDrawer(true);pick(v);draw();if(!view)$("#main").scrollTop=0};
     const w=el("div","row");w.append(b);if(NAME[k])w.append(plus(k));return w};
   const fold=localStorage.srcFold==="1",starOpen=localStorage.starOpen==="1",archOpen=localStorage.archOpen==="1";
-  const starRows=starItem?pool.filter(starItem[2]).sort(byBorn):[];
-  const archRows=archItem?pool.filter(archItem[2]).sort(byBorn):[];
+  const starRows=starItem?pool.filter(starItem[2]).sort(byActivity):[];
+  const archRows=archItem?pool.filter(archItem[2]).sort(byActivity):[];
   const snapList=(open,list)=>open?list.map(r=>[r.id,r.title,r.kind,r.running?r.status||"on":"",r.id===view]):[];
   const key=JSON.stringify([fold,starOpen,archOpen,cur,onNew,view,todoInfo.total,todoInfo.hasWaiting,agItems.map(x=>[x[0],x[1],pool.filter(x[2]).length,AGENT[x[0]]?.color,AGENT[x[0]]?.mark]),allItem&&pool.filter(allItem[2]).length,starRows.length,archRows.length,snapList(starOpen,starRows),snapList(archOpen,archRows)]);
   if(box.dataset.key===key)return;box.dataset.key=key;
@@ -3028,7 +3029,7 @@ function draw(){
     return;
   }
   const cur=proj,show=ft?.busy&&!bin?[]:base.filter(r=>gitProjMatches(r.cwd,cur,repos)),out=[];let g=null,ul,pg=null;
-  if(sort==="size")show.sort((a,b)=>(b.size||0)-(a.size||0));else if(src==="arch"&&!bin)show.sort(byBorn);else{show.sort((a,b)=>!!a.arch-!!b.arch||!!b.running-!!a.running||byBorn(a,b));if(!bin)show.splice(0,show.length,...pinSort(show))}most=Math.max(1,...show.map(r=>r.size||0));
+  if(sort==="size")show.sort((a,b)=>(b.size||0)-(a.size||0));else if(bin)show.sort((a,b)=>b.trashed-a.trashed);else if(src==="arch")show.sort(byActivity);else{show.sort((a,b)=>!!a.arch-!!b.arch||!!b.running-!!a.running||byActivity(a,b));show.splice(0,show.length,...pinSort(show))}most=Math.max(1,...show.map(r=>r.size||0));
   chips($("#sort"),"seg",[["","按时间"],["size","按大小"]],sort,v=>{sort=v});
   const lines=nest(show,sort==="size"||bin),searching=!!($("#q").value.trim()||ftOn);
   const isFolded=k=>!searching&&!!k&&foldedGroups.has(k);
@@ -3096,7 +3097,7 @@ function draw(){
 let listAt=0,gen=0,placed=false,view="",epoch="",rev=0,blocks=[],nodes=[],stick=true,busy=false,headKey="";
 function side(r){const uc=badgeCount(r),un=uc>0,a=el("a","side"+(r.id===view?" on":"")+(un?" unread":"")+(inSplit(r.id)?" in-split":"")),d=el("div"),m=el("small");a.href="#"+r.id;a.title=r.title+"\n"+r.cwd+(splitOn?(inSplit(r.id)?"\n点击定位到这个分栏":"\n点击添加到分栏，也可拖到右侧分栏区"):"\n可拖到对话栏直接引用");
   if(r.running){const[t,c]=state(r.status);m.append(el("span",c,t)," · ")}
-  if(sort==="size"&&r.size!=null)m.append(size(r)," · ");m.append(when(r.ts)+" · "+(r.project||"未知目录"));const b=el("b","");b.append((r.star?"★ ":"")+r.title);if(inSplit(r.id))b.append(el("span","sp-tag","分栏"));d.append(b,m);let tail=ring(r);if(un){const w=el("span","sidetail");w.append(badge(r,uc),tail);tail=w}a.append(logo(r),d,tail);a.onclick=e=>{if(splitOn&&e.button===0&&!e.metaKey&&!e.ctrlKey&&!e.shiftKey&&!e.altKey&&!r.trashed&&!r.side&&!SUBAGENT_ID_RE.test(r.id)){e.preventDefault();splitAdd(r.id);return}aimFind(r.id)};a.oncontextmenu=e=>chatMenu(e,r);if(r.id===view)a.setAttribute("aria-current","page");return movableChat(a,r)}
+  if(sort==="size"&&r.size!=null)m.append(size(r)," · ");m.append((r.trashed?when(r.trashed*1000)+"删除":when(activityAt(r)))+" · "+(r.project||"未知目录"));const b=el("b","");b.append((r.star?"★ ":"")+r.title);if(inSplit(r.id))b.append(el("span","sp-tag","分栏"));d.append(b,m);let tail=ring(r);if(un){const w=el("span","sidetail");w.append(badge(r,uc),tail);tail=w}a.append(logo(r),d,tail);a.onclick=e=>{if(splitOn&&e.button===0&&!e.metaKey&&!e.ctrlKey&&!e.shiftKey&&!e.altKey&&!r.trashed&&!r.side&&!SUBAGENT_ID_RE.test(r.id)){e.preventDefault();splitAdd(r.id);return}aimFind(r.id)};a.oncontextmenu=e=>chatMenu(e,r);if(r.id===view)a.setAttribute("aria-current","page");return movableChat(a,r)}
 let known={};
 const current=()=>{const r=rows.find(x=>x.id===view)||trash.find(x=>x.id===view)||known[view];return r&&live.on?{...r,running:true,web:true,status:live.status||"busy"}:r};
 async function exportMd(r,btn){
