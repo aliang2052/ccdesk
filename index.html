@@ -724,24 +724,19 @@ textarea{display:block;width:100%;border:0;background:none;color:inherit;font:15
     #keys #model{max-width:165px}
     #keys .ic.named{padding-inline:5px}
   }
-  @container composer (min-width:601px) and (max-width:700px){
-    #keys:has(#sendNow:not([hidden])) .ic.named{font-size:0;gap:0}
-    #keys:has(#sendNow:not([hidden])) #model{max-width:128px}
-  }
-  @container composer (max-width:600px){
-    #keys:has(#sendNow:not([hidden])){flex-wrap:wrap}
-    #keys:has(#sendNow:not([hidden])) #composeTools{flex:0 0 100%}
-    #keys:has(#sendNow:not([hidden])) #squeeze{margin-left:auto}
-  }
   @container composer (max-width:520px){
-    #keys:not(:has(#sendNow:not([hidden]))) .ic.named{font-size:0;gap:0}
+    #keys .ic.named{font-size:0;gap:0}
     #keys .btn{padding:0 9px}
   }
   @container composer (max-width:420px){
-    #keys .ic.named{font-size:0;gap:0}
     #keys .btn{font-size:13px;padding:0 7px}
     #keys .ic{width:28px}
     #keys #model{padding-inline:4px}
+  }
+  @container composer (max-width:450px){
+    #keys:has(#esc:not([hidden])){flex-wrap:wrap}
+    #keys:has(#esc:not([hidden])) #composeTools{flex:0 0 100%}
+    #keys:has(#esc:not([hidden])) #squeeze{margin-left:auto}
   }
   @container composer (max-width:380px){
     #keys{flex-wrap:wrap}
@@ -755,7 +750,6 @@ textarea{display:block;width:100%;border:0;background:none;color:inherit;font:15
     #keys:has(#show:not([hidden])) #composeTools{order:-2;flex:0 0 calc(100% - 82px)}
   }
 }
-#sendNow[hidden]{display:none!important}
 #keys .btn{height:32px}#box[hidden]+#why{padding:4px 0}#why{color:var(--mid);font-size:13px;white-space:pre-wrap;overflow-wrap:anywhere}#why:empty{display:none}#why.err{color:var(--err);padding-bottom:8px}
 #sending{max-width:840px;margin:auto;padding:0 40px;font-size:15px;line-height:1.8}#sending .u{margin:0 0 20px auto;opacity:.65}#sending .u.queued{opacity:.88}#sending:not(:empty){padding-bottom:20px}
 #flow.tight{padding-bottom:20px}
@@ -1562,20 +1556,17 @@ main h2.todoh .todo-all{margin-left:auto;font-weight:500;font-size:12.5px}
   #mplus svg{width:22px;height:22px;stroke-width:2}
   #text{grid-column:2;font-size:16px!important;line-height:1.45;min-height:44px;max-height:136px;padding:10px 4px;overflow-y:auto}
   #keys{display:contents}
-  #keys>:not(#send):not(#sendNow){display:none!important}
-  #box:has(#sendNow:not([hidden])){grid-template-columns:44px minmax(0,1fr) auto 44px}
-  #keys #sendNow:not([hidden]){grid-column:3;height:40px;align-self:center;padding:0 9px;border-radius:20px;font-size:13px}
-  #sendNow:not([hidden])~#send{grid-column:4}
+  #keys>:not(#send){display:none!important}
   #send{grid-column:3;width:44px;height:44px;min-width:44px;min-height:44px;padding:0;border-radius:50%;display:grid;place-items:center;flex:none}
   #send.mstop{background:var(--err)!important;color:#fff!important;opacity:1!important}
   #send svg{width:20px;height:20px;stroke-width:2.2}
   /* 电脑上的侧边对话也窄，但按钮是文字的：输入框独占一行，按钮放下面一行 */
-  body.inside #box,body.inside #box:has(#sendNow:not([hidden])){display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:8px;border-radius:16px}
+  body.inside #box{display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:8px;border-radius:16px}
   body.inside #files{flex:0 0 100%;padding:0}body.inside #files:empty{display:none}
   body.inside #text{flex:0 0 100%;order:1;font-size:15px!important;line-height:1.55;min-height:72px;max-height:34vh;padding:4px 6px}
   body.inside #mplus{order:2;width:34px;height:34px;margin-right:auto}
   body.inside #keys#keys#keys #esc:not([hidden]){display:inline-flex!important;align-items:center}
-  body.inside #keys :is(#esc,#sendNow:not([hidden]),#send){order:3;width:auto;min-width:0;height:34px;min-height:34px;padding:0 11px;border-radius:9px;font-size:13px;white-space:nowrap;flex:none;margin-left:0}
+  body.inside #keys :is(#esc,#send){order:3;width:auto;min-width:0;height:34px;min-height:34px;padding:0 11px;border-radius:9px;font-size:13px;white-space:nowrap;flex:none;margin-left:0}
   body.isnew #saycard{border-radius:24px}
   body.isnew #box{border-radius:24px;padding:4px}
   body.isnew #newmeta{display:none!important}
@@ -1687,7 +1678,7 @@ main h2.todoh .todo-all{margin-left:auto;font-weight:500;font-size:12.5px}
 <nav id="ticks" aria-label="你的提问"></nav><button id="down" aria-label="到最新" title="到最新" hidden></button><div id="ujump" aria-label="快速定位我的消息" hidden><button id="uprev" type="button" title="定位到上一条我的消息" aria-label="上一条我的消息"></button><button id="unext" type="button" title="定位到下一条我的消息" aria-label="下一条我的消息"></button></div></div>
 <div id="screen" hidden><header><button id="termback" type="button" class="ic" aria-label="返回对话"></button><div id="tabs" role="group" aria-label="开着的终端"></div><span></span><button id="toapp" class="text" hidden></button><div class="seat" role="group" aria-label="终端画面放哪"></div><button id="tall" class="text">放大</button><button id="fold" class="text">收起</button></header><div id="xt"></div><div id="termkeys" role="toolbar" aria-label="终端快捷键"></div></div>
 <div id="say" hidden><div id="where" hidden><select id="dir" aria-label="在哪个目录" title="在哪个目录开始"></select><button id="dirgo" class="text" title="从本机选一个文件夹">浏览…</button></div><div id="askbox" role="group" aria-label="等你确认" hidden></div><div id="editnote" hidden>改好后发送，原来的对话不受影响</div><div id="saycard"><div id="box"><div id="files" class="files"></div><button id="mplus" type="button" aria-label="更多输入操作"></button><textarea id="text" rows="1" aria-label="发给 Claude 的内容" placeholder="接着聊，打 @ 引用别的对话，可以粘贴或拖入图片、文件"></textarea>
-<div id="keys"><div id="composeTools"><button id="model" class="mpbtn" type="button" aria-haspopup="menu"></button></div><span id="hint"></span><button id="stop" class="text" title="结束这个对话的后台程序，记录会保留">结束</button><button id="show" class="btn">终端画面</button><button id="esc" class="btn" title="和在终端里按 Esc 一样">中断</button><button id="sendNow" type="button" class="btn" title="跳过 CCDesk 排队，直接提交到当前终端" hidden>立即发送</button><button id="freshterm" class="btn" hidden>在终端打开</button><button id="send" class="btn go">发送</button></div></div><div id="newmeta" hidden></div></div><div id="why" role="status"></div></div>
+<div id="keys"><div id="composeTools"><button id="model" class="mpbtn" type="button" aria-haspopup="menu"></button></div><span id="hint"></span><button id="stop" class="text" title="结束这个对话的后台程序，记录会保留">结束</button><button id="show" class="btn">终端画面</button><button id="esc" class="btn" title="和在终端里按 Esc 一样">中断</button><button id="freshterm" class="btn" hidden>在终端打开</button><button id="send" class="btn go">发送</button></div></div><div id="newmeta" hidden></div></div><div id="why" role="status"></div></div>
 </section>
 <section id="split" aria-label="分栏显示" hidden><header id="splitbar"></header><div id="splitgrid"></div></section>
 <aside id="note" aria-label="文档"><div id="grip" title="拖动调整宽度，双击还原"></div><div id="notetop"></div><div id="noteauto" hidden></div><div id="notetool" role="toolbar" aria-label="格式工具栏" hidden></div><div id="notebody"></div><div id="notefoot" hidden></div></aside>
@@ -4729,8 +4720,6 @@ function composer(){
   if(focusEnd===view&&!block){focusEnd="";const tx=$("#text");tx.focus();const len=tx.value.length;try{tx.setSelectionRange(len,len)}catch{}}
   const busy=!!(live.on||live.shared)&&live.status==="busy";$("#esc").hidden=!busy||!live.on;$("#stop").hidden=!live.on;$("#show").hidden=!live.on||!inside;$("#show").textContent=xt&&!xt.sh?"收起画面":"终端画面";
   const sb=$("#send"),hasIn=ready(view,$("#text"));
-  $("#sendNow").hidden=!busy;
-  $("#sendNow").disabled=!hasIn;
   if(isPhoneUI()){
     const asStop=live.on&&busy&&!hasIn;
     sb.classList.toggle("mstop",asStop);
@@ -4743,7 +4732,7 @@ function composer(){
   }
   const shell=live.on&&live.status==="shell",full=busy||live.on&&live.status!=="idle"&&!shell||sent.some(x=>x.id===view);drawPick(r,away,full||shell);squeeze.disabled=full||!r.ctx?.[0];squeeze.title=full?"等 "+who+" 做完再压缩":r.ctx?.[0]?"把前面的内容总结成摘要，腾出上下文":"还没有可压缩的内容";
   $("#text").setAttribute("aria-label","发给 "+who+" 的内容");
-  $("#hint").textContent=live.shared?(live.status==="waiting"?"请在原 Codex 窗口处理确认":busy?"共享会话 · 回车排队，可立即发送":"共享会话 · 与 Codex 同步"):squeezing()&&live.status!=="waiting"?"正在压缩前面的内容，可能要一两分钟":away?r.status==="waiting"?who+" 在等你确认，"+(doing?.card?askAt():"要到终端里处理"):(r.status==="busy"?who+" 正在处理，":"")+"终端里开着，发的话会直接送进那个窗口":!live.on?r.bg?"在 "+who+" 后台开着，发消息会接到网页里":r.nap&&!r.running?"已休眠，发消息会自动接上":"Enter 发送，Shift+Enter 换行":live.status==="waiting"?who+" 在等你确认，"+askAt():busy?who+" 正在处理"+(r.want||r.want_effort?"，新选的等这一轮做完、下一句起用":""):shell?"这一轮说完了，还有后台命令在跑":live.guests?"网页和终端同时开着，在哪边说都行":live.status?who+" 在后台开着，关掉网页也不会停":live.age>slow()?who+" 在等你确认，"+askAt():"正在启动 "+who+"…"}
+  $("#hint").textContent=live.shared?(live.status==="waiting"?"请在原 Codex 窗口处理确认":busy?"共享会话 · 发送后排队":"共享会话 · 与 Codex 同步"):squeezing()&&live.status!=="waiting"?"正在压缩前面的内容，可能要一两分钟":away?r.status==="waiting"?who+" 在等你确认，"+(doing?.card?askAt():"要到终端里处理"):(r.status==="busy"?who+" 正在处理，":"")+"终端里开着，发的话会直接送进那个窗口":!live.on?r.bg?"在 "+who+" 后台开着，发消息会接到网页里":r.nap&&!r.running?"已休眠，发消息会自动接上":"Enter 发送，Shift+Enter 换行":live.status==="waiting"?who+" 在等你确认，"+askAt():busy?who+" 正在处理"+(r.want||r.want_effort?"，新选的等这一轮做完、下一句起用":""):shell?"这一轮说完了，还有后台命令在跑":live.guests?"网页和终端同时开着，在哪边说都行":live.status?who+" 在后台开着，关掉网页也不会停":live.age>slow()?who+" 在等你确认，"+askAt():"正在启动 "+who+"…"}
 const askAt=()=>doing?.card?"在下面选一下就行":xt&&!xt.sh?"在终端画面里选一下，按回车":inside?"点“终端画面”处理":"点右上角的终端图标处理";
 /* 等多久还没就绪就当它在等人确认：Codex、agy、pi 启动比 Claude 慢 */
 let noCard=0,needWas="",shutBy="";/* shutBy：这一轮等确认时，终端已被手动关掉的对话，不再自动弹开 */const slow=()=>fam(live.kind||"claude")==="claude"?4:12;
@@ -4772,20 +4761,19 @@ function setLive(d,fresh){
   if(!live.on&&xt&&!xt.sh)closeScreen();
   if(was.on!==live.on||was.status!==live.status){if(sent.some(x=>x.id===view))showSending();if(!peek)load(true);if(inside&&!peek){if(isPane)parent.paneLive?.(view,live);else parent.sideSaid?.(view)}refreshBars();if((was.status==="busy"&&live.status!=="busy")||(was.on&&!live.on)){const rc=current();if(rc?.cwd&&!rc.missing)fetchGit(rc.cwd,true)}}
   drawTabs();const shut=$("#say").hidden;head();composer();if(inside&&!isPane&&shut&&!$("#say").hidden)$("#text").focus()}
-async function send(now=false){
-  if(now&&(!(live.on||live.shared)||live.status!=="busy"||view==="new"))return;
+async function send(){
   if(view==="new")return startNew();
   const t=$("#text"),files=held(view);if(!ready(view,t)){if(files.length)toast("文件还在读取，稍等一下");return}
-  await say(t.value.trim(),files,false,now)}
+  await say(t.value.trim(),files,false)}
 /* files 为空，或者 quiet：点按钮发的，不动输入框里没发出去的内容 */
-async function say(text,files,quiet,now=false){
+async function say(text,files,quiet){
   const t=$("#text"),id=view,typed=!!files&&!quiet,original=t.value||text;files??=[];
   if(live.shared&&!live.on&&live.status==="waiting")return toast("请先在原 Codex 窗口处理确认",true);
   if(live.on&&live.status==="waiting"){toast(agentName(live.kind||"claude")+" 正在等你确认，"+(inside?"请先在终端画面里处理":doing?.card?"请先在上面选一下":"请先点右上角的终端图标处理"),true);return}
   const lastB=blocks.length?blocks[blocks.length-1]:null;
-  const x={id,text,files,at:Date.now(),epoch:epoch||"",after:lastB?/*手机*/lastB.abs??/*完*/lastB.i:-1,queued:!!(!now&&(live.on||live.shared)&&live.status==="busy"),idleAt:0,stuck:false,posting:true},raw=withTick(text,files);if(raw!==text)x.raw=raw;const posted=()=>{for(const y of sent)if(y.at===x.at&&y.text===x.text)delete y.posting;if(view===x.id)showSending()};why="";slash=text[0]==="/";
+  const x={id,text,files,at:Date.now(),epoch:epoch||"",after:lastB?/*手机*/lastB.abs??/*完*/lastB.i:-1,queued:!!((live.on||live.shared)&&live.status==="busy"),idleAt:0,stuck:false,posting:true},raw=withTick(text,files);if(raw!==text)x.raw=raw;const posted=()=>{for(const y of sent)if(y.at===x.at&&y.text===x.text)delete y.posting;if(view===x.id)showSending()};why="";slash=text[0]==="/";
   sent.push(x);sentOwned.add(id);saveSent();if(typed){t.value="";draft(id,"");delete editBanner[id];grow();store[id]=[];showFiles(id)}stick=true;showSending();composer();refreshBars();bottom();
-  try{const r=await api("/api/say",{id,now,shared:!!live.shared,text:raw,raw_text:text,files:filePaths(files),manual:manualGroups(files),files_meta:files.map(f=>f.snip?f:({name:f.name,size:f.size,path:f.path,dir:!!f.dir,copy:!!f.copy})),skip:$("#skip").checked});if(r.shared||r.held){for(const y of sent)if(y.at===x.at&&y.id===id&&y.text===x.text){y.queued=!!r.held;if(r.held)y.held=true;}saveSent()}posted();markSent(files,r.id||id);    if(r.queued&&r.qid){
+  try{const r=await api("/api/say",{id,now:false,shared:!!live.shared,text:raw,raw_text:text,files:filePaths(files),manual:manualGroups(files),files_meta:files.map(f=>f.snip?f:({name:f.name,size:f.size,path:f.path,dir:!!f.dir,copy:!!f.copy})),skip:$("#skip").checked});if(r.shared||r.held){for(const y of sent)if(y.at===x.at&&y.id===id&&y.text===x.text){y.queued=!!r.held;if(r.held)y.held=true;}saveSent()}posted();markSent(files,r.id||id);    if(r.queued&&r.qid){
       sent=sent.filter(y=>y!==x);saveSent();
       if(id===view&&!chatQueue.some(q=>q.qid===r.qid))chatQueue=[...chatQueue,{qid:r.qid,text,files,at:Date.now()}];
       if(id===view){showSending();composer();bottom()}
@@ -5007,7 +4995,6 @@ $("#mplus").onclick=e=>{
   }
   popMenu(e,items);
 };
-$("#sendNow").onclick=()=>send(true);
 $("#send").onclick=()=>{if(isPhoneUI()&&$("#send").classList.contains("mstop")){key("\x1b");return}send()};$("#esc").onclick=()=>key("\x1b");
 $("#stop").onclick=()=>{const id=view,run=async()=>{try{toast((await api("/api/stop",{id})).message)}catch(e){toast(e.message,true)}pull()};
   live.status==="idle"?run():ask(agentName(live.kind||"claude")+" 还在忙，现在结束？",current()?.title||"","","正在做的事和后台命令会中断，已有记录会保留。","结束",run)};
@@ -9282,7 +9269,6 @@ function drawHomeExtra(){
   ex.hidden=!cols.length;ex.classList.toggle("one",cols.length===1);
   ex.replaceChildren(...cols)}
 function drawNew(){
-  $("#sendNow").hidden=true;
   const kinds=activeKinds(),multi=freshMulti&&kinds.length>1;
   const isCC=fam(freshKind)==="claude",canMod=hasModel(freshKind),who=agentName(freshKind),mine=latest[freshKind]||"",t=$("#text"),d=$("#dir"),shut=$("#say").hidden||$("#box").hidden,at=freshAt||defAt()||latest.cwd||"~";
   $("#say").hidden=$("#box").hidden=$("#newmeta").hidden=false;$("#where").hidden=true;$("#editnote").hidden=inside||!editBanner.new;if(shut)grow();$("#why").textContent="";
