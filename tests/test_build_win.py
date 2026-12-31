@@ -81,7 +81,7 @@ def collect_local_imports(repo: Path, entries: tuple[str, ...]) -> set[str]:
 
 class BuildWinTests(unittest.TestCase):
     def test_constants_and_repo_files(self):
-        self.assertEqual(build_win.VERSION, "0.1.0")
+        self.assertEqual(build_win.VERSION, (ROOT / "VERSION").read_text(encoding="utf-8").strip())
         self.assertRegex(build_win.PY_VERSION, r"^3\.13\.\d+$")
         self.assertRegex(build_win.PY_SHA256, r"^[0-9a-f]{64}$")
         self.assertIn("dist/", (ROOT / ".gitignore").read_text(encoding="utf-8").splitlines())

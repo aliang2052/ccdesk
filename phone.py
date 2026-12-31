@@ -1541,7 +1541,7 @@ def _force_close(sock):
 VIEW = frozenset(("/", "/vendor/xterm.js", "/vendor/xterm.css", "/vendor/addon-fit.js",
                   "/vendor/addon-unicode11.js", "/api/list", "/api/chat", "/api/tasks",
                   "/api/term", "/api/search", "/api/agents", "/api/doc", "/api/doc-image",
-                  "/api/image", "/api/app/relay", "/api/studio"))
+                  "/api/studio", "/api/image", "/api/version", "/api/changelog", "/api/app/relay", "/api/app/update", "/api/app/apk"))
 
 
 def _lan_source(ip):
@@ -1564,7 +1564,7 @@ class _Proof:
         if now >= min(self.until, self.limit):
             return False
         if touch:
-            self.until = min(now + 1800, self.limit)
+            self.until = min(now + 3600, self.limit)
         return True
 
 
@@ -1613,8 +1613,8 @@ def _verify(did, source, body):
             state.until = 0
             return 200, {"ok": True, "enrolled": True}
         now = time.monotonic()
-        state.until, state.limit = now + 1800, now + 8 * 3600
-        return 200, {"ok": True, "until": int(time.time()) + 1800}
+        state.until, state.limit = now + 3600, now + 24 * 3600
+        return 200, {"ok": True, "until": int(time.time()) + 3600}
 
 
 def make_handler(base_handler):
@@ -1813,7 +1813,7 @@ def make_handler(base_handler):
                 if self._source == "外网":
                     with _state_lock:
                         self._operation = _proofs.get(dev_id)
-                        if not self._operation or not self._operation.valid():
+                        if not self._operation or not self._operation.valid(touch=True):
                             self._level = "verify" if self._enrolled else "enroll"
                             return False
             return not need_token or _same_text(self.headers.get("X-Token"), device_token(dev_id))

@@ -20,6 +20,7 @@ class AppLockManager(context: Context) {
 
     private var unlocked = false
     private var backgroundedAtElapsedMs = 0L
+    private var suppressNextBackground = false
 
     fun isDeviceScreenLockSet(): Boolean {
         val km = appContext.getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager
@@ -34,10 +35,17 @@ class AppLockManager(context: Context) {
         synchronized(lock) {
             prefs.edit().putBoolean(KEY_APP_LOCK_ENABLED, enabled).apply()
             if (enabled) {
-                // Keep current verified session active until next background timeout or cold launch
+                // Keep current verified session active until next background return or cold launch
                 unlocked = true
                 backgroundedAtElapsedMs = 0L
             }
+        }
+    }
+
+    /** Suppresses re-locking for one background hop (e.g. system file picker or camera capture). */
+    fun suppressNextBackgroundLock() {
+        synchronized(lock) {
+            suppressNextBackground = true
         }
     }
 
@@ -60,11 +68,17 @@ class AppLockManager(context: Context) {
         synchronized(lock) {
             unlocked = true
             backgroundedAtElapsedMs = 0L
+            suppressNextBackground = false
         }
     }
 
     fun markForegrounded() {
         synchronized(lock) {
+            if (suppressNextBackground) {
+                suppressNextBackground = false
+                backgroundedAtElapsedMs = 0L
+                return
+            }
             if (unlocked && backgroundedAtElapsedMs > 0L) {
                 val awayMs = SystemClock.elapsedRealtime() - backgroundedAtElapsedMs
                 if (awayMs >= LOCK_TIMEOUT_MS) {
@@ -77,6 +91,9 @@ class AppLockManager(context: Context) {
 
     fun markBackgrounded() {
         synchronized(lock) {
+            if (suppressNextBackground) {
+                return
+            }
             if (backgroundedAtElapsedMs == 0L) {
                 backgroundedAtElapsedMs = SystemClock.elapsedRealtime()
             }
@@ -87,20 +104,24 @@ class AppLockManager(context: Context) {
         title: String = "解锁 CCDesk",
         subtitle: String = "验证身份后才能访问你的电脑"
     ): BiometricPrompt.PromptInfo {
-        // BIOMETRIC_WEAK | DEVICE_CREDENTIAL is supported uniformly across API 29-36 in androidx.biometric 1.1.0
+        val authenticators = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
+            BiometricManager.Authenticators.BIOMETRIC_STRONG or
+                BiometricManager.Authenticators.DEVICE_CREDENTIAL
+        } else {
+            BiometricManager.Authenticators.BIOMETRIC_WEAK or
+                BiometricManager.Authenticators.DEVICE_CREDENTIAL
+        }
         return BiometricPrompt.PromptInfo.Builder()
             .setTitle(title)
             .setSubtitle(subtitle)
-            .setAllowedAuthenticators(
-                BiometricManager.Authenticators.BIOMETRIC_WEAK or
-                    BiometricManager.Authenticators.DEVICE_CREDENTIAL
-            )
+            .setAllowedAuthenticators(authenticators)
             .build()
     }
 
     companion object {
         private const val PREFS_NAME = "ccdesk_lock_prefs"
         private const val KEY_APP_LOCK_ENABLED = "app_lock_enabled"
-        const val LOCK_TIMEOUT_MS = 5L * 60L * 1000L
+        /** Lock promptly after returning from Home/desktop, while ignoring sub-second transient transitions. */
+        const val LOCK_TIMEOUT_MS = 1_500L
     }
 }

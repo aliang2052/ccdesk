@@ -121,6 +121,17 @@ def begin(sid, text):
     _change(lambda d: sid in d and d[sid].update(at=at, title=title))
 
 
+def retarget(parent, cwd):
+    """主对话移动目录后，同步更新尚未开聊的侧聊记录目录。"""
+    if not parent or not cwd:
+        return
+    def run(d):
+        for v in d.values():
+            if v.get("parent") == parent and not v.get("at"):
+                v["cwd"] = cwd
+    _change(run)
+
+
 def moved(old, sid, replace=False):
     """侧聊换了编号（比如用了 /clear，或 codex/agy 分配了真实编号），新的那份仍然算侧聊。"""
     cur = load()

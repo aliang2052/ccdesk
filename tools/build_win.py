@@ -10,7 +10,7 @@ import urllib.request
 import zipfile
 from pathlib import Path
 
-VERSION = "0.1.0"
+VERSION = (Path(__file__).resolve().parents[1] / "VERSION").read_text(encoding="utf-8").strip()
 ROOT_DIR = "CCDesk"
 
 # Python 3.13 系列最后一个带 Windows embeddable 二进制包的版本（3.13.18 起仅源码发布）
@@ -26,6 +26,7 @@ RUNTIME_PY = (
     "agy.py",
     "appgate.py",
     "asks.py",
+    "autodoc.py",
     "branch.py",
     "choices.py",
     "codex.py",
@@ -68,6 +69,8 @@ RUNTIME_PY = (
 
 RUNTIME_ASSETS = (
     "index.html",
+    "CHANGELOG.md",
+    "VERSION",
     "start.cmd",
     "start.ps1",
     "vendor/xterm.js",

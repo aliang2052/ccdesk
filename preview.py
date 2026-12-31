@@ -3,6 +3,7 @@ import json
 import os
 import re
 import shutil
+import signal
 import struct
 import subprocess
 import tempfile
@@ -27,6 +28,10 @@ _HDC_CANDIDATES = (
     Path("/Applications/DevEco-Studio.app/Contents/sdk/default/openharmony/toolchains/hdc"),
     Path("/Applications/DevEco-Studio.app/Contents/sdk/default/hms/toolchains/hdc"),
     HOME / "Library/Huawei/Sdk/openharmony/toolchains/hdc",
+)
+_HM_EMU_CANDIDATES = (
+    Path("/Applications/DevEco-Studio.app/Contents/tools/emulator/Emulator"),
+    HOME / "Library/Huawei/Sdk/emulator/Emulator",
 )
 
 _ANDROID_KEYS = {
@@ -93,6 +98,16 @@ def _hdc():
             for p in root.rglob("hdc"):
                 if p.is_file() and os.access(p, os.X_OK):
                     return str(p)
+    return ""
+
+
+def _hm_emulator():
+    for p in _HM_EMU_CANDIDATES:
+        if p.is_file() and os.access(p, os.X_OK):
+            return str(p)
+    hit = shutil.which("Emulator")
+    if hit and any(k in hit.lower() for k in ("deveco", "huawei", "harmony")):
+        return hit
     return ""
 
 
@@ -281,38 +296,137 @@ def _ios_devices(xcrun_bin):
     return booted + shutdown[:8]
 
 
-def _harmony_devices(hdc_bin):
-    if not hdc_bin:
+def _harmony_emulators(hm_emu_bin):
+    if not hm_emu_bin:
         return []
-    items = []
     try:
-        r = _run([hdc_bin, "list", "targets"], timeout=4)
-        for line in r.stdout.splitlines():
-            serial = line.strip()
-            if not serial or serial == "[Empty]":
-                continue
-            items.append({
-                "id": f"harmony:{serial}",
-                "platform": "harmony",
-                "serial": serial,
-                "name": f"鸿蒙设备 ({serial})",
-                "state": "online",
-                "can_interact": True,
-                "can_boot": False,
-                "can_shutdown": False,
-            })
-    except Problem:
-        pass
+        r = _run([hm_emu_bin, "-list", "-details"], timeout=5)
+        raw = json.loads(r.stdout or "[]")
+        if not isinstance(raw, list):
+            return []
+    except (Problem, ValueError):
+        return []
+    out = []
+    for item in raw:
+        if not isinstance(item, dict):
+            continue
+        name = str(item.get("name") or "").strip()
+        if not name:
+            continue
+        running = str(item.get("isRunning") or "").lower() == "true"
+        out.append({
+            "name": name,
+            "running": running,
+            "os_version": str(item.get("os.osVersion") or "").strip(),
+            "hdc_port": str(item.get("hw.hdc.port") or "").strip(),
+        })
+    return out
+
+
+def _harmony_local_port(serial):
+    m = re.fullmatch(r"(?:127\.0\.0\.1|localhost):(\d+)", serial or "")
+    return int(m.group(1)) if m else 0
+
+
+def _harmony_pid_for_port(port):
+    """通过本地监听端口反查鸿蒙 Emulator 进程 PID 和实例名。"""
+    if not port:
+        return 0, ""
+    try:
+        r = subprocess.run(
+            ["/usr/sbin/lsof", "-nP", f"-iTCP:{port}", "-sTCP:LISTEN", "-Fp"],
+            capture_output=True, text=True, timeout=2, stdin=subprocess.DEVNULL,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return 0, ""
+    for line in r.stdout.splitlines():
+        if not line.startswith("p"):
+            continue
+        try:
+            pid = int(line[1:])
+        except ValueError:
+            continue
+        try:
+            pr = subprocess.run(
+                ["/bin/ps", "-p", str(pid), "-o", "command="],
+                capture_output=True, text=True, timeout=2, stdin=subprocess.DEVNULL,
+            )
+            cmd = (pr.stdout or "").strip()
+        except (OSError, subprocess.TimeoutExpired):
+            continue
+        if "/Emulator" not in cmd and not cmd.startswith("Emulator "):
+            continue
+        m = re.search(r"(?:-start|-hvd)\s+(\S+)", cmd)
+        return pid, (m.group(1) if m else "")
+    return 0, ""
+
+
+def _resolve_harmony_instance(serial, emus):
+    port = _harmony_local_port(serial)
+    pid, name = _harmony_pid_for_port(port) if port else (0, "")
+    running = [e for e in emus if e["running"]]
+    if not name and port:
+        for e in running:
+            if e["hdc_port"] == str(port):
+                name = e["name"]
+                break
+    if not name and port and len(running) == 1:
+        name = running[0]["name"]
+    return pid, name
+
+
+def _harmony_devices(hdc_bin, hm_emu_bin):
+    items = []
+    emus = _harmony_emulators(hm_emu_bin)
+    matched_emus = set()
+    if hdc_bin:
+        try:
+            r = _run([hdc_bin, "list", "targets"], timeout=4)
+            for line in r.stdout.splitlines():
+                serial = line.strip()
+                if not serial or serial == "[Empty]":
+                    continue
+                pid, inst_name = _resolve_harmony_instance(serial, emus)
+                if inst_name:
+                    matched_emus.add(inst_name)
+                is_emu = bool(inst_name or pid)
+                label = f"{inst_name} ({serial})" if inst_name else (f"鸿蒙模拟器 ({serial})" if is_emu else f"鸿蒙设备 ({serial})")
+                items.append({
+                    "id": f"harmony:{serial}",
+                    "platform": "harmony",
+                    "serial": serial,
+                    "name": label,
+                    "state": "online",
+                    "can_interact": True,
+                    "can_boot": False,
+                    "can_shutdown": is_emu,
+                })
+        except Problem:
+            pass
+    for e in emus:
+        if e["running"] or e["name"] in matched_emus:
+            continue
+        os_ver = e["os_version"]
+        items.append({
+            "id": f"hmemu:{e['name']}",
+            "platform": "harmony",
+            "serial": e["name"],
+            "name": f"{e['name']}（鸿蒙模拟器" + (f" · {os_ver}" if os_ver else "") + "）",
+            "state": "shutdown",
+            "can_interact": False,
+            "can_boot": bool(hm_emu_bin),
+            "can_shutdown": False,
+        })
     return items
 
 
 def list_devices(exclude_ports=()):
-    adb_bin, emu_bin, xcrun_bin, hdc_bin = _adb(), _emulator(), _xcrun(), _hdc()
-    devices = _android_devices(adb_bin, emu_bin) + _ios_devices(xcrun_bin) + _harmony_devices(hdc_bin)
+    adb_bin, emu_bin, xcrun_bin, hdc_bin, hm_emu_bin = _adb(), _emulator(), _xcrun(), _hdc(), _hm_emulator()
+    devices = _android_devices(adb_bin, emu_bin) + _ios_devices(xcrun_bin) + _harmony_devices(hdc_bin, hm_emu_bin)
     # 在线设备排最前面
     devices.sort(key=lambda d: (0 if d["state"] == "online" else 1, d["platform"], d["name"]))
     return {
-        "tools": {"adb": bool(adb_bin), "emulator": bool(emu_bin), "ios": bool(xcrun_bin), "hdc": bool(hdc_bin)},
+        "tools": {"adb": bool(adb_bin), "emulator": bool(emu_bin), "ios": bool(xcrun_bin), "hdc": bool(hdc_bin), "hm_emulator": bool(hm_emu_bin)},
         "devices": devices,
         "ports": _local_ports(exclude_ports),
     }
@@ -322,7 +436,7 @@ def _parse_id(dev_id):
     if not isinstance(dev_id, str) or ":" not in dev_id:
         raise Problem("设备编号无效")
     kind, serial = dev_id.split(":", 1)
-    if kind not in ("android", "avd", "ios", "harmony") or not re.fullmatch(r"[A-Za-z0-9._:-]{1,120}", serial):
+    if kind not in ("android", "avd", "ios", "harmony", "hmemu") or not re.fullmatch(r"[A-Za-z0-9._:-]{1,120}", serial):
         raise Problem("设备编号无效")
     return kind, serial
 
@@ -479,6 +593,19 @@ def act(body, save_file_fn=None):
                 start_new_session=True,
             )
             return {"ok": True, "message": "正在启动 iOS 模拟器，几秒后自动刷新画面"}
+        if kind == "hmemu":
+            hm_emu_bin = _hm_emulator()
+            if not hm_emu_bin:
+                raise Problem("本机未找到鸿蒙 Emulator 程序")
+            names = {e["name"] for e in _harmony_emulators(hm_emu_bin)}
+            if serial not in names:
+                raise Problem(f"找不到鸿蒙模拟器：{serial}")
+            subprocess.Popen(
+                [hm_emu_bin, "-start", serial],
+                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL,
+                start_new_session=True,
+            )
+            return {"ok": True, "message": f"正在启动鸿蒙模拟器 {serial}，约 10–30 秒后上线"}
         raise Problem("该设备无需启动")
 
     if do == "shutdown":
@@ -494,6 +621,29 @@ def act(body, save_file_fn=None):
                 raise Problem("本机未找到 xcrun")
             _run([xcrun_bin, "simctl", "shutdown", serial], timeout=10)
             return {"ok": True, "message": "已关闭 iOS 模拟器"}
+        if kind == "harmony":
+            hm_emu_bin = _hm_emulator()
+            emus = _harmony_emulators(hm_emu_bin)
+            pid, inst_name = _resolve_harmony_instance(serial, emus)
+            if hm_emu_bin and inst_name:
+                r = _run([hm_emu_bin, "-stop", inst_name], timeout=15)
+                if r.returncode == 0:
+                    return {"ok": True, "message": f"已关闭鸿蒙模拟器 {inst_name}"}
+                if pid:
+                    try:
+                        os.kill(pid, signal.SIGTERM)
+                        return {"ok": True, "message": f"已关闭鸿蒙模拟器 {inst_name}"}
+                    except OSError:
+                        pass
+                err = (r.stderr or r.stdout or "").strip()
+                raise Problem("关闭鸿蒙模拟器失败" + (f"：{err}" if err else ""))
+            if pid:
+                try:
+                    os.kill(pid, signal.SIGTERM)
+                    return {"ok": True, "message": f"已关闭鸿蒙模拟器 ({serial})"}
+                except OSError as e:
+                    raise Problem(f"关闭鸿蒙模拟器失败：{e}")
+            raise Problem("仅支持关闭本机运行的鸿蒙模拟器，真机不支持远程关闭")
         raise Problem("该设备不支持远程关闭")
 
     if do == "tap":

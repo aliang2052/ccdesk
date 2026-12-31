@@ -9,8 +9,9 @@ WIN = sys.platform == "win32"
 HERE = Path(__file__).resolve().parent
 FILE = HERE / "prefs.json"
 
-KEYS = ("hideKinds", "pinOrder", "pinColor", "newDir", "auto", "full", "skip", "hidden")
+KEYS = ("hideKinds", "pinOrder", "pinColor", "newDir", "auto", "full", "skip", "hidden", "dirMarks", "diskPopMode")
 BOOL_KEYS = frozenset(("auto", "full", "skip", "hidden"))
+DIR_COLORS = frozenset(("red", "orange", "yellow", "green", "blue", "purple", "gray"))
 MAX_BYTES = 64 * 1024
 ID_RE = re.compile(r"\A[a-z0-9][a-z0-9_-]{0,30}\Z")
 
@@ -72,6 +73,38 @@ def _validate(key, val):
         if not (val == "~" or val.startswith("~/") or os.path.isabs(val)):
             raise Problem("默认目录路径无效")
         return val
+    if key == "diskPopMode":
+        if val not in ("side", "center"):
+            raise Problem("目录弹窗模式格式不对")
+        return val
+    if key == "dirMarks":
+        try:
+            obj = json.loads(val)
+        except ValueError:
+            raise Problem("文件夹标记格式不对")
+        if not isinstance(obj, dict):
+            raise Problem("文件夹标记格式不对")
+        cleaned = {}
+        for pk, pv in obj.items():
+            if not isinstance(pk, str) or not pk or "\0" in pk or not isinstance(pv, dict):
+                raise Problem("文件夹标记格式不对")
+            item = {}
+            c = pv.get("color")
+            if c is not None and c != "":
+                if not isinstance(c, str) or c not in DIR_COLORS:
+                    raise Problem("文件夹颜色标记格式不对")
+                item["color"] = c
+            if pv.get("pin") is True:
+                item["pin"] = True
+            elif "pin" in pv and not isinstance(pv.get("pin"), bool):
+                raise Problem("文件夹标记格式不对")
+            if pv.get("star") is True:
+                item["star"] = True
+            elif "star" in pv and not isinstance(pv.get("star"), bool):
+                raise Problem("文件夹标记格式不对")
+            if item:
+                cleaned[pk] = item
+        return json.dumps(cleaned, ensure_ascii=False, separators=(",", ":"))
     raise Problem("不支持的设置项")
 
 

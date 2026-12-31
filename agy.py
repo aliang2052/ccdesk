@@ -476,9 +476,9 @@ def model():
         return ""
 
 
-def args(sid, skip, text="", model="", look=False):
+def args(sid, skip, text="", model="", look=False, extra_dir=""):
     """标准启动参数；换命令、加代理由 agents.argv 按设置处理。look：侧聊，只看不改；是路径时为主对话的记录，所在文件夹要先放行。"""
-    return ["agy", *(["--mode", "plan", *(["--add-dir", os.path.dirname(look)] if isinstance(look, str) else [])] if look else ["--dangerously-skip-permissions"] if skip else []), *(["--model", model] if model else []),
+    return ["agy", *(["--mode", "plan", *(["--add-dir", os.path.dirname(look)] if isinstance(look, str) else [])] if look else ["--dangerously-skip-permissions"] if skip else []), *(["--add-dir", extra_dir] if extra_dir else []), *(["--model", model] if model else []),
             *(["--resume", sid] if sid else []), *(["--prompt-interactive=" + text] if text else [])]
 
 
@@ -549,9 +549,18 @@ def bg_tasks(seen):
     return out
 
 
+_IDLE_PROMPT = re.compile(r"(?:\?\s*for shortcuts|Auto mode:|shift\+tab to cycle|Type a message)", re.I)
+_BUSY_HINT = re.compile(r"\besc\s+to\s+(?:cancel|interrupt)\b", re.I)
+
+
 def activity(seen):
-    """终端里带转动小点的那一行：正在做的动作，或者正在想的那句话。"""
-    for line in reversed(seen.splitlines()):
+    """终端底部状态区带转动小点的那一行：正在做的动作，或者正在想的那句话。"""
+    lines = [ln for ln in (seen or "").splitlines() if ln.strip()]
+    tail = lines[-10:]
+    has_busy_hint = any(_BUSY_HINT.search(ln) for ln in tail[-4:])
+    if not has_busy_hint and any(_IDLE_PROMPT.search(ln) for ln in tail[-4:]):
+        return ""
+    for line in reversed(tail):
         if "\u2800" <= line.lstrip()[:1] <= "\u28ff":
             t = re.sub(r"\s*(\d+h\s*)?(\d+m\s*)?(\d+(\.\d+)?s)?\s*$", "", line.strip()[1:].strip())
             t = re.sub(r"\s*(\.+|…)$", "", t)
@@ -560,9 +569,23 @@ def activity(seen):
     return ""
 
 
+def at_idle_prompt(seen):
+    """终端底部已回到空闲输入提示符且无取消/中断提示。"""
+    lines = [ln for ln in (seen or "").splitlines() if ln.strip()]
+    tail = lines[-6:]
+    if not tail or any(_BUSY_HINT.search(ln) for ln in tail):
+        return False
+    return any(_IDLE_PROMPT.search(ln) for ln in tail) and not activity(seen)
+
+
 def status(sid):
     i = index().get(sid) or {}
     return "waiting" if i.get("has_waiting_steps") else "busy" if "RUNNING" in (i.get("status") or "") else "idle"
+
+
+def turns(sid):
+    i = index().get(sid) or {}
+    return int(i.get("step_count") or 0)
 
 
 def files(sid):

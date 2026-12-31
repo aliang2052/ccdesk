@@ -73,9 +73,9 @@ class Queue(unittest.TestCase):
             self.assertTrue(self.calls[-1][0].endswith("list"))
 
     def say(self, status, now=False, ok=True):
-        t = mock.Mock(sid=SID, kind="codex")
+        t = mock.Mock(sid=SID, kind="codex", opening=False)
         t.info.return_value = {"status": status}
-        with mock.patch.object(server.term, "of", return_value=t), mock.patch.object(server, "pending", return_value=False), \
+        with mock.patch.object(codex, "shared_status", return_value=None), mock.patch.object(server.term, "of", return_value=t), mock.patch.object(server, "pending", return_value=False), \
              mock.patch.object(codex, "queue_add", return_value=ok) as add, mock.patch.object(server, "drop_lost"), mock.patch.object(server.unread, "clear"):
             server.queued_now.clear()
             server.say_other(SID, "codex", "话", True, [], now)

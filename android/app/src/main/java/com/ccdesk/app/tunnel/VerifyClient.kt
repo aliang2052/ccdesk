@@ -363,4 +363,70 @@ object VerifyClient {
         val until = (obj["until"] as? Number)?.toLong()
         return SubmitResult.Ok(until)
     }
+
+    data class AppUpdateInfo(
+        val serverVersion: String,
+        val latestVersionCode: Int,
+        val latestVersionName: String,
+        val apkReady: Boolean,
+        val apkSize: Long,
+        val downloadPath: String
+    )
+
+    sealed class UpdateResult {
+        data class Ok(val info: AppUpdateInfo) : UpdateResult()
+        data class Error(val message: String) : UpdateResult()
+    }
+
+    fun fetchAppUpdate(
+        tunnelPort: Int,
+        appFingerprint: String,
+        keyManagers: Array<KeyManager>,
+        cookieHeader: String,
+        connectTimeoutMs: Int = DEFAULT_CONNECT_TIMEOUT_MS,
+        readTimeoutMs: Int = DEFAULT_READ_TIMEOUT_MS
+    ): UpdateResult {
+        if (tunnelPort !in 1..65535 || cookieHeader.isBlank()) {
+            return UpdateResult.Error("尚未连接电脑，请先连接后再检查更新")
+        }
+        val addr = HostPort("127.0.0.1", tunnelPort)
+        val resp = try {
+            PairingClient.httpsJsonRequest(
+                address = addr,
+                method = "GET",
+                path = "/api/app/update",
+                jsonBody = null,
+                expectedSpkiFingerprint = appFingerprint,
+                keyManagers = keyManagers,
+                cookieHeader = cookieHeader,
+                hostHeader = addr.format(),
+                connectTimeoutMs = connectTimeoutMs,
+                readTimeoutMs = readTimeoutMs,
+                requireTls13 = true
+            )
+        } catch (_: Exception) {
+            return UpdateResult.Error("无法连接到电脑，请检查网络后重试")
+        }
+        if (resp.status == 404) {
+            return UpdateResult.Error("电脑端版本较旧，请先更新电脑端 CCDesk")
+        }
+        if (resp.status !in 200..299) {
+            return UpdateResult.Error(PairingClient.extractErrorString(resp.body) ?: "检查更新失败（${resp.status}）")
+        }
+        val obj = try {
+            MiniJson.parseObject(resp.body)
+        } catch (_: Exception) {
+            return UpdateResult.Error("电脑返回的更新信息格式异常")
+        }
+        return UpdateResult.Ok(
+            AppUpdateInfo(
+                serverVersion = (obj["server_version"] as? String).orEmpty(),
+                latestVersionCode = (obj["version_code"] as? Number)?.toInt() ?: 0,
+                latestVersionName = (obj["version_name"] as? String).orEmpty(),
+                apkReady = obj["apk_ready"] as? Boolean ?: false,
+                apkSize = (obj["apk_size"] as? Number)?.toLong() ?: 0L,
+                downloadPath = (obj["download_url"] as? String).orEmpty()
+            )
+        )
+    }
 }
