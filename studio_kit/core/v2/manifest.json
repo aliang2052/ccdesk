@@ -1,0 +1,8 @@
+{
+  "version": "v2",
+  "apiVersion": 1,
+  "fpsDefault": 30,
+  "description": "剪辑工作台画面渲染核心 v2：默认花字猴尊宋体，带整镜、连着走、运镜、真材质、实拍地面和本期用纸。真材质的照片、字体和屏幕机器图在规则文件夹的 web/material、web/screens，不进仓库",
+  "libs": ["base", "palettes", "highlight", "easing", "motion", "texture", "library", "backs", "stage", "combo", "looks", "chain", "moves", "grounds", "materials"],
+  "fonts": [["Sub", "SmileySans.woff2"], ["Title", "猴尊宋体.ttf"], ["TitleS", "PuHui-Bold.ttf"], ["Hard", "NotoSansSC-Black-yishu.woff2", 900]]
+}

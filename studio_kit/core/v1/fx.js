@@ -28,7 +28,7 @@ const FXE = (() => {
   const smear = (c, t, a, b, draw, col, [x, y, w, h]) => { if (t <= a || t >= b + .3) return false; draw(c); c.save(); c.globalCompositeOperation = 'multiply'; c.globalAlpha = 1 - clamp((t - b) / .3); c.fillStyle = col; c.fillRect(x, y, w * ease.io(clamp((t - a) / .45)), h); c.restore(); return true; };   // 画面里的字没法单独改色，只刷一道
   // ───────── 底图：没调过参数的照动效库原样画；调过的（o.bgp、o.font）多走一层 ─────────
   const D8 = {左: [-1, 0], 右: [1, 0], 上: [0, -1], 下: [0, 1], 左上: [-.7071, -.7071], 右上: [.7071, -.7071], 左下: [-.7071, .7071], 右下: [.7071, .7071]}, ALL8 = Object.keys(D8);
-  o.BG0 = {speed: 1, dir: '', flow: 60, size: 1, deep: 1, fade: '', per: 2, low: 0, y: 0, col: ''};
+  o.BG0 = {speed: 1, dir: '', flow: 60, size: 1, deep: 1, fade: '', per: 2, low: 0, y: 0, col: '', mat: '', matk: 1};
   // 每种底图能调什么：anim 自己会动（能调快慢），dirs 能往哪流动，own 方向由它自己的动画管（不另给流动速度），size 能调大小（数字是最小倍数），rep 流动时隔多远重复一次 [横, 竖]，wide 渐变要铺出边界，gray 不能换颜色（里面有阴影）
   o.BGK = {细网格: {dirs: ALL8, size: .4}, 光带灰雾: {anim: 1, dirs: ['左', '右'], size: 1, rep: [1.5 * W, 0], wide: 1}, 纸纹: {dirs: ALL8, size: .4}, 流动渐变: {anim: 1, dirs: ALL8, size: 1, rep: [1.5 * W, 1.6 * H], wide: 1}, 淡大字: {anim: 1, dirs: ALL8, size: .4, word: 1}, 角标点阵: {}, 斜色带: {anim: 1, dirs: ['左', '右'], size: .4},
     星空地平线: {anim: 1, dirs: ['前进', '后退'], own: 1}, 等高线: {anim: 1, dirs: ALL8, size: .4}, 几何拼贴: {anim: 1, dirs: ALL8, size: .4, rep: [W, H]}, 同类物散落: {anim: 1, dirs: ALL8, size: .4, rep: [2030, 1160]}, 聚光台面: {gray: 1}, 视差纵深: {anim: 1, dirs: ['左', '右'], own: 1, size: 1, rep: [0, 0]}};
@@ -50,7 +50,7 @@ const FXE = (() => {
   function bgDraw(id, g, c, t) {
     const p = {...o.BG0, ...g.o.bgp}, K = o.BGK[g.n] || {}, [a, b] = o.bgSpan(id, t), u = t - a, dir = (K.dirs || []).includes(p.dir) ? p.dir : '', v = !K.own && D8[dir] || [0, 0], dx = v[0] * p.flow * u, dy = v[1] * p.flow * u, z = K.size ? Math.max(K.size, p.size) : 1, T = dir === '后退' ? 25000 + a - u * p.speed : a + u * p.speed, mod = (x, m) => ((x % m) + m) % m;
     const f = p.fade === '淡入' ? sm(clamp(u / p.per)) : p.fade === '淡出' ? sm(clamp((b - t) / p.per)) : p.fade === '呼吸' ? .5 + .5 * Math.cos(6.28318 * u / p.per) : 1, A = p.deep * (p.low + (1 - p.low) * f);
-    c.save(); c.fillStyle = PG().bg; c.fillRect(0, 0, W, H); c.restore(); if (A < .004) return;
+    c.save(); c.fillStyle = PG().bg; c.fillRect(0, 0, W, H); c.restore(); if (A < .004 && !p.mat) return;
     let done = z === 1 && !v[0] && !v[1], L = layers.bgA; const mk = (k, fn) => { layer(k, fn); return layers[k]; };
     if (g.n === '细网格' && !done) { done = true; const s = 90 * z; L = mk('bgA', q => { q.strokeStyle = palA(PG().fg, .11); q.lineWidth = 1.5; q.beginPath(); for (let x = mod(W / 2 + (60 - W / 2) * z + dx, s); x < W; x += s) { q.moveTo(x, 0); q.lineTo(x, H); } for (let y = mod(H / 2 + (45 - H / 2) * z + dy, s); y < H; y += s) { q.moveTo(0, y); q.lineTo(W, y); } q.stroke(); }); }
     else if (g.n === '淡大字') { done = true; L = mk('bgA', q => FONTS.use(g.o.font, () => { const s = g.o.s || '工作流', e = Math.min(760, 190000 / fxW(q, s, 100)) * z, X = W / 2 - 20 * Math.sin(T * .3), Y = H * (.5 + p.y), PX = Math.max(W, fxW(q, s, e) + e * .4), PY = Math.max(H, e * 1.3), put = (x, y) => fxT(q, s, x, y, e, palA(PG().fg, .06)); if (!v[0] && !v[1]) return put(X, Y); const x0 = v[0] ? mod(X + dx, PX) : X, y0 = v[1] ? mod(Y + dy, PY) : Y; for (const i of v[0] ? [-1, 0, 1] : [0]) for (const j of v[1] ? [-1, 0, 1] : [0]) put(x0 + i * PX, y0 + j * PY); })); }
@@ -62,7 +62,40 @@ const FXE = (() => {
     if (!done) { const A0 = L, w = W * z, hh = H * z, X = mod(W / 2 - w / 2 + dx, 2 * w) - 2 * w, Y = mod(H / 2 - hh / 2 + dy, 2 * hh) - 2 * hh;      // 纸纹：左右、上下镜像着拼，流到边上接得住；lighter 让接缝处正好补满
       L = mk('bgB', q => { q.globalCompositeOperation = 'lighter'; for (let i = 0; X + i * w < W; i++) for (let j = 0; Y + j * hh < H; j++) { const x = X + i * w, y = Y + j * hh; if (x + w <= 0 || y + hh <= 0) continue; q.save(); q.translate(i % 2 ? x + w : x, j % 2 ? y + hh : y); q.scale(i % 2 ? -1 : 1, j % 2 ? -1 : 1); q.drawImage(A0, 0, 0, w, hh); q.restore(); } }); }
     if (!K.gray && /^#[0-9a-f]{6}$/i.test(p.col)) { const q = L.getContext('2d'); q.save(); q.setTransform(1, 0, 0, 1, 0, 0); q.globalCompositeOperation = 'source-in'; q.fillStyle = p.col; q.fillRect(0, 0, W, H); q.restore(); }
+    if (p.mat) { c.save(); c.drawImage(matDraw(L, A, p, T, q => { q.fillStyle = PG().bg; q.fillRect(0, 0, W, H); }), 0, 0); c.restore(); return; }
     c.save(); const m = c.globalAlpha; for (let k = A; k > .004; k--) { c.globalAlpha = m * Math.min(1, k); c.drawImage(L, 0, 0); } c.restore();
+  }
+
+  // ───────── 底图的质感：哑光、金属、玻璃。p.mat 选哪种（空 = 原来的样子），p.matk 多重；底色和图案一起变，颜色都从本期配色来 ─────────
+  const matC = {}, matMk = (k, w, h, fn) => { if (matC[k]) return matC[k]; const v = matC[k] = Object.assign(document.createElement('canvas'), {width: w, height: h}), g = v.getContext('2d'), d = g.createImageData(w, h); let s = 7; const R = () => (s = (s * 16807) % 2147483647) / 2147483647 * 2 - 1; fn((i, x) => { d.data[i * 4] = d.data[i * 4 + 1] = d.data[i * 4 + 2] = x > 0 ? 255 : 0; d.data[i * 4 + 3] = Math.min(255, Math.abs(x) * 255); }, R); g.putImageData(d, 0, 0); return v; };
+  const matGrain = () => matMk('颗粒', 960, 540, (put, R) => { for (let i = 0; i < 960 * 540; i++) put(i, (R() + R()) * .5); });
+  const matBrush = () => matMk('拉丝', 480, 1080, (put, R) => { for (let y = 0; y < 1080; y++) { const row = R() * .3; let v = 0; for (let x = 0; x < 480; x++) { v = v * .965 + R() * .15; put(y * 480 + x, Math.max(-1, Math.min(1, row + v))); } } });
+  function matDraw(L, A, p, T, plate) {
+    const s = Math.max(0, p.matk), all = q => q.fillRect(0, 0, W, H), wh = a => `rgba(255,255,255,${Math.min(1, a * s)})`, bk = a => `rgba(0,0,0,${Math.min(1, a * s)})`, line = (q, x0, y0, x1, y1, S) => { const g = q.createLinearGradient(x0, y0, x1, y1); S.forEach(([k, c]) => g.addColorStop(k, c)); return g; }, light = PG().light;
+    const put = (q, v, a) => { const m = q.globalAlpha; for (let k = a; k > .004; k--) { q.globalAlpha = m * Math.min(1, k); q.drawImage(v, 0, 0, W, H); } q.globalAlpha = m; };
+    if (p.mat !== '哑光') layer('bgS', q => { q.drawImage(L, 0, 0); for (let i = 0; i < 6; i++) q.drawImage(q.canvas, 0, 0); });      // 图案多半是半透明的，先叠实，描边时中间才扣得干净
+    const edge = (k, dx, dy, col) => { layer(k, q => { q.drawImage(L, 0, 0); q.globalCompositeOperation = 'destination-out'; q.drawImage(layers.bgS, dx, dy); q.globalCompositeOperation = 'source-in'; q.fillStyle = col; all(q); }); return layers[k]; };      // 图案迎光、背光的那条细边
+    const own = fn => { layer('bgP', q => { q.drawImage(L, 0, 0); q.globalCompositeOperation = 'source-atop'; fn(q); }); return layers.bgP; };      // 只画在图案身上
+    layer('bgM', q => {
+      plate(q);
+      if (p.mat === '哑光') {      // 光散得很开，没有反光点，摸上去是粉的
+        const g = q.createRadialGradient(W * .3, H * .2, 0, W * .3, H * .2, W * .95); g.addColorStop(0, wh(light ? .3 : .11)); g.addColorStop(.5, wh(.02)); g.addColorStop(1, bk(light ? .1 : .3)); q.fillStyle = g; all(q);
+        layer('bgP', x => { x.drawImage(L, 0, 0); x.globalCompositeOperation = 'destination-out'; x.imageSmoothingEnabled = false; put(x, matGrain(), .75 * s); }); q.save(); q.filter = `blur(${(.7 * s).toFixed(2)}px)`; put(q, layers.bgP, A); q.restore(); q.imageSmoothingEnabled = false; put(q, matGrain(), (light ? .12 : .13) * s); return;
+      }
+      if (p.mat === '金属') {      // 横着拉丝，光一条条地反，图案是刻进去的
+        const m = .05 * Math.sin(T * .22), S = [[0, bk(.22)], [.2 + m, wh(light ? .5 : .11)], [.34 + m, bk(light ? .12 : .1)], [.56 + m, wh(light ? .6 : .16)], [.66 + m, wh(.03)], [.84 + m, bk(light ? .14 : .22)], [1, wh(.06)]]; q.fillStyle = line(q, 0, 0, W, H * .62, S); all(q); put(q, matBrush(), (light ? .16 : .15) * s);
+        put(q, own(x => { x.fillStyle = line(x, 0, H * .5, W, 0, [[0, bk(.25)], [.3 - m, wh(.16)], [.5 - m, bk(.22)], [.72 - m, wh(.22)], [1, bk(.25)]]); all(x); put(x, matBrush(), .25 * s); }), A);
+        const k = Math.min(1, A) * Math.min(1, s); put(q, edge('bgE', 2.5, 2.5, '#000'), 3.2 * k); put(q, edge('bgE', -2, -2, '#FFF'), 2.6 * k); return;
+      }
+      // 玻璃：图案是一片片立起来的玻璃，边上有亮线，底下有影子，整面还有一层斜着的反光
+      const k = Math.min(1.4, A), sh = layer('bgE', x => { x.drawImage(L, 0, 0); x.globalCompositeOperation = 'source-in'; x.fillStyle = '#000'; all(x); }) && layers.bgE;
+      q.save(); q.filter = `blur(${(13 * Math.min(1.5, s) + .1).toFixed(1)}px)`; q.translate(12 * s, 20 * s); put(q, sh, (light ? 1.1 : 2.6) * k * s); q.restore();
+      q.save(); q.filter = 'blur(26px)'; put(q, L, .7 * k * s); q.restore();
+      put(q, own(x => { x.fillStyle = line(x, 0, 0, W * .5, H, [[0, wh(.3)], [.45, wh(0)], [1, wh(.14)]]); all(x); }), A);
+      put(q, edge('bgE', 2.2, 2.6, '#FFF'), 3 * k * s); put(q, edge('bgE', -1.4, -1.6, light ? PG().fg : '#FFF'), (light ? 1 : 1.2) * k * s);
+      const d = 90 * Math.sin(T * .16); q.save(); q.transform(1, 0, -.5, 1, 0, 0); [[.2, .2, light ? .34 : .06], [.46, .045, light ? .26 : .045], [.98, .3, light ? .3 : .05]].forEach(([a, w, o1]) => { const X = W * a + d, Z = W * w; q.fillStyle = line(q, X, 0, X + Z, 0, [[0, wh(o1)], [1, wh(o1 * .25)]]); q.fillRect(X, 0, Z, H); }); q.restore();
+    });
+    return layers.bgM;
   }
 
   // ───────── 用户给这一镜新加的 ─────────

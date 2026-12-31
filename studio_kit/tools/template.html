@@ -56,7 +56,7 @@ $('ti').textContent=D.title+' 分镜表 '+D.version;const tot=S.reduce((a,s)=>a+
 $('su').textContent=`${S.length} 镜，约 ${Math.floor(tot/60)} 分 ${Math.round(tot%60)} 秒，${S.filter(s=>s.kind=='motion').length} 镜有动效。`+(D.summary||'');
 const F={all:['全部',()=>1],motion:['有动效',s=>s.kind=='motion'],todo:['有待确认',s=>!!s.note],rec:['要补录',s=>!!s.record],fix:['我改过的',s=>chg(s.no)],done:['AI 改好的',s=>!chg(s.no)&&(G.ai[s.no]||{}).st=='done']};
 // 动效：原来的写在 s.fx / s.fxo，网页里换过的存在 N[镜号].fx，格式都是 [{k 类, n 名字, o 调过的参数}]
-const CN={in:'进场',out:'出场',cut:'转场',text:'花字',cloud:'词云弹幕',data:'数据',bg:'底图',link:'串场',hl:'重点高亮'};
+const CN={in:'进场',out:'出场',cut:'转场',text:'花字',real:'真材质',set:'花字配法',mix:'整镜',mv:'运镜',walk:'连着走',d3:'三维',scr:'屏幕',cloud:'词云弹幕',data:'数据',act:'讲解画面',bg:'底图',link:'串场',hl:'重点高亮'};
 const fx0=s=>Object.entries(s.fx||{}).flatMap(([k,v])=>[].concat(v).map(n=>({k,n,o:(s.fxo||{})[k+'/'+n]||{}}))),fxOf=s=>(N[s.no]&&N[s.no].fx)||fx0(s);
 const say=o=>{const p=[];if(o.s)p.push(`字写“${o.s}”`);if(o.main)p.push(`主词“${o.main}”`);if(o.ws)p.push('词：'+o.ws.join('、'));if(o.words)p.push('带词：'+o.words.join('、'));if(o.rows)p.push('数据：'+o.rows.map(r=>r.join(' ')).join('；'));if(o.hi!=null)p.push('突出第 '+[].concat(o.hi).map(x=>x+1).join(' 行第 ')+(Array.isArray(o.hi)?' 列':' 项'));if(o.word)p.push(`对准“${o.word}”`);if(o.dur)p.push(o.dur+' 秒');if(o.rate)p.push(o.rate+' 倍速');if(o.ease)p.push('曲线 '+o.ease);if(o.size)p.push('字号 '+o.size);if(o.x!=null)p.push(`位置 ${o.x},${o.y}`);if(o.x2!=null)p.push(`终点 ${o.x2},${o.y2}`);if(o.zoom!=null)p.push(`放大 ${Math.round(o.zoom*100)}%`);if(o.dim!=null)p.push(`压暗 ${Math.round(o.dim*100)}%`);if(o.box)p.push('重点区域 '+o.box.join(','));return p.length?`（${p.join('，')}）`:''};
 const fxT=L=>L.length?L.map(e=>`${CN[e.k]}「${e.n}」${say(e.o||{})}`).join('；'):'都去掉，不用动效';

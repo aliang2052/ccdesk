@@ -41,9 +41,9 @@ UI_FILES = {"editor.css", "editor.js", "timeline.js", "marks.js", "pick.js", "bg
 CORE_FILES = {"engine.js", "common.js", "fx.js", "fxscan.js", "fonts.js", "edits.js", "player.js", "hd.js"}
 SNAPSHOT_FILES = {"scenes.js", "data.js", "sources.js", "assets.js", "audio.json", "project.json", "links.js", "接口.js"}
 
-KEYS = {"rev", "texts", "theme", "colors", "subs", "subStyle", "markers", "audio", "fx", "base", "colorsLight", "fonts"}
-LAYER = ("texts", "theme", "colors", "colorsLight", "base", "subs", "subStyle", "audio", "fx", "fonts")
-BLANK = dict(rev=0, texts={}, theme="", colors={}, subs={}, subStyle={}, markers=[], audio={}, fx={}, base="", colorsLight={}, fonts={})
+KEYS = {"rev", "texts", "theme", "paper", "colors", "subs", "subStyle", "markers", "audio", "fx", "base", "colorsLight", "fonts"}
+LAYER = ("texts", "theme", "paper", "colors", "colorsLight", "base", "subs", "subStyle", "audio", "fx", "fonts")
+BLANK = dict(rev=0, texts={}, theme="", paper="", colors={}, subs={}, subStyle={}, markers=[], audio={}, fx={}, base="", colorsLight={}, fonts={})
 MKEYS = {"id", "t", "end", "x", "y", "w", "h", "shapes", "shot", "text", "color", "files", "shot_img", "done", "reply", "created", "doneAt", "status", "statusAt", "note", "source"}
 STAT_FIELDS = ("status", "statusAt", "note", "reply", "done", "doneAt")
 MARKFILE = re.compile(r"标记/[\w-]{1,80}\.\w{1,5}")
@@ -67,6 +67,7 @@ TYPES = {
     ".m4a": "audio/mp4",
     ".mp3": "audio/mpeg",
     ".wav": "audio/wav",
+    ".woff": "font/woff",
     ".woff2": "font/woff2",
     ".ttf": "font/ttf",
     ".otf": "font/otf",
@@ -155,7 +156,7 @@ class ProjectCtx:
         for k in ("texts", "colors", "colorsLight", "subs", "subStyle", "audio", "fx", "fonts"):
             need(isinstance(d[k], dict), f"{k} 格式不对")
         need(all(isinstance(v, str) and 0 < len(v) <= 60 for v in d["texts"].values()), "画面文字要在 1–60 个字以内")
-        need(isinstance(d["theme"], str) and d["base"] in ("", "light"), "配色格式不对")
+        need(isinstance(d["theme"], str) and isinstance(d["paper"], str) and len(d["paper"]) <= 20 and d["base"] in ("", "light"), "配色格式不对")
         need(all(isinstance(v, str) and re.fullmatch(r"#[0-9a-fA-F]{6}", v) for v in [*d["colors"].values(), *d["colorsLight"].values()]), "颜色要写成 #RRGGBB")
         base_subs = {f"{int(s[0]) if s[0] == int(s[0]) else s[0]}|{s[1]}": s for s in self._subs0(eng)}
         for k, e in d["subs"].items():
@@ -1091,6 +1092,14 @@ def _export_worker() -> None:
 
 # ───────── 动态生成 index.html / fxlib.html / 分镜表改写 ─────────
 
+def _core_manifest(rec: dict) -> dict:
+    """这个项目锁定的引擎要加载哪些动效库文件和字体。v1 的清单没写，用原来固定的那几个。"""
+    m = json.loads((STUDIO_CORE_DIR / (rec.get("coreVersion") or studio.CORE_OLD) / "manifest.json").read_text(encoding="utf-8"))
+    m.setdefault("libs", ["base", "palettes", "highlight", "easing", "motion", "library"])
+    m.setdefault("fonts", [["Sub", "SmileySans.woff2"], ["Title", "PuHui-Bold.ttf"], ["Hard", "NotoSansSC-Black-yishu.woff2", 900]])
+    return m
+
+
 def _render_studio_html(rec: dict, eng: Path) -> bytes:
     """为新版项目动态拼装 index.html（保序加载 project.json 声明的 scripts 与字体）。"""
     pj = {}
@@ -1107,14 +1116,13 @@ def _render_studio_html(rec: dict, eng: Path) -> bytes:
     font_css = []
     fdir = eng / "fonts"
     bdir = studio.rules_dir() / "02_代码工程模板" / "web" / "fonts"
-    for fam, fname, extra in (
-        ("Sub", "SmileySans.woff2", ""),
-        ("Title", "PuHui-Bold.ttf", ""),
-        ("Hard", "NotoSansSC-Black-yishu.woff2", " font-weight: 900;"),
-    ):
+    core = _core_manifest(rec)
+    for fam, fname, *weight in core["fonts"]:
+        extra = f" font-weight: {weight[0]};" if weight else ""
         if (fdir / fname).is_file() or (bdir / fname).is_file():
             font_css.append(f"  @font-face {{ font-family: '{fam}'; src: url('fonts/{fname}');{extra} }}")
     font_block = "\n".join(font_css)
+    lib_tags = "\n".join(f'<script src="lib/{n}.js"></script>' for n in core["libs"])
 
     page = f"""<!doctype html>
 <html lang="zh-CN">
@@ -1162,12 +1170,7 @@ def _render_studio_html(rec: dict, eng: Path) -> bytes:
 <script src="sources.js"></script>
 <script src="assets.js"></script>
 <script src="engine.js"></script>
-<script src="lib/base.js"></script>
-<script src="lib/palettes.js"></script>
-<script src="lib/highlight.js"></script>
-<script src="lib/easing.js"></script>
-<script src="lib/motion.js"></script>
-<script src="lib/library.js"></script>
+{lib_tags}
 <script src="common.js"></script>
 {extra_tags}
 <script src="fxscan.js"></script>
@@ -1619,7 +1622,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return None
 
         # 新项目：三层严格分流
-        core_ver = rec.get("coreVersion") or studio.CORE_DEFAULT
+        core_ver = rec.get("coreVersion") or studio.CORE_OLD
         core_dir = STUDIO_CORE_DIR / core_ver
         if rel in UI_FILES:
             return STUDIO_UI_DIR / rel
@@ -1627,7 +1630,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return core_dir / rel
         if rel.startswith("lib/"):
             try:
-                return sysutil.safe_subpath(core_dir, rel)
+                f = sysutil.safe_subpath(core_dir, rel)
+                # 真材质的照片、字体和屏幕机器图体积大，留在规则文件夹里，按需去读
+                if not f.is_file() and rel.startswith(("lib/material/", "lib/screens/")):
+                    f = sysutil.safe_subpath(studio.rules_dir() / "02_代码工程模板" / "web", rel[4:])
+                return f
             except ValueError:
                 return None
         try:

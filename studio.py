@@ -22,7 +22,8 @@ from studio_kit.tools import media, stale_check, sysutil
 HERE = Path(__file__).resolve().parent
 HOME = Path.home()
 STUDIO_DIR = HERE / "studio_kit"
-CORE_DEFAULT = "v1"
+CORE_DEFAULT = "v2"      # 新建项目用的引擎
+CORE_OLD = "v1"          # 没登记版本的老项目按它算，画面才不会变
 PHASES = ("prep", "board", "edit", "done")
 PHASE_LABELS = {
     "prep": "准备素材",
@@ -165,7 +166,7 @@ def _write_manifest(root: Path, rec: dict) -> None:
         "title": rec["title"],
         "phase": rec["phase"],
         "engine": rec.get("engineRel") or "工程",
-        "coreVersion": rec.get("coreVersion") or CORE_DEFAULT,
+        "coreVersion": rec.get("coreVersion") or CORE_OLD,
         "legacy": bool(rec.get("legacy")),
         "board": rec.get("board") or {"current": "", "all": []},
         "outputs": rec.get("outputs") or [],
@@ -275,7 +276,7 @@ def resolve_project(proj_id: str) -> dict:
         if mf.get("phase") in PHASES:
             rec["phase"] = mf["phase"]
         rec["engineRel"] = mf.get("engine") or rec.get("engineRel") or "工程"
-        rec["coreVersion"] = mf.get("coreVersion") or rec.get("coreVersion") or CORE_DEFAULT
+        rec["coreVersion"] = mf.get("coreVersion") or rec.get("coreVersion") or CORE_OLD
         rec["legacy"] = bool(mf.get("legacy", rec.get("legacy")))
         if isinstance(mf.get("board"), dict):
             rec["board"] = mf["board"]
@@ -580,7 +581,7 @@ def import_project(dir_path: str, title: str = "", bind_sid: str = "") -> dict:
             "root": str(p),
             "engineRel": eng_rel,
             "phase": mf.get("phase") if mf.get("phase") in PHASES else "board",
-            "coreVersion": mf.get("coreVersion") or CORE_DEFAULT,
+            "coreVersion": mf.get("coreVersion") or CORE_OLD,
             "legacy": bool(mf.get("legacy")),
             "board": mf.get("board") or {"current": "", "all": []},
             "outputs": mf.get("outputs") or [],
@@ -628,7 +629,7 @@ def import_project(dir_path: str, title: str = "", bind_sid: str = "") -> dict:
             "root": str(root),
             "engineRel": engine_rel,
             "phase": "edit",
-            "coreVersion": CORE_DEFAULT,
+            "coreVersion": pj.get("coreVersion") or CORE_OLD,
             "legacy": has_legacy_ui,
             "board": {"current": boards[0] if boards else "", "all": boards},
             "outputs": [],
@@ -1642,7 +1643,7 @@ def project_summary(proj_id: str, db: dict | None = None, daemon_map: dict | Non
         "newUi": not own_ui(rec),
         "isSample": bool(rec.get("isSample")),
         "missing": bool(rec.get("missing")),
-        "coreVersion": rec.get("coreVersion") or CORE_DEFAULT,
+        "coreVersion": rec.get("coreVersion") or CORE_OLD,
         "board": rec.get("board") or {"current": "", "all": []},
         "boardVer": _board_ver(rec),
         "primarySid": rec.get("primarySid") or "",

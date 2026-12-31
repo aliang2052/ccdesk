@@ -7,7 +7,10 @@ window.FXP = (() => {
   const grab = async t => { await P().settle(t); const c = document.createElement('canvas'); c.width = 960; c.height = 540; c.getContext('2d').drawImage(P().canvas, 0, 0, 960, 540); return c.toDataURL('image/jpeg', .82); };
   const line = s => D.subs.filter(q => q[3] > s.start + .05 && q[0] < s.end - .05).map(q => q[1]).join(' ');
   const used = i => { const u = {}; for (const s of D.shots) if (s.i !== i) for (const e of FXE.list(s.i)) if (e.k !== 'bg' && !(e.k === 'hl' && e.n === '放大')) { const a = u[e.k + '/' + e.n] = u[e.k + '/' + e.n] || []; if (!a.includes(s.i)) a.push(s.i); } return u; };
-  function send() { if (ready && cur && cur.msg) fr.contentWindow.postMessage(cur.msg, location.origin); }
+  // 面板读的是规则文件夹里最新的动效库，项目用的是锁定的那一版，两边名字可能不一样：项目里没有的不给选；面板不认识的（老动效），保存时原样留着
+  const panel = () => { try { return fr.contentWindow.eval('FX_USE'); } catch (_) { return FX_USE; } }, mine = k => k === 'hl' ? HL_USE : FX_USE[k] || {}, theirs = k => k === 'hl' ? (() => { try { return fr.contentWindow.eval('HL_USE'); } catch (_) { return HL_USE; } })() : panel()[k] || {};
+  const lacks = () => ['in', 'out', 'cut', 'text', 'cloud', 'data', 'bg', 'link', 'hl'].flatMap(k => Object.keys(theirs(k)).filter(n => !(n in mine(k))));
+  function send() { if (ready && cur && cur.msg) fr.contentWindow.postMessage({...cur.msg, hide: [...FXE.HIDE, ...lacks()]}, location.origin); }
   o.open = async (i, cat, nth = 0) => {
     const s = i === undefined ? shotAtT(P().t) : D.shots.find(q => q.i === i); if (!s || (dlg && dlg.open)) return; P().pause(); back = P().t; cur = {s};
     if (!dlg) { dlg = EDITOR.h('dialog', {id: 'fxdlg', oncancel: e => e.preventDefault()}, EDITOR.h('p', {className: 'wait', textContent: '正在取这一镜的画面…'})); fr = EDITOR.h('iframe', {title: '换动效', src: 'fxlib.html'}); dlg.append(fr); document.body.append(dlg); }
@@ -15,12 +18,12 @@ window.FXP = (() => {
     try {
       const k = D.shots.indexOf(s), pv = D.shots[k - 1], inside = back > s.start + .8 && back < s.end - .1, prev = pv ? await grab(pv.end - .12) : '', img = await grab(inside ? back : s.start + (s.end - s.start) * .7), list = FXE.list(s.i);
       const fontOf = e => { if (e.k !== 'text') return e; const q = e.id && FONTS.item(e.raw, s.i), f = q ? q.font : (e.o.font || FONTS.base(ED.doc)), {font, ...x} = e.o; return {...e, o: x, font: FONTP.info(f)}; }; const words = []; for (const w of FXE.words(s.i).sort((a, b) => (back >= b.at && back <= b.b) - (back >= a.at && back <= a.b) || b.box[3] - a.box[3]).slice(0, 5)) { await P().settle(w.see); words.push({key: w.key, name: w.name, box: w.box, plate: w.plate, own: w.own, over: w.over, ...FXE.split(s.i, w)}); }      // 高亮直接在这几个花字上演
-      cur.msg = {type: 'fx-open', full: true, cat, nth: Math.max(0, nth), fonts: FONTP.info(FONTS.base(ED.doc)), kinds: FXE.kinds(s.i), hide: FXE.HIDE, pal: PALETTES[ED.doc.theme] ? ED.doc.theme : THEME, used: used(s.i),
+      cur.msg = {type: 'fx-open', full: true, cat, nth: Math.max(0, nth), fonts: FONTP.info(FONTS.base(ED.doc)), kinds: FXE.kinds(s.i), hide: FXE.HIDE, pal: PALETTES[ED.doc.theme] ? ED.doc.theme : THEME, ...(typeof PAPER === 'undefined' ? {} : {paper: PAPER}), used: used(s.i),
         shot: {no: s.i, line: line(s), text: '', img, prev, words, col: {pop: NIGHT.pop, ink: NIGHT.onPop}, fx: list.map(fontOf), whole: ['in', 'out'].filter(k => !list.some(e => e.id && e.k === k))}}; send();
     } catch (e) { dlg.close(); EDITOR.warn('取画面失败：' + e.message); } finally { P().seekPaused(back); }
   };
   function save(list) {
-    const s = cur.s, i = s.i, texts = {}, font = [], miss = [], old = FXE.list(i); let got = list.some(e => e.id && e.k === 'cut'), drop = false;
+    const s = cur.s, i = s.i, texts = {}, font = [], miss = [], old = FXE.list(i); list = [...list, ...old.filter(e => !(e.n in theirs(e.k)))]; let got = list.some(e => e.id && e.k === 'cut'), drop = false;
     const fx = list.map(e => { const q = {...e.o}, src = e.id && old.find(x => x.id === e.id); if (src && src.raw && q.s !== undefined) { texts[src.raw] = q.s; delete q.s; } if (q.word && FXE.hit(i, q.word) === null) { miss.push(q.word); delete q.word; } if (e.k === 'bg' && src && src.o.bgp && !q.bgp) q.bgp = src.o.bgp; const r = {k: e.k, n: e.n, o: q, ...(e.id ? {id: e.id} : {})}; if (e.k === 'text' && e.font) { if (!e.id && e.font.id !== FONTS.base(ED.doc)) q.font = e.font.id; if (e.font.from) font.push([r, src && src.raw, e.font]); } return r; })
       .filter(e => { if (e.id || !['cut', 'in'].includes(e.k)) return true; if (got) { drop = true; return false; } got = true; return true; });       // 一镜开头只能有一个整屏的转场或进场
     const same = JSON.stringify(fx) === JSON.stringify(FXE.origin(i)), before = JSON.stringify([ED.doc.fx[i], ED.doc.texts, ED.doc.fonts]);

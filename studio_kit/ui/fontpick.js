@@ -29,7 +29,7 @@ window.FONTP = (() => {
       function paint() {
         dlg.querySelectorAll('.fcard').forEach(c => c.setAttribute('aria-pressed', c._d.id === pick)); const no = !pick || pick === cur; one.disabled = alls.disabled = no || busy;
         one.textContent = '只换这一处'; alls.textContent = `全片都换（${n} 处）`; alls.hidden = !q.others.length; const T = []; if (no) { tip.textContent = pick ? '现在就是这一款' : '点一款看看'; return; }
-        const d = L.by.get(pick), a = d.miss(text), b = d.miss(q.others.map(x => x.now).join('')).filter(c => !a.includes(c)); if (a.length) T.push(`这句缺“${a.join('')}”，会用普惠体粗顶上，看着不齐`);
+        const d = L.by.get(pick), a = d.miss(text), b = d.miss(q.others.map(x => x.now).join('')).filter(c => !a.includes(c)); if (a.length) T.push(`这句缺“${a.join('')}”，会用默认字体顶上，看着不齐`);
         if (q.others.length) T.push(`“全片都换”只换现在用${o.name(q.from)}的花字，别的字体不动` + (b.length ? `；其他花字会缺“${b.slice(0, 12).join('')}”${b.length > 12 ? '等' : ''}` : ''));
         const now = FONTS.used(), kinds = new Set([...now, pick]); if (!now.has(pick) && kinds.size + 1 > 3) T.push(`只换这一处的话，全片会有 ${kinds.size + 1} 种字体（含字幕），建议最多 3 种`); tip.textContent = T.join('。') + (T.length ? '。' : '');
       }
