@@ -2,7 +2,7 @@
 // 做法：临时把 FXE.in / out / cut / text / hl 换成记录用的，走完立刻还原；视频也换成空白画布，不会触发跳转。
 'use strict';
 const FXT = (() => {
-  const o = {KIND: {in: '进场', out: '出场', cut: '转场', text: '花字', cloud: '词云', data: '数据', link: '串场', hl: '高亮', own: '特制'}}, r3 = v => Math.round(v * 1000) / 1000; let items = [], sig = null;
+  const o = {KIND: {in: '进场', out: '出场', cut: '转场', text: '花字', cloud: '词云', data: '数据图表', link: '串场', hl: '高亮', real: '实物花字', set: '成套花字', own: '特制'}}, r3 = v => Math.round(v * 1000) / 1000; let items = [], sig = null;
   // 专门写在镜头里、不在动效库的；镜头里这几处的时间改了，scenes.js 末尾的清单也要改
   const OWN = () => window.OWNFX || [];      // 写在 scenes.js 末尾
   function build() {
@@ -22,6 +22,7 @@ const FXT = (() => {
     items = [...m.values()].map(q => ({...q, b: Math.min(q.b, q.last > shotAt(q.last).end - .11 ? shotAt(q.last).end : q.last + .1), shot: q.shot.i}));      // 高亮常写成“一直到镜头结束”，按真正看得到的时间截住
     for (const s of D.shots) FXE.list(s.i).filter(e => !e.id && e.k !== 'bg').forEach((e, j) => {           // 用户自己加的，时间规则和 fx.js 的 render / overlay 一致
       const q = e.o || {}, h = FXE.hit(s.i, q.word), d = Math.min(q.dur || .9, (s.end - s.start) * .8); let a, b;
+      if (KIT.has(e.k, e.n)) { items.push({key: `${s.i}+${j}`, kind: e.k, name: e.n, a: FXE.kitAt(e, s), b: s.end, shot: s.i, edited: true}); return; }
       if (e.k === 'out') { a = s.end - d; b = s.end; } else if (e.k === 'cut' || e.k === 'in') { a = Math.max(s.start, h === null ? s.start : h - d / 2); b = a + d; } else if (e.k === 'hl' && q.on && FXE.words(s.i).some(w => w.key === q.on)) { const w = FXE.words(s.i).find(w => w.key === q.on); a = Math.max(w.at, h ?? 0); b = Math.max(a + .6, Math.min(s.end, w.b)); } else { a = Math.max(s.start, h === null ? s.start + (e.k === 'hl' ? .8 : .3) : h - (e.k === 'hl' ? 0 : .25)); b = s.end; }
       items.push({key: `${s.i}+${j}`, kind: e.k, name: e.n, a, b, shot: s.i, edited: true});
     });

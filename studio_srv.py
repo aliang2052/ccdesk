@@ -38,12 +38,12 @@ STUDIO_CORE_DIR = HERE / "studio_kit" / "core"
 EXPORT_SCRIPT = HERE / "studio_kit" / "tools" / "export.py"
 
 UI_FILES = {"editor.css", "editor.js", "timeline.js", "marks.js", "pick.js", "bgm.js", "fxpanel.js", "fontpick.js", "learn.js", "theme.js"}
-CORE_FILES = {"engine.js", "common.js", "fx.js", "fxscan.js", "fonts.js", "edits.js", "player.js", "hd.js"}
+CORE_FILES = {"engine.js", "common.js", "fx.js", "fxscan.js", "fonts.js", "edits.js", "player.js", "hd.js", "kit.js"}
 SNAPSHOT_FILES = {"scenes.js", "data.js", "sources.js", "assets.js", "audio.json", "project.json", "links.js", "接口.js"}
 
-KEYS = {"rev", "texts", "theme", "paper", "skin", "colors", "subs", "subStyle", "markers", "audio", "fx", "base", "colorsLight", "fonts"}
-LAYER = ("texts", "theme", "paper", "skin", "colors", "colorsLight", "base", "subs", "subStyle", "audio", "fx", "fonts")
-BLANK = dict(rev=0, texts={}, theme="", paper="", skin="", colors={}, subs={}, subStyle={}, markers=[], audio={}, fx={}, base="", colorsLight={}, fonts={})
+KEYS = {"rev", "texts", "theme", "paper", "skin", "colors", "subs", "subStyle", "markers", "audio", "fx", "base", "colorsLight", "fonts", "glows"}
+LAYER = ("texts", "theme", "paper", "skin", "colors", "colorsLight", "base", "subs", "subStyle", "audio", "fx", "fonts", "glows")
+BLANK = dict(rev=0, texts={}, theme="", paper="", skin="", colors={}, subs={}, subStyle={}, markers=[], audio={}, fx={}, base="", colorsLight={}, fonts={}, glows={})
 MKEYS = {"id", "t", "end", "x", "y", "w", "h", "shapes", "shot", "text", "color", "files", "shot_img", "done", "reply", "created", "doneAt", "status", "statusAt", "note", "source"}
 STAT_FIELDS = ("status", "statusAt", "note", "reply", "done", "doneAt")
 MARKFILE = re.compile(r"标记/[\w-]{1,80}\.\w{1,5}")
@@ -153,7 +153,7 @@ class ProjectCtx:
     def validate(self, eng: Path, d) -> dict:
         need(isinstance(d, dict) and set(d) <= KEYS, "修改数据格式不对")
         d = {**BLANK, **d}
-        for k in ("texts", "colors", "colorsLight", "subs", "subStyle", "audio", "fx", "fonts"):
+        for k in ("texts", "colors", "colorsLight", "subs", "subStyle", "audio", "fx", "fonts", "glows"):
             need(isinstance(d[k], dict), f"{k} 格式不对")
         need(all(isinstance(v, str) and 0 < len(v) <= 60 for v in d["texts"].values()), "画面文字要在 1–60 个字以内")
         need(isinstance(d["theme"], str) and isinstance(d["paper"], str) and len(d["paper"]) <= 20 and isinstance(d["skin"], str) and len(d["skin"]) <= 20 and d["base"] in ("", "light"), "配色格式不对")
@@ -204,13 +204,27 @@ class ProjectCtx:
                 need(
                     isinstance(e, dict)
                     and set(e) <= {"k", "n", "o", "id"}
-                    and e.get("k") in ("in", "out", "cut", "text", "cloud", "data", "bg", "link", "hl")
+                    and e.get("k") in ("in", "out", "cut", "text", "cloud", "data", "bg", "link", "hl", "real", "set")
                     and isinstance(e.get("n"), str)
                     and len(e["n"]) <= 20
                     and isinstance(e.get("o", {}), dict)
                     and len(json.dumps(e, ensure_ascii=False)) < 6000,
                     "动效格式不对",
                 )
+        glows = [*d["glows"].values(), *(e["o"]["glow"] for l in d["fx"].values() for e in l if (e.get("o") or {}).get("glow"))]
+        need(
+            len(d["glows"]) <= 500
+            and all(len(k) <= 200 for k in d["glows"])
+            and all(
+                isinstance(g, dict)
+                and set(g) <= {"way", "k", "r", "col", "move"}
+                and all(isinstance(g.get(x, ""), str) and len(g.get(x, "")) <= 8 for x in ("way", "move", "col"))
+                and re.fullmatch(r"(#[0-9a-fA-F]{6})?", g.get("col", ""))
+                and all(num(g.get(x, 1)) and 0 <= g.get(x, 1) <= 3 for x in ("k", "r"))
+                for g in glows
+            ),
+            "花字发光格式不对",
+        )
         base_fonts = studio.rules_dir() / "02_代码工程模板" / "web" / "fonts"
         use = [*d["fonts"].values(), *(e["o"]["font"] for l in d["fx"].values() for e in l if "font" in e.get("o", {}))]
         need(
@@ -1123,6 +1137,7 @@ def _render_studio_html(rec: dict, eng: Path) -> bytes:
             font_css.append(f"  @font-face {{ font-family: '{fam}'; src: url('fonts/{fname}');{extra} }}")
     font_block = "\n".join(font_css)
     lib_tags = "\n".join(f'<script src="lib/{n}.js"></script>' for n in core["libs"])
+    kit_tag = '\n<script src="kit.js"></script>' if core.get("kit") else ""      # 面板里能点的实物花字、成套花字，v2 才有
 
     page = f"""<!doctype html>
 <html lang="zh-CN">
@@ -1171,7 +1186,7 @@ def _render_studio_html(rec: dict, eng: Path) -> bytes:
 <script src="assets.js"></script>
 <script src="engine.js"></script>
 {lib_tags}
-<script src="common.js"></script>
+<script src="common.js"></script>{kit_tag}
 {extra_tags}
 <script src="fxscan.js"></script>
 <script src="fonts.js"></script>
@@ -1236,6 +1251,17 @@ def _get_fxlib_html() -> bytes:
             _FXLIB_CACHE = _clean_fxlib(fb.read_text(encoding="utf-8", errors="replace"))
             return _FXLIB_CACHE.encode("utf-8")
         return b"<!doctype html><meta charset=utf-8><body style='font-family:sans-serif;padding:24px'>\xe6\x9c\xaa\xe6\x89\xbe\xe5\x88\xb0\xe5\x8a\xa8\xe6\x95\x88\xe5\xba\x93\xe9\x9d\xa2\xe6\x9d\xbf\xef\xbc\x8c\xe8\xaf\xb7\xe6\xa3\x80\xe6\x9f\xa5\xe8\xa7\x84\xe5\x88\x99\xe4\xb8\x8e\xe6\xb2\x89\xe6\xb7\x80\xe7\x9b\xae\xe5\xbd\x95\xe3\x80\x82</body>"
+
+
+def _fxlib_for(rec: dict) -> bytes:
+    """换动效面板。v2 项目多带实物花字、成套花字：这两类的素材几十兆，不打进面板，从 lib/ 里现读。"""
+    raw = _get_fxlib_html()
+    if not _core_manifest(rec).get("kit"):
+        return raw
+    at = raw.rfind(b"<script>", 0, max(0, raw.find(b"const PICK = ")))
+    if at < 0:
+        return raw
+    return raw[:at] + b"".join(b'<script src="%s"></script>' % f for f in (b"lib/materials.js", b"kit.js")) + raw[at:]
 
 
 # 分镜表和工作台停在同一镜：外壳告诉这里看到第几镜；每一镜多一个“去工作台看这镜”
@@ -1631,7 +1657,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if rel.startswith("lib/"):
             try:
                 f = sysutil.safe_subpath(core_dir, rel)
-                # 真材质的照片、字体和屏幕机器图体积大，留在规则文件夹里，按需去读
+                # 实物花字的照片、字体和屏幕机器图体积大，留在规则文件夹里，按需去读
                 if not f.is_file() and rel.startswith(("lib/material/", "lib/screens/")):
                     f = sysutil.safe_subpath(studio.rules_dir() / "02_代码工程模板" / "web", rel[4:])
                 return f
@@ -1800,7 +1826,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 if rel == "fxlib.html":
                     if studio.own_ui(rec) and (eng / "fxlib.html").is_file():
                         return self._serve_file(eng / "fxlib.html")
-                    return self._reply_bytes(_get_fxlib_html(), "text/html; charset=utf-8")
+                    return self._reply_bytes(_fxlib_for(rec), "text/html; charset=utf-8")
                 if rel == "__local_hd_status__":
                     return self._reply_json({"mode": "project", "originals": []})
                 # 检查 .local/media.json（仅允许指向项目根目录内的本地高清映射，防止越界）

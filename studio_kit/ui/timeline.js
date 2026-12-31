@@ -3,7 +3,7 @@
 const TL = (() => {
   const $ = id => document.getElementById(id), GUT = 52, PAD = 8;
   const ROW = {rule: [0, 22], marks: [22, 22], shots: [46, 22], fx: [70, 34], subs: [106, 24], a0: [134, 34], a1: [170, 34], a2: [206, 34]}, HT = 244, LAB = [['标记', 'marks'], ['镜头', 'shots'], ['动效', 'fx'], ['字幕', 'subs'], ['口播', 'a0'], ['配乐', 'a1'], ['音效', 'a2']];
-  const FXC = {cut: 'cut', in: 'in', out: 'out', text: 'text', cloud: 'text', data: 'text', link: 'cut', hl: 'hl', own: 'own'}      // 颜色在 editor.css 的 --t-*，浅色深色各一套;
+  const FXC = {cut: 'cut', in: 'in', out: 'out', text: 'text', cloud: 'text', data: 'text', real: 'text', set: 'text', link: 'cut', hl: 'hl', own: 'own'}      // 颜色在 editor.css 的 --t-*，浅色深色各一套;
   let tc, g, cw = 0, z = 1, x0 = 0, tracks = [], peaks = {}, locked = true, sel = null, dirty = true, drag = null, tip = null, follow = true, lastT = 0;
   const o = {sel: null}, zmin = () => (cw - GUT - PAD * 2) / D.DUR, X = t => GUT + PAD + (t - x0) * z, T = x => (x - GUT - PAD) / z + x0, fr = t => Math.round(Math.round(t * D.FPS) / D.FPS * 1000) / 1000;
   const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();

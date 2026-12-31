@@ -19,7 +19,7 @@ window.EDITOR = (() => {
   let synced = {}; const STAT = ['status', 'statusAt', 'note', 'reply', 'done', 'doneAt'], eq = (a, b) => JSON.stringify(a) === JSON.stringify(b);
   function merge3(b, m, t) {
     const clash = [], pick = (x, y, z, n) => { if (eq(y, x) || eq(y, z)) return z; if (!eq(z, x)) clash.push(n); return y; }, map = (x = {}, y = {}, z = {}, n) => { const r = {}; for (const k of new Set([...Object.keys(z), ...Object.keys(y)])) { const v = pick(x[k], y[k], z[k], n); if (v !== undefined) r[k] = v; } return r; };
-    const N = {texts: '画面文字', colors: '颜色', colorsLight: '浅底颜色', subs: '字幕', subStyle: '字幕样式', audio: '声音', fx: '动效', fonts: '字体'}, out = {theme: pick(b.theme, m.theme, t.theme, '配色'), paper: pick(b.paper || '', m.paper || '', t.paper || '', '用纸'), skin: pick(b.skin || '', m.skin || '', t.skin || '', '质感'), base: pick(b.base, m.base, t.base, '底色')}; for (const k in N) out[k] = map(b[k], m[k], t[k], N[k]);
+    const N = {texts: '画面文字', colors: '颜色', colorsLight: '浅底颜色', subs: '字幕', subStyle: '字幕样式', audio: '声音', fx: '动效', fonts: '字体', glows: '发光'}, out = {theme: pick(b.theme, m.theme, t.theme, '配色'), paper: pick(b.paper || '', m.paper || '', t.paper || '', '用纸'), skin: pick(b.skin || '', m.skin || '', t.skin || '', '质感'), base: pick(b.base, m.base, t.base, '底色')}; for (const k in N) out[k] = map(b[k], m[k], t[k], N[k]);
     const by = l => new Map((l || []).map(q => [q.id, q])), B = by(b.markers), M = by(m.markers), T = by(t.markers), core = q => { if (!q) return q; const r = {...q}; STAT.forEach(k => delete r[k]); return r; }; out.markers = [];
     for (const id of new Set([...T.keys(), ...M.keys()])) {
       const x = B.get(id), y = M.get(id), z = T.get(id); if (!y || !z) { const one = y || z; if (!x || !eq(core(one), core(x))) out.markers.push(one); continue; }      // 一边删了、另一边没改内容，就算删了
@@ -113,7 +113,7 @@ window.EDITOR = (() => {
     return [h('div', {className: 'line'}, h('label', {}, h('input', {type: 'checkbox', checked: st.show, onchange: e => sty('show', e.target.checked)}), ' 显示'), h('label', {}, '黑底 ', h('select', {'aria-label': '字幕黑底', onchange: e => sty('box', e.target.value)}, ...[['auto', '自动'], ['on', '一直加'], ['off', '不加']].map(([v, t]) => h('option', {value: v, textContent: t, selected: v === st.box})))), h('label', {}, '字号 ', n('size', 24, 160)), h('label', {}, '离底边 ', n('bottom', 20, 1000))), h('p', {className: 'note', textContent: '黑底选“自动”，浅底时会加上，深底时不加。时间也可以直接在下面的时间轴上拖。标点会自动去掉。'}), ...items];
   }
   o.subCard = i => { subsTab(); return rows[i]; }; o.trackCard = id => audioTab().find(e => e.dataset && e.dataset.id === id);
-  // 选中一样东西，右边只出它的参数；传空就是“调整”这一镜用了什么
+  // 选中一样东西，右边只出它的参数；传空就是“选项”：这一镜用了什么
   o.one = (v, type) => { TL.select(v); sub = 'one'; $('panel').scrollTop = 0; o.show('par'); if (type) { const i = $('panel').querySelector('input[type=text]'); if (i) { i.focus({preventScroll: true}); i.select(); } } };
   o.par = k => { sub = k; $('panel').scrollTop = 0; o.show('par'); };
   o.focusSub = i => { sub = 'subs'; o.show('par'); if (rows[i]) { rows[i].scrollIntoView({block: 'center'}); rows[i].querySelector('input[type=text]').focus({preventScroll: true}); } };
@@ -141,7 +141,7 @@ window.EDITOR = (() => {
   }
   o.focusTrack = id => { sub = 'audio'; o.show('par'); const e = $('panel').querySelector(`[data-id="${id}"]`); if (e) e.scrollIntoView({block: 'nearest'}); };
   o.focusFx = shot => { sub = 'fx'; o.show('par'); FXP.focus(shot); };
-  const SUBT = {one: ['调整', PICK.tab], fx: ['动效', FXP.tab], subs: ['字幕', subsTab], texts: ['花字', textsTab], colors: ['配色', colorsTab], audio: ['音量', audioTab]};
+  const SUBT = {one: ['选项', PICK.tab], fx: ['动效', FXP.tab], subs: ['字幕', subsTab], texts: ['花字', textsTab], colors: ['配色', colorsTab], audio: ['音量', audioTab]};
   const parTab = () => [h('div', {className: 'pills stick'}, ...Object.entries(SUBT).map(([k, [n]]) => h('button', {textContent: n, 'aria-pressed': k === sub, onclick: () => { if (k === 'one') TL.select(null); sub = k; $('panel').scrollTop = 0; o.render(); }}))), ...SUBT[sub][1]()];
 
   // ───────── 版本 ─────────
@@ -213,7 +213,7 @@ window.EDITOR = (() => {
   function keys() { const K = [['空格', '播放 / 暂停'], ['← →', '前后 1 秒'], [', .', '逐帧'], ['↑ ↓', '上一个 / 下一个镜头'], ['在画面上拖', '框一块提意见'], ['点画面上的字', '改字、换字体、换动效'], ['时间轴右键', '分割配乐、静音、隐藏、循环播放、提意见'], ['S', '在播放头分割配乐或音效'], ['Q / W', '删掉播放头左边 / 右边的配乐'], ['Delete', '删掉选中的这一段配乐或音效'], ['M', '提意见，点一个位置'], ['V P L A R O T E', '标记时换工具：点选 画笔 直线 箭头 矩形 圆形 文字 橡皮'], ['回车', '发给 AI（Shift+回车换行）'], ['Esc', '取消；停止循环播放'], ['F', '全屏预览'], [`${UNDO} / ${REDO}`, '撤销 / 重做'], [MAC ? '⌘ + 滚轮' : 'Ctrl + 滚轮', '缩放画面或时间轴']], d = h('dialog', {style: 'width:480px', onclose: () => d.remove()}, h('div', {className: 'dh'}, h('div', {className: 'tabs'}, h('button', {textContent: '快捷键', 'aria-selected': true})), h('button', {className: 'ico', textContent: '✕', 'aria-label': '关闭', onclick: () => d.close()})), h('div', {className: 'keys', style: 'border-top:1px solid var(--line)'}, ...K.flatMap(([k, t]) => [h('kbd', {textContent: k}), h('span', {textContent: t})]))); document.body.append(d); d.showModal(); }
 
   // ───────── 刷新、快捷键、启动 ─────────
-  const TABS = {marks: ['修改单', MARKS.panel], par: ['参数', parTab], ver: ['版本', verTab], learn: ['沉淀', LEARN.panel], bgm: ['', BGMP.panel]}; o.tab = () => tab;
+  const TABS = {marks: ['修改单', MARKS.panel], par: ['调整', parTab], ver: ['版本', verTab], learn: ['沉淀', LEARN.panel], bgm: ['', BGMP.panel]}; o.tab = () => tab;
   // 和 CCDesk 外壳说话：看到第几镜、有没有点进来、要不要选 AI。单独开窗口时没有外壳，就不发
   o.post = m => { if (parent !== window) parent.postMessage(m, '*'); }; let atShot = 0;
   let wasPlay = null;

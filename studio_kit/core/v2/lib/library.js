@@ -40,6 +40,42 @@ const fxLite = (hex) => {
   return (fxLite[hex] = "#" + out.map((v) => { v = clamp(v); return Math.round(255 * (v <= 0.0031308 ? v * 12.92 : 1.055 * v ** (1 / 2.4) - 0.055)).toString(16).padStart(2, "0"); }).join(""));
 };
 const fxGr = (c, col, x0, y0, x1, y1, k = 1) => { if (k <= 0 || !/^#[0-9a-f]{6}$/i.test(col)) return col; const q = c.createLinearGradient(x0, y0, x1, y1), a = fxLite(col); q.addColorStop(0, k >= 1 ? a : mxHex(col, a, k)); q.addColorStop(1, col); return q; };
+// ---------- 花字发光（用户 2026-12-31 要，规则 4.3.1）：一次只亮最重要的那一处；真人实拍上也能用，但不加霓虹描边 ----------
+//   fxGlow(c, draw, o, t)：draw(c) 照常画字；o = {way, k 强弱 0–2, r 范围 0.3–3, col 光的颜色（不写就跟字色）, move 怎么亮}；t 是这句字出来几秒
+const FX_GLOW = { 柔光: "字边一圈柔和的光", 灯箱: "字自己亮，像通了电的灯箱字", 背光: "灯藏在字后面，光打在底上，字压暗" };
+const FX_GLOW_MOVE = { 一直亮: "跟着字一起出来", 慢慢亮: "字先出来，光再慢慢上来", 开灯: "闪两下再亮稳", 呼吸: "一明一暗，很轻" };
+const FX_GLOW0 = { way: "", k: 1, r: 1, col: "", move: "一直亮" };
+const fxGlowK = (move, t) => move === "慢慢亮" ? ease.io(clamp((t - 0.35) / 0.9)) : move === "开灯" ? (t < 0.3 ? 0 : t < 0.38 ? 0.75 : t < 0.5 ? 0.15 : t < 0.6 ? 0.85 : t < 0.68 ? 0.4 : 0.4 + 0.6 * clamp((t - 0.68) / 0.2)) : move === "呼吸" ? 0.78 + 0.22 * Math.cos((t * 6.2832) / 2.8) : 1;
+const fxGlowC = {}, fxGlowCv = (k, w, h) => { const v = (fxGlowC[k] = fxGlowC[k] || document.createElement("canvas")); if (v.width !== w || v.height !== h) { v.width = w; v.height = h; } const g = v.getContext("2d"); g.setTransform(1, 0, 0, 1, 0, 0); g.globalAlpha = 1; g.globalCompositeOperation = "source-over"; g.filter = "none"; g.clearRect(0, 0, w, h); return g; };
+let fxGlowOn = 0;
+const fxGlow = (c, draw, o, t = 9) => {
+  const p = { ...FX_GLOW0, ...o }; if (!FX_GLOW[p.way] || !(p.k > 0) || fxGlowOn) return draw(c);
+  const w = c.canvas.width, h = c.canvas.height, w4 = Math.ceil(w / 4), h4 = Math.ceil(h / 4), m = c.getTransform(), z = Math.hypot(m.a, m.b) || 1, light = !!(PG().light || PAL.day), col = p.col || (light ? PG().pop : ""), on = fxGlowK(p.move, t), k = p.k * on, full = (g, v) => g.drawImage(v, 0, 0, w, h);
+  const T = fxGlowCv("字", w, h); for (const a of ["font", "textAlign", "textBaseline", "fillStyle", "strokeStyle", "lineWidth", "lineJoin", "lineCap", "letterSpacing"]) T[a] = c[a]; T.save(); T.setTransform(m); fxGlowOn = 1; try { draw(T); } finally { fxGlowOn = 0; T.restore(); }
+  // 光的颜色：不写就用字自己的颜色，几种颜色各发各的光；浅底上黑字发不出光，用重点色
+  const S = fxGlowCv("光源", w4, h4); S.drawImage(T.canvas, 0, 0, w4, h4); if (col) { S.globalCompositeOperation = "source-in"; S.fillStyle = col; S.fillRect(0, 0, w4, h4); }
+  // 远处的光先在字边聚一团再铺开，一遍就够亮，不用叠很多遍，免得出一圈圈色阶
+  const halo = (r, a) => {
+    const R = (r * p.r * z) / 4; let src = S.canvas; if (r > 60) { const e = fxGlowCv("聚", w4, h4); e.filter = `blur(${(R * 0.3).toFixed(2)}px)`; for (let i = 0; i < 5; i++) e.drawImage(S.canvas, 0, 0); e.filter = "none"; src = e.canvas; a /= 2.6; }
+    const g = fxGlowCv("晕", w4, h4); g.filter = `blur(${Math.max(0.3, R).toFixed(2)}px)`; g.drawImage(src, 0, 0); g.filter = "none"; for (; a > 0.004; a--) { c.globalAlpha = al * Math.min(1, a); full(c, g.canvas); } c.globalAlpha = al;
+  };
+  const al = c.globalAlpha, sh = c.shadowColor; c.save(); c.setTransform(1, 0, 0, 1, 0, 0); c.imageSmoothingQuality = "high";
+  const lit = () => { c.shadowColor = "transparent"; c.globalCompositeOperation = light ? "source-over" : "screen"; }, word = (v) => { c.globalCompositeOperation = "source-over"; c.shadowColor = p.way === "柔光" && k < 0.2 ? sh : "transparent"; full(c, v); };
+  lit();
+  if (p.way === "柔光") { halo(95, 1.15 * k); halo(30, 0.4 * k); word(T.canvas); }
+  if (p.way === "灯箱") {
+    halo(260, 2.2 * k); halo(90, 1.1 * k); halo(18, 0.4 * k);
+    const g = fxGlowCv("面", w, h); full(g, T.canvas); g.globalCompositeOperation = "source-atop"; g.fillStyle = `rgba(20,20,24,${0.5 * (1 - Math.min(1, on))})`; g.fillRect(0, 0, w, h);      // 没通电时灰一点
+    const q = fxGlowCv("芯", w4, h4); q.filter = `blur(${Math.max(0.3, z * 1.5).toFixed(2)}px)`; q.drawImage(T.canvas, 0, 0, w4, h4); q.filter = "none"; q.globalCompositeOperation = "source-in"; q.fillStyle = "#FFF8EA"; q.fillRect(0, 0, w4, h4); g.globalAlpha = light ? 0 : Math.min(0.75, 0.5 * k); full(g, q.canvas); g.globalAlpha = 1; word(g.canvas);      // 笔画中间比边上亮，像里面有灯管；浅底上不提亮，不然字就淡了
+  }
+  if (p.way === "背光") {
+    halo(210, 2 * k); halo(64, 1.7 * k); halo(16, 0.9 * k);
+    const g = fxGlowCv("面", w, h), d = Math.min(0.86, 0.86 * Math.min(1, k)); full(g, T.canvas); g.globalCompositeOperation = "source-atop"; g.fillStyle = light ? `rgba(28,28,32,${d})` : `rgba(14,16,20,${d})`; g.fillRect(0, 0, w, h); word(g.canvas);
+  }
+  c.restore();
+};
+// 面板里改发光用：把改动并进原来的，和默认一样的不存；没选哪种光就返回 null
+const fxGlowSet = (old, x) => { const n = { ...FX_GLOW0, ...old, ...x }; if (!n.way) return null; for (const k in n) if (k !== "way" && n[k] === FX_GLOW0[k]) delete n[k]; return n; };
 // ---------- 色块质感：柱子、圆环、饼图、卡片、气泡、大数字的表面 ----------
 // 和配色、用纸一样，一期只选一种，在 palettes.js 的 THEME_SKIN 那一行选。真纸做的标签、真人实拍、译文条、四种保留花字不受影响
 //   fxSk(c, 颜色, [x, y, w, h, 圆角], {gr})：画一块带本期质感的色块。不是方的就把第三个参数写成画路径的函数，再给 b: [x, y, w, h]

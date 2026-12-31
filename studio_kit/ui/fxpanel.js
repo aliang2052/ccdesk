@@ -1,7 +1,7 @@
 // 换动效：打开 fxlib.html（动效库的选用面板），选完写进 edits.json 的 fx，画面马上变。替换规则在 fx.js。
 'use strict';
 window.FXP = (() => {
-  const $ = id => document.getElementById(id), P = () => window.player, o = {}, CN = {in: '进场', out: '出场', cut: '转场', text: '花字', cloud: '词云弹幕', data: '数据', bg: '底图', link: '串场', hl: '重点高亮'};
+  const $ = id => document.getElementById(id), P = () => window.player, o = {}, CN = {in: '进场', out: '出场', cut: '转场', text: '花字', cloud: '词云弹幕', data: '数据图表', bg: '底图', link: '串场', hl: '重点高亮', real: '实物花字', set: '成套花字'};
   let dlg, fr, ready = false, cur = null, back = 0, rows = [];
   const shotAtT = t => D.shots.find(s => s.start <= t && t < s.end) || D.shots[D.shots.length - 1];
   const grab = async t => { await P().settle(t); const c = document.createElement('canvas'); c.width = 960; c.height = 540; c.getContext('2d').drawImage(P().canvas, 0, 0, 960, 540); return c.toDataURL('image/jpeg', .82); };
@@ -9,16 +9,16 @@ window.FXP = (() => {
   const used = i => { const u = {}; for (const s of D.shots) if (s.i !== i) for (const e of FXE.list(s.i)) if (e.k !== 'bg' && !(e.k === 'hl' && e.n === '放大')) { const a = u[e.k + '/' + e.n] = u[e.k + '/' + e.n] || []; if (!a.includes(s.i)) a.push(s.i); } return u; };
   // 面板读的是规则文件夹里最新的动效库，项目用的是锁定的那一版，两边名字可能不一样：项目里没有的不给选；面板不认识的（老动效），保存时原样留着
   const panel = () => { try { return fr.contentWindow.eval('FX_USE'); } catch (_) { return FX_USE; } }, mine = k => k === 'hl' ? HL_USE : FX_USE[k] || {}, theirs = k => k === 'hl' ? (() => { try { return fr.contentWindow.eval('HL_USE'); } catch (_) { return HL_USE; } })() : panel()[k] || {};
-  const lacks = () => ['in', 'out', 'cut', 'text', 'cloud', 'data', 'bg', 'link', 'hl'].flatMap(k => Object.keys(theirs(k)).filter(n => !(n in mine(k))));
+  const lacks = () => ['in', 'out', 'cut', 'text', 'cloud', 'data', 'bg', 'link', 'hl', 'real', 'set'].flatMap(k => Object.keys(theirs(k)).filter(n => !(n in mine(k))));
   function send() { if (ready && cur && cur.msg) fr.contentWindow.postMessage({...cur.msg, hide: [...FXE.HIDE, ...lacks()]}, location.origin); }
-  o.open = async (i, cat, nth = 0) => {
+  o.open = async (i, cat, nth = 0, add = false) => {
     const s = i === undefined ? shotAtT(P().t) : D.shots.find(q => q.i === i); if (!s || (dlg && dlg.open)) return; P().pause(); back = P().t; cur = {s};
     if (!dlg) { dlg = EDITOR.h('dialog', {id: 'fxdlg', oncancel: e => e.preventDefault()}, EDITOR.h('p', {className: 'wait', textContent: '正在取这一镜的画面…'})); fr = EDITOR.h('iframe', {title: '换动效', src: 'fxlib.html'}); dlg.append(fr); document.body.append(dlg); }
     dlg.classList.add('busy'); dlg.showModal();
     try {
       const k = D.shots.indexOf(s), pv = D.shots[k - 1], inside = back > s.start + .8 && back < s.end - .1, prev = pv ? await grab(pv.end - .12) : '', img = await grab(inside ? back : s.start + (s.end - s.start) * .7), list = FXE.list(s.i);
       const fontOf = e => { if (e.k !== 'text') return e; const q = e.id && FONTS.item(e.raw, s.i), f = q ? q.font : (e.o.font || FONTS.base(ED.doc)), {font, ...x} = e.o; return {...e, o: x, font: FONTP.info(f)}; }; const words = []; for (const w of FXE.words(s.i).sort((a, b) => (back >= b.at && back <= b.b) - (back >= a.at && back <= a.b) || b.box[3] - a.box[3]).slice(0, 5)) { await P().settle(w.see); words.push({key: w.key, name: w.name, box: w.box, plate: w.plate, own: w.own, over: w.over, ...FXE.split(s.i, w)}); }      // 高亮直接在这几个花字上演
-      cur.msg = {type: 'fx-open', full: true, cat, nth: Math.max(0, nth), fonts: FONTP.info(FONTS.base(ED.doc)), kinds: FXE.kinds(s.i), hide: FXE.HIDE, pal: PALETTES[ED.doc.theme] ? ED.doc.theme : THEME, ...(typeof PAPER === 'undefined' ? {} : {paper: PAPER}), ...(typeof SKIN === 'undefined' ? {} : {skin: SKIN}), used: used(s.i),
+      cur.msg = {type: 'fx-open', full: true, add, glow: !!FXE.setGlow, cat, nth: Math.max(0, nth), fonts: FONTP.info(FONTS.base(ED.doc)), kinds: FXE.kinds(s.i), hide: FXE.HIDE, pal: PALETTES[ED.doc.theme] ? ED.doc.theme : THEME, ...(typeof PAPER === 'undefined' ? {} : {paper: PAPER}), ...(typeof SKIN === 'undefined' ? {} : {skin: SKIN}), used: used(s.i),
         shot: {no: s.i, line: line(s), text: '', img, prev, words, col: {pop: NIGHT.pop, ink: NIGHT.onPop}, fx: list.map(fontOf), whole: ['in', 'out'].filter(k => !list.some(e => e.id && e.k === k))}}; send();
     } catch (e) { dlg.close(); EDITOR.warn('取画面失败：' + e.message); } finally { P().seekPaused(back); }
   };
@@ -37,7 +37,7 @@ window.FXP = (() => {
     const f = m.font || FONTP.info(FONTS.base(ED.doc)), from = f.from || f.id, key = !m.isNew && (FONTS.items().find(q => !q.add && q.now === m.was && q.shots.includes(cur.s.i)) || {}).key, r = await FONTP.open({title: `第 ${cur.s.i} 镜“${m.s}”`, text: m.s, from, cur: f.id, others: FONTS.same(from).filter(q => q.key !== key), solo: false}); if (!r) return;
     fr.contentWindow.postMessage({type: 'fx-font', font: {...FONTP.info(r.id), from, all: r.all}}, location.origin);
   }
-  // 参数面板里的“动效”：全片每一镜用了什么
+  // “调整 → 动效”：全片每一镜用了什么
   o.tab = () => {
     const h = EDITOR.h; rows = [];
     return [h('p', {className: 'note', textContent: '点“换”挑动效、调参数，存好会自动放这一镜。没有动效的镜头也能加。'}), ...D.shots.map(s => {

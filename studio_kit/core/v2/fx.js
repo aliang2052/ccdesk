@@ -4,7 +4,7 @@
 const fxM = (() => { const c = document.createElement('canvas').getContext('2d'); return (s, z) => fxW(c, s, z); })();
 const FXE = (() => {
   let slots = {}, side = false; const o = {get side() { return side; }};
-  const HIDE = ['主体留下换背景', '主体压字', '主角带去下一镜', '后退才看见全貌', '先留空再填', ...(typeof FX_LINK_BIG === 'undefined' ? [] : FX_LINK_BIG)], BOX = [660, 390, 600, 300], FB = {x: 0, y: 0, w: W, h: H};      // 前几个要抠像、场景图或主体图，大串场要按这两镜的画面专门做，播放器里换不了
+  const HIDE = ['主体留下换背景', '主体压字', '主角带去下一镜', '后退才看见全貌', '先留空再填', '天空压字', '数字站人后', ...(typeof FX_LINK_BIG === 'undefined' ? [] : FX_LINK_BIG)], BOX = [660, 390, 600, 300], FB = {x: 0, y: 0, w: W, h: H};      // 前几个要抠像、场景图或主体图，大串场要按这两镜的画面专门做，播放器里换不了
   o.HIDE = HIDE; o.define = t => { slots = {}; memo = {}; for (const id in t) { const [n, d, x = {}] = t[id], [shot, key] = id.split('/'); slots[id] = {id, shot, k: key.replace(/\d+$/, ''), n, d, ...x}; } };
   const mine = i => (ED.doc.fx || {})[i], order = () => D.shots.map(s => s.i);
   // 这一处现在用什么：{n, o 用户调过的, ch 换过名字, s}；null = 去掉了
@@ -18,7 +18,7 @@ const FXE = (() => {
   o.live = (id, t, t0) => { const g = o.get(id); return !!g && t < t0 + (g.o.dur || g.s.d.dur); };                       // 出场还没演完
   o.out = (id, c, b, t, t0, draw, {dur, ...x} = {}) => { const g = o.get(id); if (!g) { if (t < t0) draw(c); return; } const du = g.o.dur || dur, a = o.when(id, t0), k = (t - a) / du; if (k >= 1 && !/当底|缩到角落/.test(g.n)) { if (!g.ch) fxOut(g.n, c, b, t, a, draw, {...x, dur: du}); return; } fxOut(g.n, c, b, t, a, draw, {...x, ...g.o, dur: du}); };
   o.cut = (id, c, t, A, B, x = {}) => { const g = o.get(id); if (!g) return B(c); const s0 = D.shots.find(q => String(q.i) === g.s.shot).start, h = o.hit(g.s.shot, g.o.word), du = g.o.dur || g.s.d.dur; fxCut(g.n, c, (t - Math.max(s0, h === null ? s0 : h - du * .5)) / du, A, B, {...(g.ch ? {} : x), ...g.o, text: g.o.s}); };
-  o.text = (id, c, s, x, t, t0) => { const g = o.get(id); if (!g) return; if (x.pin) { const {x: _x, y: _y, ...q} = g.o; g.o = q; } const u = t - o.when(id, t0, .25); if (u > 0) FONTS.as(s, () => FX.text[g.n](c, s, {sub: '', ...x, rate: g.ch ? 1 : g.s.d.rate, ...g.o}, u)); };
+  o.text = (id, c, s, x, t, t0) => { const g = o.get(id); if (!g) return; if (x.pin) { const {x: _x, y: _y, ...q} = g.o; g.o = q; } const u = t - o.when(id, t0, .25); if (u > 0) FONTS.as(s, () => fxGlow(c, c => FX.text[g.n](c, s, {sub: '', ...x, rate: g.ch ? 1 : g.s.d.rate, ...g.o}, u), g.o.glow, u)); };
   o.shift = (id, [x, y, w, h]) => { const g = o.get(id); return g && g.o.x !== undefined ? [x + g.o.x - val(g.s.d.x), y + g.o.y - g.s.d.y, w, h] : [x, y, w, h]; };       // 花字挪了位置，它的高亮跟着走
   o.hl = (id, c, t, a, b, draw, col, r, {pic, fixed, ...x} = {}) => {
     const g = o.get(id); if (!g) return false; if (!x.over && !fixed) a = o.when(id, a); const p = {...x, way: g.n}; if (g.ch) { delete p.pad; delete p.glow; if (!x.over) delete p.zoom; }
@@ -104,18 +104,35 @@ const FXE = (() => {
   // 压暗了再叠的、压在视频上的都用深底的颜色；只有加在底图镜头上的花字跟着浅底走
   const ground = s => !!slots[s.i + '/bg'] && PAL.day;
   const overlay = (c, s, t) => added(s).length && (ground(s) ? overlay_(c, s, t) : onVid(() => overlay_(c, s, t)));
+  // 实物花字、成套花字从第几秒开始：自己占一屏的从镜头第一帧就开始
+  const kitAt = o.kitAt = (e, s) => { const h = o.hit(s.i, (e.o || {}).word); return Math.max(s.start, h === null ? s.start + (KIT.full(e.k, e.n) ? 0 : .3) : h - .25); };
   function overlay_(c, s, t) {                              // 花字、词云、数据、串场、高亮：盖在这一镜上面，镜头结束前 0.3 秒退掉
     for (const e of added(s)) {
+      if (KIT.has(e.k, e.n)) {
+        if (!KIT.ready(e.k)) { if (ED.EXPORT) throw new Error(`“${e.n}”的素材没读到`); continue; }
+        const p = e.o || {}, v = t - kitAt(e, s), f = 1 - sm(clamp((t - s.end + .3) / .3)), dim = p.dim ?? KIT[e.k][e.n].d.dim ?? 0; if (v <= 0 || f <= 0) continue;
+        const now = layer('kitbg', g => g.drawImage(c.canvas, 0, 0, W, H)); if (dim) { c.save(); c.fillStyle = `rgba(6,8,12,${dim * clamp(v / .35) * f})`; c.fillRect(0, 0, W, H); c.restore(); }
+        const L = layer('ov', g => KIT.draw(e.k, e.n, g, v, p, {pic: now, img: layers.kitbg})); c.save(); c.globalAlpha *= f; fxGlow(c, L, e.k === 'set' && p.glow, v); c.restore(); continue;
+      }
       if (['in', 'out', 'cut'].includes(e.k)) continue; const q = e.o || {}, h = o.hit(s.i, q.word), u = t - Math.max(s.start, h === null ? s.start + (e.k === 'hl' ? .8 : .3) : h - (e.k === 'hl' ? 0 : .25)), a = 1 - sm(clamp((t - s.end + .3) / .3)); if (u <= 0 || a <= 0) continue;
       const veil = (v, k = clamp(u / .35)) => { c.save(); c.fillStyle = `rgba(6,8,12,${v * k * a})`; c.fillRect(0, 0, W, H); c.restore(); }, put = L => { c.save(); c.globalAlpha *= a; L(c); c.restore(); };
-      if (e.k === 'text') { const L = layer('ov', g => FONTS.use(q.font, () => FX.text[e.n](g, q.s, {sub: '', gap: 620, ...(e.n === '句中开窗' ? {draw: k => k.drawImage(c.canvas, 0, 0, W, H)} : {}), ...q}, u))); c.save(); c.shadowColor = PAL.day ? 'transparent' : 'rgba(0,0,0,.85)'; c.shadowBlur = 18; c.shadowOffsetX = 4; c.shadowOffsetY = 6; put(L); c.restore(); }
+      if (e.k === 'text') { const L = layer('ov', g => FONTS.use(q.font, () => FX.text[e.n](g, q.s, {sub: '', gap: 620, ...(e.n === '句中开窗' ? {draw: k => k.drawImage(c.canvas, 0, 0, W, H)} : {}), ...q}, u))); c.save(); c.shadowColor = PAL.day ? 'transparent' : 'rgba(0,0,0,.85)'; c.shadowBlur = 18; c.shadowOffsetX = 4; c.shadowOffsetY = 6; put(k => fxGlow(k, L, q.glow, u)); c.restore(); }
       else if (e.k === 'cloud') { veil(.68); onVid(() => put(layer('ov', g => FX.cloud[e.n](g, q.ws, {x: W / 2, y: H / 2 - 20, T: 1.8, ...q}, u)))); }
       else if (e.k === 'data') { veil(.78); onVid(() => put(layer('ov', g => FX.data[e.n](g, q.rows, {x: 200, y: 110, w: 1520, h: 780, ...q}, u)))); }
       else if (e.k === 'link') { veil(.55); onVid(() => put(layer('ov', g => fxLink(e.n, g, u, 0, {...q, T: q.dur})))); }
       else if (e.k === 'hl') { if (word(s, q.on)) continue; const b = q.box || BOX, L = layer('ov', g => g.drawImage(c.canvas, 0, 0)), one = g => fxClip(g, ...b, L), t0 = t - u, t1 = Math.max(t0 + .6, s.end - .35); e.n === '涂抹' ? smear(c, t, t0, t1, one, PAL.pop, b) : popHL(c, t, t0, t1, one, PAL.pop, b, {way: e.n, zoom: q.zoom, dim: q.dim}); }
     }
   }
-  const content = (c, s, t) => FONTS.at(s.i, () => { onWord(c, s, t, added(s).filter(e => e.k === 'hl' && word(s, (e.o || {}).on))); overlay(c, s, t); });
+  // 镜头里直接写的画面文字（没有动效名的）也能发光：doc.glows = {'原文|镜号,镜号': {way, k, r, col, move}}，画到那句字时套上
+  const glowKey = (d, text, i) => Object.keys(d.glows || {}).find(k => { const n = k.lastIndexOf('|'); return k.slice(0, n) === text && k.slice(n + 1).split(',').includes(String(i)); });
+  o.glow = (text, i, d = ED.doc) => { const k = glowKey(d, text, i); return k ? d.glows[k] : null; };
+  o.setGlow = (d, text, i, x) => { const k = glowKey(d, text, i), n = fxGlowSet(k && d.glows[k], x), q = ED.list.find(v => v.text === text && v.shots.includes(+i)); d.glows = d.glows || {}; if (k) delete d.glows[k]; if (n) d.glows[k || `${text}|${q ? q.shots : i}`] = n; };
+  function lights(s, t, fn) {
+    const M = new Map(); for (const k in ED.doc.glows || {}) { const n = k.lastIndexOf('|'), x = k.slice(0, n); if (k.slice(n + 1).split(',').includes(String(s.i))) M.set(ED.doc.texts[x] ?? x, [ED.doc.glows[k], 's:' + x]); } if (!M.size) return fn();
+    for (const v of M.values()) { const w = v[0].move ? o.words(s.i).find(q => q.key === v[1]) : null; v[2] = t - (w ? w.at - .5 : s.start); }      // 从这句字出来那一刻起算
+    const ft = PR.fillText; PR.fillText = function (str, x, y, ...r) { const g = !fxGlowOn && M.get(String(str)); if (!g) return ft.call(this, str, x, y, ...r); fxGlow(this, c => ft.call(c, str, x, y, ...r), g[0], g[2]); }; try { fn(); } finally { PR.fillText = ft; }
+  }
+  const content = (c, s, t) => FONTS.at(s.i, () => { lights(s, t, () => onWord(c, s, t, added(s).filter(e => e.k === 'hl' && word(s, (e.o || {}).on)))); overlay(c, s, t); });
 
   // ───────── 高亮直接亮在花字上（用户 12-27：别只亮画面正中间一块）─────────
   // 花字是这里自己画的，不用认图：画到那个字时先拿下来，等别的都画完，再用高亮的做法放回去。key = 登记过的花字用它的 id，其他用 's:原文'，标签（带底色的字）用 'b:原文'
@@ -194,6 +211,6 @@ const FXE = (() => {
     const l = mine(i); return l ? l.map(e => e.id && slots[e.id] ? pack(slots[e.id], e) : {k: e.k, n: e.n, o: {...e.o}}) : own.map(s => pack(s));
   });
   o.origin = i => Object.values(slots).filter(s => s.shot === String(i)).map(s => ({k: s.k, n: s.n, o: {}, id: s.id}));
-  o.kinds = i => ['in', 'out', 'cut', 'text', 'cloud', 'data', ...(slots[i + '/bg'] ? ['bg'] : []), 'link', 'hl'];
+  o.kinds = i => ['in', 'out', 'cut', 'text', 'cloud', 'data', ...(slots[i + '/bg'] ? ['bg'] : []), 'link', 'hl', 'real', 'set'];
   return o;
 })();

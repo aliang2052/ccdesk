@@ -1,4 +1,4 @@
-"""剪辑引擎按版本锁定：新项目用 v2（整镜、真材质、本期用纸），老项目留在 v1，换动效面板两边都不丢东西。"""
+"""剪辑引擎按版本锁定：新项目用 v2（整镜、实物花字、本期用纸），老项目留在 v1，换动效面板两边都不丢东西。"""
 import json
 import os
 import re
@@ -22,7 +22,7 @@ except ImportError:
 WEB = studio.rules_dir() / "02_代码工程模板" / "web"
 SCENES_V2 = """
 FXE.define({'1/bg': ['细网格', {}], '1/text': ['放大落定', {rate: 1}, {raw: '新引擎'}]});
-VIS[1] = (c, t) => { FXE.bg('1/bg', c, t); FXE.text('1/text', c, TX('新引擎', 1), {x: 960, y: 300}, t, .2); if (t > 1) fxReal('撕纸人名条', c, {text: '林默', name: '林默', x: 500, y: 700}, t - 1); if (t > 60) fxScr('几台屏依次亮', c, t - 60, {画: [c => FX.bg.细网格(c)]}); };
+VIS[1] = (c, t) => { FXE.bg('1/bg', c, t); fxT(c, TX('直写字', 1), 960, 860, 120, PG().fg); FXE.text('1/text', c, TX('新引擎', 1), {x: 960, y: 300}, t, .2); if (t > 1) fxReal('撕纸人名条', c, {text: '林默', name: '林默', x: 500, y: 700}, t - 1); if (t > 60) fxScr('几台屏依次亮', c, t - 60, {画: [c => FX.bg.细网格(c)]}); };
 window.OWNFX = [];
 """
 SCENES_V1 = """
@@ -71,6 +71,69 @@ class CoreTest(unittest.TestCase):
         html = raw.decode("utf-8")
         return html, re.findall(r'src="lib/(\w+)\.js"', html)
 
+    def pick_kit(self, g, root):
+        """面板里点实物花字、成套花字：能选、能改字、存得下，画面真的变，导出页面也画得出来。"""
+        saved = lambda: json.loads((root / "工程" / "edits.json").read_text(encoding="utf-8"))["fx"].get("1", [])
+        g.evaluate("renderAt(2)")
+        shot = "() => { const d = document.getElementById('c').getContext('2d').getImageData(0, 0, 1920, 1080).data; let h = 0; for (let i = 0; i < d.length; i += 404) h = (h * 31 + d[i]) | 0; return h; }"
+        before = g.evaluate(shot)
+        for k, n, label, text, key in (("real", "吊牌", "正面", "三块五", "text"), ("set", "扫光·天边刻宋", "文字", "天亮了", "s")):
+            g.evaluate("k => FXP.open(1, k)", k)
+            fr = g.locator("#fxdlg iframe").element_handle().content_frame()
+            fr.wait_for_function("typeof PICK !== 'undefined'", timeout=30000)
+            g.wait_for_function("!document.querySelector('#fxdlg').classList.contains('busy')", timeout=30000)
+            fr.locator(f'[data-id="{k}/{n}"] .pic').click()
+            fr.locator("#params label.f", has=fr.get_by_text(label, exact=True)).locator("input").first.fill(text)
+            fr.locator("#ok").click()
+            g.wait_for_timeout(1200)
+            e = [x for x in saved() if x["k"] == k]
+            self.assertEqual([(x["n"], x["o"][key]) for x in e], [(n, text)])
+        g.wait_for_function("KIT.ready()", timeout=30000)
+        g.evaluate("renderAt(2)")
+        self.assertNotEqual(g.evaluate(shot), before)
+        self.assertEqual(g.evaluate("FXT.list().filter(q => ['real', 'set'].includes(q.kind)).length"), 2)
+        x = g.context.browser.new_page()
+        x.goto(g.url.split("?")[0] + "?export=1")
+        x.wait_for_function("window.READY || window.LOAD_ERROR", timeout=40000)
+        self.assertIsNone(x.evaluate("window.LOAD_ERROR || null"))
+        self.assertTrue(x.evaluate("KIT.ready()"))
+        x.evaluate("renderAt(2)")
+        self.assertEqual(x.evaluate(shot), g.evaluate(shot))
+        x.close()
+        g.evaluate("EDITOR.change(d => { delete d.fx[1]; })")
+
+    def glow(self, g, root):
+        """花字发光：有动效的、直接写的、配好的花字都能亮；调整面板能改；存得住；乱写的存不进"""
+        shot = "document.getElementById('c').getContext('2d').getImageData(0, 0, 1920, 1080).data.reduce((a, v, i) => (a + v * (i % 97)) % 1e9, 0)"
+        one = lambda js: (g.evaluate("f => EDITOR.change(new Function('d', f))", js), g.evaluate("renderAt(1.9)"), g.evaluate(shot))[2]
+        was = one("d.glows = {}")
+        seen = {was}
+        for way in ("柔光", "灯箱", "背光"):
+            seen.add(one(f"FXE.setGlow(d, '直写字', 1, {{way: '{way}'}})"))
+        seen.add(one("FXE.setGlow(d, '直写字', 1, {k: .3, r: 2, col: '#FF8800'})"))
+        self.assertEqual(len(seen), 5)
+        self.assertEqual(one("FXE.setGlow(d, '直写字', 1, {way: ''})"), was)
+        self.assertEqual(g.evaluate("Object.keys(ED.doc.glows).length"), 0)
+        # 调整面板：点到这句字，选一种光，拉强弱
+        g.evaluate("EDITOR.one({type: 'text', id: '直写字', shot: 1})")
+        g.get_by_label("发光", exact=True).select_option("灯箱")
+        g.get_by_label("多亮 %", exact=True).fill("150")
+        g.get_by_label("怎么亮", exact=True).select_option("慢慢亮")
+        g.evaluate("EDITOR.one({type: 'text', id: '新引擎', shot: 1})")
+        g.get_by_label("发光", exact=True).select_option("柔光")
+        g.wait_for_timeout(1500)
+        d = json.loads((root / "工程" / "edits.json").read_text(encoding="utf-8"))
+        self.assertEqual(d["glows"], {"直写字|1": {"way": "灯箱", "k": 1.5, "move": "慢慢亮"}})
+        self.assertEqual([e["o"]["glow"] for e in d["fx"]["1"] if e.get("id") == "1/text"], [{"way": "柔光"}])
+        # 换动效面板里新加的花字、成套花字也认；老引擎的项目不出这一项
+        base_ = one("d.fx[1] = [{k: 'set', n: '扫光·天边刻宋', o: {s: '天亮了'}}]")
+        self.assertNotEqual(one("d.fx[1][0].o.glow = {way: '背光'}"), base_)
+        base_ = one("d.fx[1] = [{k: 'text', n: '放大落定', o: {s: '新加的', x: 960, y: 480, size: 150}}]")
+        self.assertNotEqual(one("d.fx[1][0].o.glow = {way: '灯箱'}"), base_)
+        ok = g.evaluate("EDITOR.api('save', {base: ED.doc.rev, doc: {...ED.doc, glows: {'a|1': {way: '柔光', col: 'red'}}}}).then(() => '存进去了', e => e.message)")
+        self.assertIn("发光", ok)
+        one("delete d.fx[1]; d.glows = {}")
+
     def test_01_version_lock(self):
         pid, root, host = self.make("新项目", SCENES_V2)
         self.assertEqual(json.loads((root / "视频项目.json").read_text(encoding="utf-8"))["coreVersion"], "v2")
@@ -114,6 +177,8 @@ class CoreTest(unittest.TestCase):
               for (const n in MIX) try { c.reset(); c.setTransform(.25, 0, 0, .25, 0, 0); fxMix(n, c, 3, {im: {}}); } catch (e) { bad.push(n + e.message); } return bad; }""")
             self.assertEqual(bad, [])
             self.assertEqual(g.evaluate(SCREENS), [])
+            self.pick_kit(g, new_root)
+            self.glow(g, new_root)
             self.assertEqual(g.evaluate(MATS), [])
             paper = g.evaluate("Object.keys(PAPERS).find(k => k !== PAPER0)")
             g.evaluate("k => EDITOR.change(d => { d.paper = k; })", paper)
@@ -141,6 +206,8 @@ class CoreTest(unittest.TestCase):
             gone = g.evaluate("n => !(n in FX_USE.text)", "大字退成标注")
             self.assertTrue(gone)
             self.assertNotIn("大字退成标注", shown)
+            self.assertNotIn("实物花字", shown)
+            self.assertNotIn("发光", shown)
             # 面板不认识“划线”：只加一个花字再保存，“划线”还在
             fr.evaluate("""parent.postMessage({type: 'fx-save', fx: [{k: 'bg', n: '细网格', o: {}, id: '1/bg'}, {k: 'text', n: '放大落定', o: {s: '新加的'}}]}, location.origin)""")
             g.wait_for_timeout(1500)

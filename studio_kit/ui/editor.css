@@ -121,3 +121,4 @@ h3 small { font-weight: 400; color: var(--dim); } .bad { color: var(--bad); } .c
 
 #panel .line > label { min-width: 0; max-width: 100%; }
 #panel .line > label > select { max-width: 100%; }
+.addfx { width: 100%; margin: 12px 0 10px; }

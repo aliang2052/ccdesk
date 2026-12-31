@@ -1,9 +1,9 @@
-// 点哪改哪：点画面上的字、字幕、素材出小菜单；右边“调整”列出用了什么；时间轴的右键菜单、循环播放、拖动效都在这里。
+// 点哪改哪：点画面上的字、字幕、素材出小菜单；右边“调整 → 选项”列出用了什么；时间轴的右键菜单、循环播放、拖动效都在这里。
 // 只读引擎、不改引擎；改动仍写进 edits.json 的 subs / texts / fx / audio。
 'use strict';
 window.PICK = (() => {
   const $ = id => document.getElementById(id), P = () => window.player, h = (...a) => EDITOR.h(...a), o = {}, r3 = v => Math.round(v * 1000) / 1000, eq = (a, b) => JSON.stringify(a) === JSON.stringify(b);
-  const CN = {in: '进场', out: '出场', cut: '转场', text: '花字', cloud: '词云弹幕', data: '数据', bg: '底图', link: '串场', hl: '重点高亮', own: '特制动效'};
+  const CN = {in: '进场', out: '出场', cut: '转场', text: '花字', cloud: '词云弹幕', data: '数据图表', bg: '底图', link: '串场', hl: '重点高亮', real: '实物花字', set: '成套花字', own: '特制动效'};
   const shotNo = i => D.shots.find(s => s.i === i), now = () => D.shots.find(s => s.start <= P().t && P().t < s.end) || D.shots[D.shots.length - 1], short = s => s.length > 12 ? s.slice(0, 12) + '…' : s;
 
   // ───────── 一处动效：时间轴的 key 带着时间，挪了就变，这里统一用“哪一处”认它 ─────────
@@ -92,10 +92,10 @@ window.PICK = (() => {
   let L = null; const stop = () => { L = null; $('loopOff').hidden = true; }; o.loop = (a, b) => { L = [a, b]; const e = $('loopOff'); e.hidden = false; e.textContent = `停止循环 ${EDITOR.fmt(a).slice(1, 7)}–${EDITOR.fmt(b).slice(1, 7)}`; P().play(a, b); }; o.unloop = () => { if (!L) return false; stop(); P().pause(); return true; };
   let wait = false; o.tick = (t, playing) => { if (!L || wait) return; const [a, b] = L; if (playing ? t >= b + .05 || t < a - .3 : t >= b - .02 && t < b + .3) { wait = true; setTimeout(() => { wait = false; if (L) P().play(...L); }, 0); } else if (!playing && (t < a - .1 || t >= b + .3)) stop(); };
 
-  // ───────── 右边：“调整” ─────────
+  // ───────── 右边：“调整 → 选项” ─────────
   let shown = null; o.sync = s => { if (s && !TL.sel && shown !== s.i && !$('panel').contains(document.activeElement)) EDITOR.render(); };
   const btn = (t, f, x = {}) => h('button', {className: 'mini', textContent: t, onclick: f, ...x}), slide = (name, lo, hi, st, v, unit, set) => { const r = h('input', {type: 'range', min: lo, max: hi, step: st, value: v, 'aria-label': name}), n = h('input', {type: 'number', min: lo, max: hi, step: st, value: v, 'aria-label': name + '数值'}), put = x => { x = clamp(Number.isFinite(+x) ? +x : v, lo, hi); r.value = n.value = x; set(x); }; r.oninput = () => put(r.value); n.onchange = () => put(n.value); return h('div', {className: 'f', title: unit}, h('span', {textContent: name}), r, n); };
-  const head = (t, small, ai) => h('div', {className: 'onehd'}, btn('← 调整', () => { TL.select(null); EDITOR.render(); }), h('b', {textContent: t}), h('small', {textContent: small || ''})), acts = (...k) => h('div', {className: 'line oneacts'}, ...k);
+  const head = (t, small, ai) => h('div', {className: 'onehd'}, btn('← 选项', () => { TL.select(null); EDITOR.render(); }), h('b', {textContent: t}), h('small', {textContent: small || ''})), acts = (...k) => h('div', {className: 'line oneacts'}, ...k);
   o.tab = () => {
     const v = TL.sel, s = now();
     if (v && v.type === 'sub' && ED.SUB0[v.id]) { const q = TL.subs()[v.id], c = EDITOR.subCard(v.id); c.classList.add('one'); return [head('字幕', EDITOR.fmt(q.a)), c, acts(btn('字号、黑底等样式', () => EDITOR.par('subs')), btn('让 AI 改', () => about(`字幕“${TL.subs()[v.id].text}”`, null, [r3(q.a), r3(q.b)]))), h('p', {className: 'note', textContent: '在时间轴上拖两头改时长，拖中间挪位置。'})]; }
@@ -104,12 +104,12 @@ window.PICK = (() => {
     if (v && v.type === 'bg' && FXE.bgIds().includes(v.id)) return bgCard(v.id);
     if (v && v.type === 'text') { const q = ED.list.find(x => x.text === v.id); if (q) return textCard(q, v.shot); }
     shown = s.i; const L = FXE.list(s.i), rows = [], row = (n, val, ...b) => rows.push(h('div', {className: 'onerow'}, h('span', {textContent: n}), h('b', {textContent: val || '没有', className: val ? '' : 'none', title: val || ''}), ...b));
-    const texts = ED.list.filter(q => q.shots.includes(s.i)); texts.forEach(q => { const t = ED.doc.texts[q.text] ?? q.text; row('画面文字', t, btn('改', () => EDITOR.one({type: 'text', id: q.text, shot: s.i}, true), {'aria-label': '改“' + t + '”'})); });
+    const texts = ED.list.filter(q => q.shots.includes(s.i)); texts.forEach((q, j) => { const t = ED.doc.texts[q.text] ?? q.text; row(j ? '' : '画面文字', t, btn('改', () => EDITOR.one({type: 'text', id: q.text, shot: s.i}, true), {'aria-label': '改“' + t + '”'})); });
     if (hasBg(s.i)) { const g = FXE.get(bgId(s.i)); row('底图', g ? g.n + (g.o.bgp || g.o.font ? '（调过）' : '') : '纯色', btn('调', o.bg, {'aria-label': '调底图'})); } else row('底图', '整屏实拍', btn('让 AI 换', () => about('底图换成')));
-    for (const k of ['in', 'cut', 'text', 'data', 'hl', 'cloud', 'link', 'out']) { const E = L.filter(e => e.k === k); if (!E.length && ['cloud', 'link'].includes(k)) continue; if (!E.length) row(CN[k], '', btn('加', () => swap(s.i, k), {'aria-label': '加' + CN[k]})); E.forEach((e, j) => row(CN[k], e.n, btn('换', () => swap(s.i, k, j), {'aria-label': `换${CN[k]}“${e.n}”`}))); }
+    for (const k of ['in', 'cut', 'text', 'real', 'set', 'data', 'hl', 'cloud', 'link', 'out'].filter(k => FXE.kinds(s.i).includes(k))) { const E = L.filter(e => e.k === k); E.forEach((e, j) => row(CN[k], e.n, btn('换', () => swap(s.i, k, j), {'aria-label': `换${CN[k]}“${e.n}”`}))); }
     FXT.list().filter(q => q.kind === 'own' && q.shot === s.i).forEach(q => row('特制动效', q.name, btn('让 AI 改', () => about(`特制动效“${q.name}”`, null, [q.a, q.b]))));
     TL.tracks().filter(q => q.lane === 1 && q.start < s.end && q.start + q.dur > s.start).forEach(q => row('配乐', q.name, btn('调', () => EDITOR.one({type: 'audio', id: q.id}), {'aria-label': `调“${q.name}”`})));
-    return [h('div', {className: 'onehd'}, h('b', {textContent: `第 ${s.i} 镜`}), h('small', {textContent: s.text}), FXE.touched(s.i) ? btn('还原动效', () => { EDITOR.change(d => { delete d.fx[s.i]; }); EDITOR.render(); }) : null), ...rows, h('p', {className: 'note', textContent: '点画面上的字、字幕或素材，也能直接改。'})];
+    return [h('div', {className: 'onehd'}, h('b', {textContent: `第 ${s.i} 镜`}), h('small', {textContent: s.text}), FXE.touched(s.i) ? btn('还原动效', () => { EDITOR.change(d => { delete d.fx[s.i]; }); EDITOR.render(); }) : null), ...rows, h('button', {className: 'addfx', textContent: '＋ 加动效', onclick: () => FXP.open(s.i, 'text', 0, true)}), h('p', {className: 'note', textContent: '点画面上的字、字幕或素材，也能直接改。'})];
   };
   // ───────── 底图：速度、方向、深浅、透明度变化、文字 ─────────
   const DIRN = {左: '← 向左', 右: '→ 向右', 上: '↑ 向上', 下: '↓ 向下', 左上: '↖ 左上', 右上: '↗ 右上', 左下: '↙ 左下', 右下: '↘ 右下', 前进: '向前走', 后退: '向后退'};
@@ -147,6 +147,7 @@ window.PICK = (() => {
     if (['in', 'out', 'cut'].includes(e.k) && !e.no.includes('dur')) out.push(slide('时长 秒', .2, 2.5, .05, r3(e.o.dur || e.d.dur || q.b - q.a), '', v => edit(q, k => { k.o.dur = v; }, 'fxd' + o.idOf(q))));
     if (e.k === 'link') out.push(slide('全程 秒', 1.5, 6, .05, e.o.dur || 3, '', v => edit(q, k => { k.o.dur = v; }, 'fxd' + o.idOf(q))));
     if (e.k === 'text' && !e.no.includes('rate')) out.push(slide('快慢 倍', .5, 3, .05, e.o.rate || e.d.rate || 1, '', v => edit(q, k => { k.o.rate = v; }, 'fxr' + o.idOf(q))));
+    if (e.k === 'text' || e.k === 'set') out.push(...fxGlowBox(q));
     if (e.raw) out.push(...textInput(ED.list.find(x => x.text === e.raw) || {text: e.raw, shots: [i]}, i));
     out.push(acts(btn('换一种', () => swap(i, e.k, e.id ? nth(i, e.k, e.id) : FXE.list(i).filter(x => x.k === e.k).findIndex(x => !x.id && eq(x.o, e.o) && x.n === e.n))), btn('看效果', () => replay(q)), btn('去掉', () => { edit(q, (k, l) => l.splice(l.indexOf(k), 1)); TL.select(null); redo(); }), ask), d.why ? h('p', {className: 'note', textContent: d.why}) : h('p', {className: 'note', textContent: '在时间轴上拖动它，会自动对准念到的字' + (d.len ? '；拖右边改' + (e.k === 'text' ? '快慢。' : '时长。') : '。')}));
     return out;
@@ -156,9 +157,19 @@ window.PICK = (() => {
     const cur = () => ED.doc.texts[q.text] ?? q.text, ot = q.shots.filter(x => x !== i), inp = EDITOR.typed(h('input', {type: 'text', className: 'big', value: cur(), maxLength: 60, 'aria-label': '画面文字', onblur: () => { inp.value = cur(); }}), v => EDITOR.change(d => { if (!v.trim() || v === q.text) delete d.texts[q.text]; else d.texts[q.text] = v; }, 'tx' + q.text));
     return [inp, h('p', {className: 'note', textContent: (ot.length ? `第 ${ot.join('、')} 镜也有这句，会一起变。` : '') + '清空就恢复原文“' + q.text + '”。'})];
   }
+  // 发光：get 拿现在的，put 存改动。tag 相同的连续拖动算一步，撤销一次退回去
+  function glowBox(get, put) {
+    if (typeof FX_GLOW === 'undefined') return []; const g = {...FX_GLOW0, ...get()}, redo = () => EDITOR.render(), pct = x => Math.round(x * 100);
+    const pick = (name, key, L) => h('label', {className: 'f2'}, name, h('select', {'aria-label': name, onchange: e => { put({[key]: e.target.value}); redo(); }}, ...L.map(([v, t]) => h('option', {value: v, textContent: t, selected: v === g[key]}))));
+    const out = [pick('发光', 'way', [['', '不发光'], ...Object.entries(FX_GLOW).map(([n, u]) => [n, `${n}：${u}`])])]; if (!g.way) return out;
+    const col = EDITOR.typed(h('input', {type: 'color', value: g.col || PG().pop, 'aria-label': '光的颜色'}), v => put({col: v}, 'c')); col.onchange = redo;
+    return [...out, slide('多亮 %', 10, 200, 5, pct(g.k), '100 是标准', v => put({k: v / 100}, 'k')), slide('光照多远 %', 30, 250, 5, pct(g.r), '100 是标准', v => put({r: v / 100}, 'r')), pick('怎么亮', 'move', Object.entries(FX_GLOW_MOVE).map(([n, u]) => [n, `${n}：${u}`])),
+      h('div', {className: 'f2'}, '光的颜色', h('div', {className: 'line', style: 'margin:0'}, col, h('span', {textContent: g.col ? '自己选的' : '自动：深底跟字色，浅底用重点色'}), g.col ? btn('恢复自动', () => { put({col: ''}); redo(); }) : null))];
+  }
+  const fxGlowBox = q => glowBox(() => (info(q).o || {}).glow, (x, tag) => edit(q, k => { const n = fxGlowSet(k.o.glow, x); if (n) k.o.glow = n; else delete k.o.glow; }, tag && 'glow' + tag + o.idOf(q)));
   function textCard(q, i) {
     const e = FXE.list(i).find(x => x.raw === q.text), fx = e && FXT.list().find(x => o.idOf(x) === e.id);
-    return [head('画面文字', `第 ${i} 镜`), ...textInput(q, i), acts(btn('换字体', () => FONTP.item(q.text, i)), fx ? btn('动效：' + e.n, () => EDITOR.one({type: 'fx', id: e.id, shot: i})) : null, btn('让 AI 改', () => about(`“${ED.doc.texts[q.text] ?? q.text}”`)))];
+    return [head('画面文字', `第 ${i} 镜`), ...textInput(q, i), ...(fx ? fxGlowBox(fx) : FXE.setGlow ? glowBox(() => FXE.glow(q.text, i), (x, tag) => EDITOR.change(d => FXE.setGlow(d, q.text, i, x), tag && 'glow' + tag + q.text)) : []), acts(btn('换字体', () => FONTP.item(q.text, i)), fx ? btn('动效：' + e.n, () => EDITOR.one({type: 'fx', id: e.id, shot: i})) : null, btn('让 AI 改', () => about(`“${ED.doc.texts[q.text] ?? q.text}”`)))];
   }
   // 点画面里面由 o.click 收（它要分清点到了什么）；点画面外的空处，小菜单、描边和选中一起取消
   document.addEventListener('pointerdown', e => {
