@@ -102,6 +102,18 @@ class CoreTest(unittest.TestCase):
         x.close()
         g.evaluate("EDITOR.change(d => { delete d.fx[1]; })")
 
+    def timeline(self, g):
+        """时间轴按镜头记着：只调长相不重扫，改时间的重扫；结果和从头全算一遍一样"""
+        r = g.evaluate("""() => {
+          const keep = JSON.stringify(ED.doc), norm = () => JSON.stringify(FXT.list()), V = VIS[1]; let n = 0; VIS[1] = (...a) => { n++; return V(...a); };
+          const put = o => { ED.doc.fx = {1: [{k: 'text', n: '放大落定', o: {s: '新加的', ...o}}]}; n = 0; const l = norm(), c = n; FXT.reset(); return [c, l === norm()]; };
+          put({}); FXT.list(); const look = [put({x: 500, size: 90, glow: {way: '灯箱', k: .6}}), put({x: 700, size: 120})].map(x => x[1]);
+          FXT.list(); ED.doc.fx[1][0].o.x = 300; n = 0; FXT.list(); const still = n; ED.doc.fx[1][0].o.rate = 2; n = 0; FXT.list(); const again = n;
+          VIS[1] = V; const d = JSON.parse(keep); for (const k in ED.doc) delete ED.doc[k]; Object.assign(ED.doc, d); ED.apply(ED.doc); FXT.reset(); return {look, still, again}; }""")
+        self.assertEqual(r["look"], [True, True])
+        self.assertEqual(r["still"], 0, "只挪位置不该重扫")
+        self.assertGreater(r["again"], 0, "改了快慢要重扫")
+
     def glow(self, g, root):
         """花字发光：有动效的、直接写的、配好的花字都能亮；调整面板能改；存得住；乱写的存不进"""
         shot = "document.getElementById('c').getContext('2d').getImageData(0, 0, 1920, 1080).data.reduce((a, v, i) => (a + v * (i % 97)) % 1e9, 0)"
@@ -110,7 +122,7 @@ class CoreTest(unittest.TestCase):
         seen = {was}
         for way in ("柔光", "灯箱", "背光"):
             seen.add(one(f"FXE.setGlow(d, '直写字', 1, {{way: '{way}'}})"))
-        seen.add(one("FXE.setGlow(d, '直写字', 1, {k: .3, r: 2, col: '#FF8800'})"))
+        seen.add(one("FXE.setGlow(d, '直写字', 1, {k: .2, r: .6, col: '#FF8800'})"))
         self.assertEqual(len(seen), 5)
         self.assertEqual(one("FXE.setGlow(d, '直写字', 1, {way: ''})"), was)
         self.assertEqual(g.evaluate("Object.keys(ED.doc.glows).length"), 0)
@@ -123,7 +135,7 @@ class CoreTest(unittest.TestCase):
         g.get_by_label("发光", exact=True).select_option("柔光")
         g.wait_for_timeout(1500)
         d = json.loads((root / "工程" / "edits.json").read_text(encoding="utf-8"))
-        self.assertEqual(d["glows"], {"直写字|1": {"way": "灯箱", "k": 1.5, "move": "慢慢亮"}})
+        self.assertEqual(d["glows"], {"直写字|1": {"way": "灯箱", "k": 0.6, "move": "慢慢亮"}})
         self.assertEqual([e["o"]["glow"] for e in d["fx"]["1"] if e.get("id") == "1/text"], [{"way": "柔光"}])
         # 换动效面板里新加的花字、成套花字也认；老引擎的项目不出这一项
         base_ = one("d.fx[1] = [{k: 'set', n: '扫光·天边刻宋', o: {s: '天亮了'}}]")
@@ -179,6 +191,7 @@ class CoreTest(unittest.TestCase):
             self.assertEqual(g.evaluate(SCREENS), [])
             self.pick_kit(g, new_root)
             self.glow(g, new_root)
+            self.timeline(g)
             self.assertEqual(g.evaluate(MATS), [])
             paper = g.evaluate("Object.keys(PAPERS).find(k => k !== PAPER0)")
             g.evaluate("k => EDITOR.change(d => { d.paper = k; })", paper)

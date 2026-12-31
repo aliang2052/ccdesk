@@ -41,10 +41,11 @@ const fxLite = (hex) => {
 };
 const fxGr = (c, col, x0, y0, x1, y1, k = 1) => { if (k <= 0 || !/^#[0-9a-f]{6}$/i.test(col)) return col; const q = c.createLinearGradient(x0, y0, x1, y1), a = fxLite(col); q.addColorStop(0, k >= 1 ? a : mxHex(col, a, k)); q.addColorStop(1, col); return q; };
 // ---------- 花字发光（用户 2026-12-31 要，规则 4.3.1）：一次只亮最重要的那一处；真人实拍上也能用，但不加霓虹描边 ----------
-//   fxGlow(c, draw, o, t)：draw(c) 照常画字；o = {way, k 强弱 0–2, r 范围 0.3–3, col 光的颜色（不写就跟字色）, move 怎么亮}；t 是这句字出来几秒
+//   fxGlow(c, draw, o, t)：draw(c) 照常画字；o = {way, k 强弱（标准 0.4，到 0.8 封顶）, r 范围（标准 0.3，到 0.6 封顶）, col 光的颜色（不写就跟字色）, move 怎么亮}；t 是这句字出来几秒
 const FX_GLOW = { 柔光: "字边一圈柔和的光", 灯箱: "字自己亮，像通了电的灯箱字", 背光: "灯藏在字后面，光打在底上，字压暗" };
 const FX_GLOW_MOVE = { 一直亮: "跟着字一起出来", 慢慢亮: "字先出来，光再慢慢上来", 开灯: "闪两下再亮稳", 呼吸: "一明一暗，很轻" };
-const FX_GLOW0 = { way: "", k: 1, r: 1, col: "", move: "一直亮" };
+const FX_GLOW0 = { way: "", k: 0.4, r: 0.3, col: "", move: "一直亮" };   // 面板上的 100% 就是这两个数（用户 2026-12-31：不要太亮，光不用照多远）
+const fxGlowPc = (key, v) => Math.round((v / FX_GLOW0[key]) * 100), fxGlowV = (key, pc) => Math.round(pc * FX_GLOW0[key] * 10) / 1000;
 const fxGlowK = (move, t) => move === "慢慢亮" ? ease.io(clamp((t - 0.35) / 0.9)) : move === "开灯" ? (t < 0.3 ? 0 : t < 0.38 ? 0.75 : t < 0.5 ? 0.15 : t < 0.6 ? 0.85 : t < 0.68 ? 0.4 : 0.4 + 0.6 * clamp((t - 0.68) / 0.2)) : move === "呼吸" ? 0.78 + 0.22 * Math.cos((t * 6.2832) / 2.8) : 1;
 const fxGlowC = {}, fxGlowCv = (k, w, h) => { const v = (fxGlowC[k] = fxGlowC[k] || document.createElement("canvas")); if (v.width !== w || v.height !== h) { v.width = w; v.height = h; } const g = v.getContext("2d"); g.setTransform(1, 0, 0, 1, 0, 0); g.globalAlpha = 1; g.globalCompositeOperation = "source-over"; g.filter = "none"; g.clearRect(0, 0, w, h); return g; };
 let fxGlowOn = 0;
@@ -70,7 +71,7 @@ const fxGlow = (c, draw, o, t = 9) => {
   }
   if (p.way === "背光") {
     halo(210, 2 * k); halo(64, 1.7 * k); halo(16, 0.9 * k);
-    const g = fxGlowCv("面", w, h), d = Math.min(0.86, 0.86 * Math.min(1, k)); full(g, T.canvas); g.globalCompositeOperation = "source-atop"; g.fillStyle = light ? `rgba(28,28,32,${d})` : `rgba(14,16,20,${d})`; g.fillRect(0, 0, w, h); word(g.canvas);
+    const g = fxGlowCv("面", w, h), d = 0.86 * Math.min(1, k / FX_GLOW0.k); full(g, T.canvas); g.globalCompositeOperation = "source-atop"; g.fillStyle = light ? `rgba(28,28,32,${d})` : `rgba(14,16,20,${d})`; g.fillRect(0, 0, w, h); word(g.canvas);
   }
   c.restore();
 };

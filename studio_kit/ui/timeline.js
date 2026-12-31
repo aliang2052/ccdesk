@@ -34,6 +34,8 @@ const TL = (() => {
   const lim = () => { z = clamp(z, zmin(), 240); x0 = clamp(x0, 0, Math.max(0, D.DUR - (cw - GUT - PAD * 2) / z)); };
   function slider() { $('tzoom').value = 100 * Math.log(z / zmin()) / Math.log(240 / zmin()); }
   function zoomTo(nz, px = X(player.t)) { const t = T(px); z = nz; lim(); x0 = t - (px - GUT - PAD) / z; lim(); slider(); o.paint(); }
+  // 老引擎算动效时间要把全片走一遍：正在拖滑块时先用上一次的，停手再算（新引擎按镜头记着，不用等）
+  if (!FXT.byShot) { const all = FXT.list; let L = null, at = -1e9, tm = 0; addEventListener('input', e => { if (e.target.type === 'range') at = performance.now(); }, true); FXT.list = () => { if (L && performance.now() - at < 250) { clearTimeout(tm); tm = setTimeout(() => { dirty = true; o.frame(window.player.t); }, 300); return L; } return L = all(); }; }
   o.paint = () => { dirty = true; }; o.select = v => { sel = o.sel = v; dirty = true; };
   function clip(x, y, w, h, fill, stroke) { g.beginPath(); g.roundRect(x, y, Math.max(w, 2), h, Math.min(4, Math.max(w, 2) / 2)); g.fillStyle = fill; g.fill(); if (stroke) { g.strokeStyle = stroke; g.lineWidth = 1.5; g.stroke(); } }
   function label(s, x, y, w, col, h) { if (w < 16) return; g.save(); g.beginPath(); g.rect(x, y, w - 4, h); g.clip(); g.fillStyle = col; g.fillText(s, Math.max(x, GUT) + 6, y + h / 2 + .5); g.restore(); }

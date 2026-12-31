@@ -79,7 +79,7 @@ window.PICK = (() => {
     else items = [['换动效', () => swap(s.i, 'in')], hasBg(s.i) && ['调底图', () => o.bg()], ['让 AI 换素材', () => about('这里的素材换成', q.box)]];
     open('bar4', 0, 0, items); const pw = pop.offsetWidth, ph = pop.offsetHeight; pop.style.left = clamp(X - pw / 2, 6, innerWidth - pw - 6) + 'px'; pop.style.top = (Y - ph - 8 < r.top ? Math.min(below, r.bottom - ph - 6) : Y - ph - 8) + 'px'; frameBox(q.box);
   };
-  const hideSub = i => { const s = ED.SUB0[i], v = !(ED.doc.subs[ED.subKey(s)] || {}).hide; EDITOR.change(d => EDITOR.sset(d, s, 'hide', v, false)); if (EDITOR.tab() === 'par') EDITOR.render(); if (v) MARKS.toast('这句字幕藏起来了，时间轴上变灰的那条右键可以找回来', '', null, 3500); };
+  const hideSub = i => { const s = ED.SUB0[i], v = !(ED.doc.subs[ED.subKey(s)] || {}).hide; if (!v && EDITOR.subClash(i)) return; EDITOR.change(d => EDITOR.sset(d, s, 'hide', v, false)); if (EDITOR.tab() === 'par') EDITOR.render(); if (v) MARKS.toast('这句字幕藏起来了，时间轴上变灰的那条右键可以找回来', '', null, 3500); };
 
   // ───────── 时间轴右键：静音、隐藏、循环播放、提意见 ─────────
   o.context = (q, e) => {
@@ -93,9 +93,16 @@ window.PICK = (() => {
   let wait = false; o.tick = (t, playing) => { if (!L || wait) return; const [a, b] = L; if (playing ? t >= b + .05 || t < a - .3 : t >= b - .02 && t < b + .3) { wait = true; setTimeout(() => { wait = false; if (L) P().play(...L); }, 0); } else if (!playing && (t < a - .1 || t >= b + .3)) stop(); };
 
   // ───────── 右边：“调整 → 选项” ─────────
-  let shown = null; o.sync = s => { if (s && !TL.sel && shown !== s.i && !$('panel').contains(document.activeElement)) EDITOR.render(); };
+  // 选中一样东西时记住在第几镜；播放、换镜走到别处就回到“选项”。点“看效果”放的那一小段不算，正在打字也不打断
+  let shown = null, held = null, own = {}; const covers = (v, s) => v.type === 'fx' || v.type === 'text' ? v.shot === s.i || (find(v.id) || {}).shot === s.i : v.type === 'bg' ? bgId(s.i) === v.id : v.type === 'sub' ? (q => !!q && q.a < s.end && q.b > s.start)(TL.subs()[v.id]) : v.type === 'audio' ? (q => !!q && q.start < s.end && q.start + q.dur > s.start)(TL.tracks().find(x => x.id === v.id)) : true;
+  const gone = s => {
+    const v = TL.sel, t = P().t, e = document.activeElement; if (!v) return; if (own.v !== v) { own = {v, i: s.i}; return; } if (held && t >= held[0] - .1 && t <= held[1] + .1) { own.i = s.i; return; } held = null; if (own.i === s.i) return;
+    if (covers(v, s)) { own.i = s.i; return; } if ($('panel').contains(e) && (e.tagName === 'SELECT' || e.tagName === 'INPUT' && e.type !== 'range')) return; TL.select(null); shown = null; EDITOR.render();
+  };
+  const demo = (a, b) => { held = [a, b]; P().play(a, b); };
+  o.sync = s => { if (s) gone(s); if (s && !TL.sel && shown !== s.i && !$('panel').contains(document.activeElement)) EDITOR.render(); };
   const btn = (t, f, x = {}) => h('button', {className: 'mini', textContent: t, onclick: f, ...x}), slide = (name, lo, hi, st, v, unit, set) => { const r = h('input', {type: 'range', min: lo, max: hi, step: st, value: v, 'aria-label': name}), n = h('input', {type: 'number', min: lo, max: hi, step: st, value: v, 'aria-label': name + '数值'}), put = x => { x = clamp(Number.isFinite(+x) ? +x : v, lo, hi); r.value = n.value = x; set(x); }; r.oninput = () => put(r.value); n.onchange = () => put(n.value); return h('div', {className: 'f', title: unit}, h('span', {textContent: name}), r, n); };
-  const head = (t, small, ai) => h('div', {className: 'onehd'}, btn('← 选项', () => { TL.select(null); EDITOR.render(); }), h('b', {textContent: t}), h('small', {textContent: small || ''})), acts = (...k) => h('div', {className: 'line oneacts'}, ...k);
+  const head = (t, small, ai) => h('div', {className: 'onehd'}, btn('← 返回', () => { TL.select(null); EDITOR.render(); }), h('b', {textContent: t}), h('small', {textContent: small || ''})), acts = (...k) => h('div', {className: 'line oneacts'}, ...k);
   o.tab = () => {
     const v = TL.sel, s = now();
     if (v && v.type === 'sub' && ED.SUB0[v.id]) { const q = TL.subs()[v.id], c = EDITOR.subCard(v.id); c.classList.add('one'); return [head('字幕', EDITOR.fmt(q.a)), c, acts(btn('字号、黑底等样式', () => EDITOR.par('subs')), btn('让 AI 改', () => about(`字幕“${TL.subs()[v.id].text}”`, null, [r3(q.a), r3(q.b)]))), h('p', {className: 'note', textContent: '在时间轴上拖两头改时长，拖中间挪位置。'})]; }
@@ -117,6 +124,8 @@ window.PICK = (() => {
   function bgEdit(id, fn, tag) {                             // 参数和原样一样就不存；没有留下任何改动就整镜还原
     edit({shot: +id.split('/')[0], kind: 'bg', key: id}, e => { const p = {...FXE.BG0, ...e.o.bgp}; fn(p, e); for (const k in p) if (p[k] === FXE.BG0[k]) delete p[k]; if (Object.keys(p).length) e.o.bgp = p; else delete e.o.bgp; }, tag && 'bg' + tag + id);
   }
+  // 不常用的收起来，展开过就一直开着；调过的在标题上写明
+  const opened = {}, fold = (name, rows, on) => { if (!rows.length) return null; const d = h('details', {className: 'fold', open: !!opened[name], ontoggle: () => { opened[name] = d.open; }}, h('summary', {}, name, on ? h('small', {textContent: '调过'}) : null), ...rows); return d; };
   function bgCard(id) {
     const i = +id.split('/')[0], g = FXE.get(id), L = bgShots(id), hd = head('底图', L.length > 1 ? `第 ${L.join('、')} 镜共用` : `第 ${i} 镜`), redo = () => EDITOR.render(), ask = btn('让 AI 改', () => about(`底图“${g ? g.n : '纯色'}”`));
     if (!g) return [hd, h('h3', {textContent: '纯色'}), acts(btn('换一种', () => swap(i, 'bg')), ask)];
@@ -124,16 +133,17 @@ window.PICK = (() => {
     const sl = (name, key, lo, hi, st, unit = '', to = x => x, from = x => x) => slide(name, lo, hi, st, r3(to(p[key])), unit, v => bgEdit(id, q => { q[key] = r3(from(v)); }, key));
     const pick = (name, key, opts) => h('label', {className: 'f2'}, name, h('select', {'aria-label': name, onchange: e => { bgEdit(id, q => { q[key] = e.target.value; if (key === 'fade' && e.target.value === '呼吸' && !q.low) q.low = .3; if (key === 'mat' && !e.target.value) q.matk = 1; }); redo(); }}, ...opts.map(([v, t]) => h('option', {value: v, textContent: t, selected: v === p[key]}))));
     if (K.word) { const inp = EDITOR.typed(h('input', {type: 'text', className: 'big', value: g.o.s || '', placeholder: '工作流', maxLength: 20, 'aria-label': '背景文字'}), v => bgEdit(id, (q, e) => { if (v.trim()) e.o.s = v.trim(); else delete e.o.s; }, 's')); out.push(inp, acts(btn('换字体：' + FONTP.name(g.o.font || FONTS.base(ED.doc)), () => bgFont(id)))); }
-    if (K.anim) out.push(sl('动画快慢 倍', 'speed', 0, 4, .1, '0 就是不动，1 是原来的速度'));
-    if (K.dirs) out.push(pick(K.own ? '方向' : '流动方向', 'dir', [['', K.own ? '原来的方向' : '不流动'], ...K.dirs.map(d => [d, DIRN[d]])])); if (K.dirs && !K.own && p.dir) out.push(sl('流动速度', 'flow', 10, 400, 5, '每秒走多少像素'));
+    const move = [], mat = []; if (K.anim) move.push(sl('动画快慢 倍', 'speed', 0, 4, .1, '0 就是不动，1 是原来的速度'));
+    if (K.dirs) move.push(pick(K.own ? '方向' : '流动方向', 'dir', [['', K.own ? '原来的方向' : '不流动'], ...K.dirs.map(d => [d, DIRN[d]])])); if (K.dirs && !K.own && p.dir) move.push(sl('流动速度', 'flow', 10, 400, 5, '每秒走多少像素'));
     if (K.size) out.push(sl(K.word ? '字号 %' : '图案大小 %', 'size', K.size * 100, 250, 5, '', pct, x => x / 100)); if (K.word) out.push(sl('上下位置 %', 'y', -50, 50, 1, '0 是正中间，负数往上', pct, x => x / 100));
-    out.push(sl('深浅 %', 'deep', 0, 300, 5, '图案有多明显，100 是原来的样子', pct, x => x / 100), pick('透明度变化', 'fade', [['', '不变'], ['淡入', '淡入：慢慢出现'], ['淡出', '淡出：结尾慢慢消失'], ['呼吸', '呼吸：一明一暗']]));
-    if (p.fade) out.push(sl(p.fade === '呼吸' ? '一轮 秒' : '用时 秒', 'per', .3, 10, .1), sl('最淡时 %', 'low', 0, 90, 5, '', pct, x => x / 100));
-    if ('mat' in FXE.BG0) { out.push(pick('质感', 'mat', [['', '原来的'], ['哑光', '哑光：细颗粒，不反光'], ['金属', '金属：拉丝，图案像刻上去的'], ['玻璃', '玻璃：透亮，边上有高光']])); if (p.mat) out.push(sl('质感强弱 %', 'matk', 0, 200, 5, '质感有多明显，100 是标准', pct, x => x / 100)); }
+    out.push(sl('深浅 %', 'deep', 0, 300, 5, '图案有多明显，100 是原来的样子', pct, x => x / 100)); move.push(pick('透明度变化', 'fade', [['', '不变'], ['淡入', '淡入：慢慢出现'], ['淡出', '淡出：结尾慢慢消失'], ['呼吸', '呼吸：一明一暗']]));
+    if (p.fade) move.push(sl(p.fade === '呼吸' ? '一轮 秒' : '用时 秒', 'per', .3, 10, .1), sl('最淡时 %', 'low', 0, 90, 5, '', pct, x => x / 100));
+    if ('mat' in FXE.BG0) { mat.push(pick('质感', 'mat', [['', '原来的'], ['哑光', '哑光：细颗粒，不反光'], ['金属', '金属：拉丝，图案像刻上去的'], ['玻璃', '玻璃：透亮，边上有高光']])); if (p.mat) mat.push(sl('质感强弱 %', 'matk', 0, 200, 5, '质感有多明显，100 是标准', pct, x => x / 100)); }
     if (!K.gray) { const col = EDITOR.typed(h('input', {type: 'color', value: p.col || PG().ac, 'aria-label': '图案颜色'}), v => { bgEdit(id, q => { q.col = v; }, 'col'); }); col.onchange = redo; out.push(h('div', {className: 'f2'}, '图案颜色', h('div', {className: 'line', style: 'margin:0'}, col, h('span', {textContent: p.col ? '自己选的' : '跟着配色'}), p.col ? btn('跟着配色', () => { bgEdit(id, q => { q.col = ''; }); redo(); }) : null))); }
+    const on = ks => ks.some(k => k in (g.o.bgp || {})); out.push(fold('动态', move, on(['speed', 'dir', 'flow', 'fade', 'per', 'low'])), fold('质感', mat, on(['mat', 'matk'])));
     const others = FXE.bgIds().filter(k => k !== id && FXE.get(k));
-    out.push(acts(btn('换一种', () => swap(i, 'bg')), btn('看效果', () => { const [a, b] = FXE.bgSpan(id, now().start + .01); P().play(a, Math.min(b, a + 8, D.DUR - .05)); }), btn('恢复默认', () => { bgEdit(id, (q, e) => { for (const k in q) q[k] = FXE.BG0[k]; delete e.o.font; delete e.o.s; }); redo(); }), ask),
-      others.length ? acts(btn(`全片底图都用这套（${others.length + 1} 处）`, () => { const o1 = JSON.stringify(g.o); EDITOR.change(d => { for (const k of others) { const s = k.split('/')[0], base = JSON.parse(JSON.stringify(FXE.origin(s))), l = d.fx[s] || base, e = l.find(x => x.id === k); if (!e) continue; e.n = g.n; e.o = JSON.parse(o1); if (eq(l, FXE.origin(s))) delete d.fx[s]; else d.fx[s] = l; } }); MARKS.toast('全片底图都换成这一套了，按撤销可以退回', '', null, 3500); })) : null,
+    out.push(acts(btn('换一种', () => swap(i, 'bg')), btn('看效果', () => { const [a, b] = FXE.bgSpan(id, now().start + .01); demo(a, Math.min(b, a + 8, D.DUR - .05)); }), btn('恢复默认', () => { bgEdit(id, (q, e) => { for (const k in q) q[k] = FXE.BG0[k]; delete e.o.font; delete e.o.s; }); redo(); }), ask),
+      others.length ? acts(btn(`全片底图都用这套（${others.length + 1} 处）`, () => { const g = FXE.get(id), o1 = JSON.stringify(g.o); EDITOR.change(d => { for (const k of others) { const s = k.split('/')[0], base = JSON.parse(JSON.stringify(FXE.origin(s))), l = d.fx[s] || base, e = l.find(x => x.id === k); if (!e) continue; e.n = g.n; e.o = JSON.parse(o1); if (eq(l, FXE.origin(s))) delete d.fx[s]; else d.fx[s] = l; } }); MARKS.toast('全片底图都换成这一套了，按撤销可以退回', '', null, 3500); })) : null,
       h('p', {className: 'note', textContent: (L.length > 1 ? `第 ${L.join('、')} 镜用的是同一张底图，会一起变。` : '') + '只改底图，上面的字和素材不受影响。'}));
     return out;
   }
@@ -152,18 +162,18 @@ window.PICK = (() => {
     out.push(acts(btn('换一种', () => swap(i, e.k, e.id ? nth(i, e.k, e.id) : FXE.list(i).filter(x => x.k === e.k).findIndex(x => !x.id && eq(x.o, e.o) && x.n === e.n))), btn('看效果', () => replay(q)), btn('去掉', () => { edit(q, (k, l) => l.splice(l.indexOf(k), 1)); TL.select(null); redo(); }), ask), d.why ? h('p', {className: 'note', textContent: d.why}) : h('p', {className: 'note', textContent: '在时间轴上拖动它，会自动对准念到的字' + (d.len ? '；拖右边改' + (e.k === 'text' ? '快慢。' : '时长。') : '。')}));
     return out;
   }
-  const replay = q => { const v = find(o.idOf(q)) || q; setTimeout(() => P().play(Math.max(0, v.a - .6), Math.min(D.DUR - .05, Math.max(v.b + .8, v.a + 1.5))), 200); };
+  const replay = q => { const v = find(o.idOf(q)) || q; setTimeout(() => demo(Math.max(0, v.a - .6), Math.min(D.DUR - .05, Math.max(v.b + .8, v.a + 1.5))), 200); };
   function textInput(q, i) {
     const cur = () => ED.doc.texts[q.text] ?? q.text, ot = q.shots.filter(x => x !== i), inp = EDITOR.typed(h('input', {type: 'text', className: 'big', value: cur(), maxLength: 60, 'aria-label': '画面文字', onblur: () => { inp.value = cur(); }}), v => EDITOR.change(d => { if (!v.trim() || v === q.text) delete d.texts[q.text]; else d.texts[q.text] = v; }, 'tx' + q.text));
     return [inp, h('p', {className: 'note', textContent: (ot.length ? `第 ${ot.join('、')} 镜也有这句，会一起变。` : '') + '清空就恢复原文“' + q.text + '”。'})];
   }
   // 发光：get 拿现在的，put 存改动。tag 相同的连续拖动算一步，撤销一次退回去
   function glowBox(get, put) {
-    if (typeof FX_GLOW === 'undefined') return []; const g = {...FX_GLOW0, ...get()}, redo = () => EDITOR.render(), pct = x => Math.round(x * 100);
+    if (typeof FX_GLOW === 'undefined') return []; const g = {...FX_GLOW0, ...get()}, redo = () => EDITOR.render();
     const pick = (name, key, L) => h('label', {className: 'f2'}, name, h('select', {'aria-label': name, onchange: e => { put({[key]: e.target.value}); redo(); }}, ...L.map(([v, t]) => h('option', {value: v, textContent: t, selected: v === g[key]}))));
     const out = [pick('发光', 'way', [['', '不发光'], ...Object.entries(FX_GLOW).map(([n, u]) => [n, `${n}：${u}`])])]; if (!g.way) return out;
     const col = EDITOR.typed(h('input', {type: 'color', value: g.col || PG().pop, 'aria-label': '光的颜色'}), v => put({col: v}, 'c')); col.onchange = redo;
-    return [...out, slide('多亮 %', 10, 200, 5, pct(g.k), '100 是标准', v => put({k: v / 100}, 'k')), slide('光照多远 %', 30, 250, 5, pct(g.r), '100 是标准', v => put({r: v / 100}, 'r')), pick('怎么亮', 'move', Object.entries(FX_GLOW_MOVE).map(([n, u]) => [n, `${n}：${u}`])),
+    return [...out, slide('多亮 %', 10, 200, 5, fxGlowPc('k', g.k), '100 是标准', v => put({k: fxGlowV('k', v)}, 'k')), slide('光照多远 %', 20, 200, 5, fxGlowPc('r', g.r), '100 是标准', v => put({r: fxGlowV('r', v)}, 'r')), pick('怎么亮', 'move', Object.entries(FX_GLOW_MOVE).map(([n, u]) => [n, `${n}：${u}`])),
       h('div', {className: 'f2'}, '光的颜色', h('div', {className: 'line', style: 'margin:0'}, col, h('span', {textContent: g.col ? '自己选的' : '自动：深底跟字色，浅底用重点色'}), g.col ? btn('恢复自动', () => { put({col: ''}); redo(); }) : null))];
   }
   const fxGlowBox = q => glowBox(() => (info(q).o || {}).glow, (x, tag) => edit(q, k => { const n = fxGlowSet(k.o.glow, x); if (n) k.o.glow = n; else delete k.o.glow; }, tag && 'glow' + tag + o.idOf(q)));

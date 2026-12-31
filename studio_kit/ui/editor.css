@@ -122,3 +122,4 @@ h3 small { font-weight: 400; color: var(--dim); } .bad { color: var(--bad); } .c
 #panel .line > label { min-width: 0; max-width: 100%; }
 #panel .line > label > select { max-width: 100%; }
 .addfx { width: 100%; margin: 12px 0 10px; }
+.fold { border-top: 1px solid var(--line); margin-top: 10px; padding-top: 8px; } .fold summary { cursor: pointer; font-weight: 500; padding: 3px 0; } .fold summary small { margin-left: 8px; font-size: 12px; font-weight: 400; color: var(--hi); } .fold[open] summary { margin-bottom: 4px; }

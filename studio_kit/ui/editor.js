@@ -34,7 +34,7 @@ window.EDITOR = (() => {
     const before = body(copy(ED.doc)), next = copy(ED.doc); fn(next); if (JSON.stringify(body(next)) === JSON.stringify(before)) return;
     const n = Date.now(); if (!(tag && last.tag === tag && (tag.startsWith('drag') || n - last.at < 1500))) { undo.push(before); if (undo.length > 200) undo.shift(); } last = {tag, at: n}; redo = []; setDoc(next); touched();
   };
-  function touched() { dirty = true; state('正在保存', 'busy'); clearTimeout(timer); if (!blocked) timer = setTimeout(save, 600); chrome(); }
+  function touched() { dirty = true; clearTimeout(timer); if (!blocked) { state('正在保存', 'busy'); timer = setTimeout(save, 600); } chrome(); }      // 等着选“留哪个”时，提示和按钮一直留着
   const pushUndo = o.pushUndo = x => { undo.push(x); if (undo.length > 200) undo.shift(); last = {}; redo = []; chrome(); };
   o.quiet = fn => { const n = undo.length, r = redo; change(fn); undo.length = Math.min(n, undo.length); redo = r; last = {}; chrome(); };      // 发给 AI、接单这类状态变化不占撤销步数
   function step(from, to) { if (!from.length) return; const top = from[from.length - 1]; if (top.bgm) { from.pop(); to.push({bgm: BGMP.order()}); o.show('bgm'); BGMP.set(top.bgm); return chrome(); } to.push(body(copy(ED.doc))); last = {}; const d = from.pop(); d.markers = d.markers.map(m => { const c = ED.doc.markers.find(q => q.id === m.id); if (!c || (c.statusAt || 0) <= (m.statusAt || 0)) return m; const n = {...m}; for (const k of ['status', 'statusAt', 'note', 'reply', 'done', 'doneAt']) if (c[k] === undefined) delete n[k]; else n[k] = c[k]; return n; }); setDoc(d, true);   // 撤销只退你的修改，不退 负责 AI 的处理进度
@@ -46,10 +46,10 @@ window.EDITOR = (() => {
   })()); }
   const flush = o.flush = async () => { for (let i = 0; i < 5 && dirty && !blocked; i++) await save(); if (dirty) throw new Error('修改还没存上，先看左上角的提示'); };
   async function conflict() {
-    const d = await api('state'); await ED.reload(); const mine = body(copy(ED.doc)), r = merge3(synced, mine, body(copy(d)));
-    const go = (doc, send) => { if (blocked) { undo.push(mine); redo = []; } blocked = false; ED.doc.rev = d.rev; synced = body(copy(d)); seen = ''; setDoc(copy(doc), true); dirty = send; o.render(); if (send) { state('正在保存', 'busy'); timer = setTimeout(save, 50); } else { state('已保存'); remix(); } };
+    const d = await api('state'); await ED.reload(); const now = () => body(copy(ED.doc)), theirs = () => body(copy(d)), r = merge3(synced, now(), theirs());
+    const go = (doc, send) => { if (blocked) { undo.push(now()); redo = []; } blocked = false; ED.doc.rev = d.rev; synced = theirs(); seen = ''; setDoc(copy(doc), true); dirty = send; o.render(); if (send) { state('正在保存', 'busy'); timer = setTimeout(save, 50); } else { state('已保存'); remix(); } };
     if (!r.clash.length) return go(r.doc, true);
-    blocked = true; state(`${r.clash.join('、')}在另一个窗口也改了，同一处留哪个？`, 'bad', ['留这里的', () => go(r.doc, true)], ['留那边的', () => go(merge3(synced, body(copy(d)), mine).doc, true)]);
+    blocked = true; state(`${r.clash.join('、')}在另一个窗口也改了，同一处留哪个？`, 'bad', ['留这里的', () => go(merge3(synced, now(), theirs()).doc, true)], ['留那边的', () => go(merge3(synced, theirs(), now()).doc, true)]);      // 点的时候再合一次，等待期间改的也留下
   }
   // 底稿（scenes.js / data.js）换了要整页重载才会真的生效：先记住停在哪、右边开着哪页、撤销记录，载入后原样恢复
   let scenesVer = '', nextVer = ''; const KEEP = 'ccdesk-resume:' + location.pathname;
@@ -90,7 +90,7 @@ window.EDITOR = (() => {
   }
   async function remix() {                                   // 声音调整过：服务端重混一条，播放和导出用的是同一条
     if (mixing) return; const now = JSON.stringify(ED.doc.audio); if (now === mixed) return; mixing = true; state('正在混音', 'busy');
-    try { const r = await api('mix'); mixed = now; P().setAudio(r.url); state(dirty ? '正在保存' : '已保存', dirty ? 'busy' : ''); } catch (e) { mixed = now; state('混音失败：' + e.message, 'bad'); } finally { mixing = false; } if (!dirty && JSON.stringify(ED.doc.audio) !== mixed) remix();
+    try { const r = await api('mix'); mixed = now; P().setAudio(r.url); state(dirty ? '正在保存' : '已保存', dirty ? 'busy' : ''); } catch (e) { mixed = now; state('混音失败：' + e.message, 'bad', ['重试', () => { mixed = ''; remix(); }]); } finally { mixing = false; } if (!dirty && JSON.stringify(ED.doc.audio) !== mixed) remix();
   }
   function state(msg, cls = '', ...acts) { const s = $('saved'); s.className = cls; s.replaceChildren(msg, ...acts.map(([t, f]) => h('button', {className: 'mini', textContent: t, onclick: f}))); }
   function chrome() { $('undo').disabled = !undo.length; $('redo').disabled = !redo.length; const n = MARKS.count(); $('tabs').querySelector('[data-k=marks]').replaceChildren('修改单', ...(n ? [h('b', {textContent: n})] : [])); MARKS.link(); LEARN.badge(); o.foot(); }
@@ -99,14 +99,16 @@ window.EDITOR = (() => {
 
   // ───────── 参数：字幕 / 文字 / 颜色 / 声音 ─────────
   const sget = s => ED.doc.subs[ED.subKey(s)] || {}, sset = o.sset = (d, s, k, v, base) => { const key = ED.subKey(s), e = {...d.subs[key]}; if (v === base) delete e[k]; else e[k] = v; if (Object.keys(e).length) d.subs[key] = e; else delete d.subs[key]; };
+  // 要重新显示的字幕和别的撞上了就不放出来：时间重叠会让整份修改都存不上
+  o.subClash = i => { const L = TL.subs(), q = L[i], x = L.find(v => v.i !== i && !v.hide && q.a < v.b - 1e-6 && q.b > v.a + 1e-6); if (x) o.warn(`会和“${x.text}”重叠，先调开时间再显示`); return !!x; };
   let rows = [], textRows = []; const here = h('div', {className: 'here'});
   function subsTab() {
     const st = {...ED.SUBSTYLE, ...ED.doc.subStyle}, sty = (k, v) => change(d => { if (v === ED.SUBSTYLE[k]) delete d.subStyle[k]; else d.subStyle[k] = v; }, 'st' + k);
     const n = (k, lo, hi) => h('input', {type: 'number', min: lo, max: hi, value: st[k], style: 'width:62px', 'aria-label': k === 'size' ? '字幕字号' : '字幕离底边', onchange: e => { const v = Math.round(clamp(+e.target.value || ED.SUBSTYLE[k], lo, hi)); e.target.value = v; sty(k, v); }}); rows = [];
     const items = ED.SUB0.map((s, i) => {
       const e = sget(s), key = ED.subKey(s), times = () => { const x = sget(s); return [x.start ?? s[0], x.end ?? s[3]]; }, row = h('div', {className: 'sub'}), mark = () => { const x = sget(s); row.classList.toggle('off', !!x.hide); row.classList.toggle('edited', Object.keys(x).length > 0); hide.textContent = x.hide ? '显示' : '隐藏'; };
-      const inp = typed(h('input', {type: 'text', value: e.text ?? s[1], maxLength: 60, 'aria-label': `第 ${i + 1} 条字幕`, onfocus: () => { const [a, b] = [times()[0], times()[3]]; if (P().t < a || P().t >= b) P().seekPaused(a + .05); TL.select({type: 'sub', id: i}); }, onblur: () => { inp.value = sget(s).text ?? s[1]; }}), v => { change(d => sset(d, s, 'text', clean(v) || s[1], s[1]), 'sub' + key); mark(); });
-      const hide = h('button', {className: 'mini', onclick: () => { change(d => sset(d, s, 'hide', !sget(s).hide, false)); mark(); }});
+      const inp = typed(h('input', {type: 'text', value: e.text ?? s[1], maxLength: 60, 'aria-label': `第 ${i + 1} 条字幕`, onfocus: () => { const [a, b] = times(); if (P().t < a || P().t >= b) P().seekPaused(a + .05); TL.select({type: 'sub', id: i}); }, onblur: () => { inp.value = sget(s).text ?? s[1]; }}), v => { change(d => sset(d, s, 'text', clean(v) || s[1], s[1]), 'sub' + key); mark(); });
+      const hide = h('button', {className: 'mini', onclick: () => { if (sget(s).hide && o.subClash(i)) return; change(d => sset(d, s, 'hide', !sget(s).hide, false)); mark(); }});
       const tm = (k, j) => h('input', {type: 'number', step: .05, value: e[k] ?? s[j], 'aria-label': k === 'start' ? '开始秒' : '结束秒', onchange: ev => { const v = Math.round(+ev.target.value * 1000) / 1000, [a, b] = times(), A = k === 'start' ? v : a, B = k === 'end' ? v : b, hit = TL.subs().find(q => q.i !== i && !q.hide && A < q.b - 1e-6 && B > q.a + 1e-6); if (!Number.isFinite(v) || A < 0 || A >= B || B > D.DUR || hit) { ev.target.value = times()[k === 'start' ? 0 : 1]; return o.warn(hit ? `会和“${hit.text}”重叠，没有改` : '时间不对，没有改'); } change(d => sset(d, s, k, v, s[j])); mark(); }});
       row.append(h('button', {className: 'mini num', textContent: fmt(times()[0]).slice(1, 7), onclick: () => P().seekPaused(times()[0] + .05)}), inp, hide, h('div', {className: 'times'}, tm('start', 0), '到', tm('end', 3), h('button', {className: 'mini', textContent: '还原', onmousedown: ev => ev.preventDefault(), onclick: () => { change(d => { delete d.subs[key]; }); o.render(); }}))); mark(); rows.push(row); return row;
     });
