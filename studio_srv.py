@@ -41,9 +41,9 @@ UI_FILES = {"editor.css", "editor.js", "timeline.js", "marks.js", "pick.js", "bg
 CORE_FILES = {"engine.js", "common.js", "fx.js", "fxscan.js", "fonts.js", "edits.js", "player.js", "hd.js"}
 SNAPSHOT_FILES = {"scenes.js", "data.js", "sources.js", "assets.js", "audio.json", "project.json", "links.js", "接口.js"}
 
-KEYS = {"rev", "texts", "theme", "paper", "colors", "subs", "subStyle", "markers", "audio", "fx", "base", "colorsLight", "fonts"}
-LAYER = ("texts", "theme", "paper", "colors", "colorsLight", "base", "subs", "subStyle", "audio", "fx", "fonts")
-BLANK = dict(rev=0, texts={}, theme="", paper="", colors={}, subs={}, subStyle={}, markers=[], audio={}, fx={}, base="", colorsLight={}, fonts={})
+KEYS = {"rev", "texts", "theme", "paper", "skin", "colors", "subs", "subStyle", "markers", "audio", "fx", "base", "colorsLight", "fonts"}
+LAYER = ("texts", "theme", "paper", "skin", "colors", "colorsLight", "base", "subs", "subStyle", "audio", "fx", "fonts")
+BLANK = dict(rev=0, texts={}, theme="", paper="", skin="", colors={}, subs={}, subStyle={}, markers=[], audio={}, fx={}, base="", colorsLight={}, fonts={})
 MKEYS = {"id", "t", "end", "x", "y", "w", "h", "shapes", "shot", "text", "color", "files", "shot_img", "done", "reply", "created", "doneAt", "status", "statusAt", "note", "source"}
 STAT_FIELDS = ("status", "statusAt", "note", "reply", "done", "doneAt")
 MARKFILE = re.compile(r"标记/[\w-]{1,80}\.\w{1,5}")
@@ -156,7 +156,7 @@ class ProjectCtx:
         for k in ("texts", "colors", "colorsLight", "subs", "subStyle", "audio", "fx", "fonts"):
             need(isinstance(d[k], dict), f"{k} 格式不对")
         need(all(isinstance(v, str) and 0 < len(v) <= 60 for v in d["texts"].values()), "画面文字要在 1–60 个字以内")
-        need(isinstance(d["theme"], str) and isinstance(d["paper"], str) and len(d["paper"]) <= 20 and d["base"] in ("", "light"), "配色格式不对")
+        need(isinstance(d["theme"], str) and isinstance(d["paper"], str) and len(d["paper"]) <= 20 and isinstance(d["skin"], str) and len(d["skin"]) <= 20 and d["base"] in ("", "light"), "配色格式不对")
         need(all(isinstance(v, str) and re.fullmatch(r"#[0-9a-fA-F]{6}", v) for v in [*d["colors"].values(), *d["colorsLight"].values()]), "颜色要写成 #RRGGBB")
         base_subs = {f"{int(s[0]) if s[0] == int(s[0]) else s[0]}|{s[1]}": s for s in self._subs0(eng)}
         for k, e in d["subs"].items():

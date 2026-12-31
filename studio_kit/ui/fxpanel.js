@@ -18,7 +18,7 @@ window.FXP = (() => {
     try {
       const k = D.shots.indexOf(s), pv = D.shots[k - 1], inside = back > s.start + .8 && back < s.end - .1, prev = pv ? await grab(pv.end - .12) : '', img = await grab(inside ? back : s.start + (s.end - s.start) * .7), list = FXE.list(s.i);
       const fontOf = e => { if (e.k !== 'text') return e; const q = e.id && FONTS.item(e.raw, s.i), f = q ? q.font : (e.o.font || FONTS.base(ED.doc)), {font, ...x} = e.o; return {...e, o: x, font: FONTP.info(f)}; }; const words = []; for (const w of FXE.words(s.i).sort((a, b) => (back >= b.at && back <= b.b) - (back >= a.at && back <= a.b) || b.box[3] - a.box[3]).slice(0, 5)) { await P().settle(w.see); words.push({key: w.key, name: w.name, box: w.box, plate: w.plate, own: w.own, over: w.over, ...FXE.split(s.i, w)}); }      // 高亮直接在这几个花字上演
-      cur.msg = {type: 'fx-open', full: true, cat, nth: Math.max(0, nth), fonts: FONTP.info(FONTS.base(ED.doc)), kinds: FXE.kinds(s.i), hide: FXE.HIDE, pal: PALETTES[ED.doc.theme] ? ED.doc.theme : THEME, ...(typeof PAPER === 'undefined' ? {} : {paper: PAPER}), used: used(s.i),
+      cur.msg = {type: 'fx-open', full: true, cat, nth: Math.max(0, nth), fonts: FONTP.info(FONTS.base(ED.doc)), kinds: FXE.kinds(s.i), hide: FXE.HIDE, pal: PALETTES[ED.doc.theme] ? ED.doc.theme : THEME, ...(typeof PAPER === 'undefined' ? {} : {paper: PAPER}), ...(typeof SKIN === 'undefined' ? {} : {skin: SKIN}), used: used(s.i),
         shot: {no: s.i, line: line(s), text: '', img, prev, words, col: {pop: NIGHT.pop, ink: NIGHT.onPop}, fx: list.map(fontOf), whole: ['in', 'out'].filter(k => !list.some(e => e.id && e.k === k))}}; send();
     } catch (e) { dlg.close(); EDITOR.warn('取画面失败：' + e.message); } finally { P().seekPaused(back); }
   };

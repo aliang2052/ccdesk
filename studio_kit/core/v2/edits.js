@@ -4,7 +4,7 @@ const ED = (() => {
   const Q = new URLSearchParams(location.search), EXPORT = Q.has('export');
   const SUB0 = D.subs.map(s => [...s]), subKey = s => `${s[0]}|${s[1]}`;
   const SUBSTYLE = {size: 60, bottom: 92, show: true, box: 'auto'};      // box：字幕黑底，auto = 浅底时加
-  const blank = () => ({rev: 0, texts: {}, theme: '', paper: '', colors: {}, subs: {}, subStyle: {}, markers: [], audio: {}, fx: {}, base: '', colorsLight: {}, fonts: {}});
+  const blank = () => ({rev: 0, texts: {}, theme: '', paper: '', skin: '', colors: {}, subs: {}, subStyle: {}, markers: [], audio: {}, fx: {}, base: '', colorsLight: {}, fonts: {}});
   let doc = blank(), src = '', list = [];
   const o = {EXPORT, SUB0, subKey, SUBSTYLE, blank, subStyle: {...SUBSTYLE}, get doc() { return doc; }, get list() { return list; }};
   // 一套配色在深底 / 浅底时的实际颜色。浅底：底、卡片、字、辅色、重点色都换成这套自带的浅底版；色块上的字按对比度挑深或浅
@@ -14,7 +14,7 @@ const ED = (() => {
   };
   // 把一份修改应用到画面：配色 → 画面文字（重新执行 scenes.js）→ 字幕
   o.apply = d => {
-    doc = {...blank(), ...d}; FONTS.set(doc); setPaper(PAPERS[doc.paper] ? doc.paper : PAPER0);
+    doc = {...blank(), ...d}; FONTS.set(doc); setPaper(PAPERS[doc.paper] ? doc.paper : PAPER0); setSkin(SKINS[doc.skin] ? doc.skin : SKIN0);
     NIGHT = {...o.pal(doc.theme, false), ...doc.colors}; PAL = doc.base === 'light' ? {...o.pal(doc.theme, true), ...doc.colorsLight} : NIGHT;      // 深底、浅底各记各的单独调整
     o.subStyle = {...SUBSTYLE, ...doc.subStyle};
     new Function(src + '\n//# sourceURL=scenes.js')();

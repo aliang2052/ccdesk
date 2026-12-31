@@ -120,6 +120,12 @@ class CoreTest(unittest.TestCase):
             g.wait_for_timeout(1500)
             self.assertEqual(json.loads((new_root / "工程" / "edits.json").read_text(encoding="utf-8")).get("paper"), paper)
             self.assertEqual(g.evaluate("PAPER"), paper)
+            g.evaluate("EDITOR.change(d => { d.skin = '软浮雕'; })")
+            g.wait_for_timeout(1500)
+            self.assertEqual(json.loads((new_root / "工程" / "edits.json").read_text(encoding="utf-8")).get("skin"), "软浮雕")
+            g.reload()
+            g.wait_for_function("window.READY || window.LOAD_ERROR", timeout=40000)
+            self.assertEqual(g.evaluate("[SKIN, PAPER]"), ["软浮雕", paper])
             g.evaluate("renderAt(2.5)")
             if os.environ.get("SHOT"):
                 g.screenshot(path=os.environ["SHOT"])

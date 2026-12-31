@@ -25,7 +25,7 @@ const FXE = (() => {
     if (g.o.zoom !== undefined && !x.over) p.zoom = g.o.zoom; if (g.o.dim !== undefined) p.dim = g.s.d.dim && x.dim !== undefined ? g.o.dim * x.dim / g.s.d.dim : g.o.dim;
     return g.n === '涂抹' && pic ? smear(c, t, a, b, draw, col, r) : popHL(c, t, a, b, draw, col, r, p);
   };
-  const smear = (c, t, a, b, draw, col, [x, y, w, h]) => { if (t <= a || t >= b + .3) return false; draw(c); c.save(); c.globalCompositeOperation = 'multiply'; c.globalAlpha = 1 - clamp((t - b) / .3); c.fillStyle = col; c.fillRect(x, y, w * ease.io(clamp((t - a) / .45)), h); c.restore(); return true; };   // 画面里的字没法单独改色，只刷一道
+  const smear = (c, t, a, b, draw, col, [x, y, w, h]) => { if (t <= a || t >= b + .3) return false; draw(c); c.save(); c.globalCompositeOperation = 'multiply'; c.globalAlpha = .62 * (1 - clamp((t - b) / .3)); c.fillStyle = col; c.fillRect(x, y, w * ease.io(clamp((t - a) / .45)), h); c.restore(); return true; };   // 画面里的字没法单独改色，只刷一道
   // ───────── 底图：没调过参数的照动效库原样画；调过的（o.bgp、o.font）多走一层 ─────────
   const D8 = {左: [-1, 0], 右: [1, 0], 上: [0, -1], 下: [0, 1], 左上: [-.7071, -.7071], 右上: [.7071, -.7071], 左下: [-.7071, .7071], 右下: [.7071, .7071]}, ALL8 = Object.keys(D8);
   o.BG0 = {speed: 1, dir: '', flow: 60, size: 1, deep: 1, fade: '', per: 2, low: 0, y: 0, col: '', mat: '', matk: 1};
