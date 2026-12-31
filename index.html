@@ -709,9 +709,52 @@ textarea{display:block;width:100%;border:0;background:none;color:inherit;font:15
 #pop.mpick .mprow.on{background:var(--sel)}
 .mprow .mpn{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.mprow .mpl{color:var(--mid);flex:none}.mprow svg{width:14px;height:14px;flex:none;color:var(--mid)}.mprow .mpend{margin-left:auto;display:flex;align-items:center;gap:4px}.mprow .mptick{color:var(--ink)}#pop.mpick .mprow:focus{outline:none}#pop.mpick .mplev:hover,#pop.mpick .mplev:focus{background:var(--sel)}
 
-@container chat (max-width:560px){#keys{gap:4px!important}#skillgo,#squeeze{font-size:0!important;gap:0!important}#model{max-width:170px}#send{margin-left:auto}}
-@container chat (max-width:640px){#keys{flex-wrap:wrap}#hint{flex-basis:100%;order:9}#keys .btn{padding:0 11px}#squeeze{margin-right:auto}#squeeze[hidden]~#freshterm:not([hidden]),#squeeze[hidden]~#freshterm[hidden]+#send{margin-left:auto}}
-#keys:has(#sendNow:not([hidden])){flex-wrap:wrap}
+/* 按输入框实际宽度排布，兼容右侧终端和文档面板。 */
+#saycard{container:composer/inline-size}
+#composeTools{display:flex;align-items:center;gap:inherit;min-width:0}
+#composeTools .ic{flex:none}
+#keys>.btn,#keys>.text{flex:none}
+@media(min-width:761px){
+  #keys{column-gap:6px;row-gap:3px}
+  #hint{padding-inline:3px}
+  #hint:empty{padding:0}
+  @container composer (max-width:760px){
+    #keys{column-gap:4px}
+    #keys .btn{padding:0 11px}
+    #keys #model{max-width:165px}
+    #keys .ic.named{padding-inline:5px}
+  }
+  @container composer (min-width:601px) and (max-width:700px){
+    #keys:has(#sendNow:not([hidden])) .ic.named{font-size:0;gap:0}
+    #keys:has(#sendNow:not([hidden])) #model{max-width:128px}
+  }
+  @container composer (max-width:600px){
+    #keys:has(#sendNow:not([hidden])){flex-wrap:wrap}
+    #keys:has(#sendNow:not([hidden])) #composeTools{flex:0 0 100%}
+    #keys:has(#sendNow:not([hidden])) #squeeze{margin-left:auto}
+  }
+  @container composer (max-width:520px){
+    #keys:not(:has(#sendNow:not([hidden]))) .ic.named{font-size:0;gap:0}
+    #keys .btn{padding:0 9px}
+  }
+  @container composer (max-width:420px){
+    #keys .ic.named{font-size:0;gap:0}
+    #keys .btn{font-size:13px;padding:0 7px}
+    #keys .ic{width:28px}
+    #keys #model{padding-inline:4px}
+  }
+  @container composer (max-width:380px){
+    #keys{flex-wrap:wrap}
+    #keys #composeTools{flex:0 0 100%}
+    #keys #squeeze{margin-left:auto}
+    #keys .btn{padding:0 6px}
+  }
+  @container composer (max-width:510px){
+    #keys:has(#show:not([hidden])){flex-wrap:wrap}
+    #keys:has(#show:not([hidden])) #show{order:-1;width:78px;padding:0}
+    #keys:has(#show:not([hidden])) #composeTools{order:-2;flex:0 0 calc(100% - 82px)}
+  }
+}
 #sendNow[hidden]{display:none!important}
 #keys .btn{height:32px}#box[hidden]+#why{padding:4px 0}#why{color:var(--mid);font-size:13px;white-space:pre-wrap;overflow-wrap:anywhere}#why:empty{display:none}#why.err{color:var(--err);padding-bottom:8px}
 #sending{max-width:840px;margin:auto;padding:0 40px;font-size:15px;line-height:1.8}#sending .u{margin:0 0 20px auto;opacity:.65}#sending .u.queued{opacity:.88}#sending:not(:empty){padding-bottom:20px}
@@ -1644,7 +1687,7 @@ main h2.todoh .todo-all{margin-left:auto;font-weight:500;font-size:12.5px}
 <nav id="ticks" aria-label="你的提问"></nav><button id="down" aria-label="到最新" title="到最新" hidden></button><div id="ujump" aria-label="快速定位我的消息" hidden><button id="uprev" type="button" title="定位到上一条我的消息" aria-label="上一条我的消息"></button><button id="unext" type="button" title="定位到下一条我的消息" aria-label="下一条我的消息"></button></div></div>
 <div id="screen" hidden><header><button id="termback" type="button" class="ic" aria-label="返回对话"></button><div id="tabs" role="group" aria-label="开着的终端"></div><span></span><button id="toapp" class="text" hidden></button><div class="seat" role="group" aria-label="终端画面放哪"></div><button id="tall" class="text">放大</button><button id="fold" class="text">收起</button></header><div id="xt"></div><div id="termkeys" role="toolbar" aria-label="终端快捷键"></div></div>
 <div id="say" hidden><div id="where" hidden><select id="dir" aria-label="在哪个目录" title="在哪个目录开始"></select><button id="dirgo" class="text" title="从本机选一个文件夹">浏览…</button></div><div id="askbox" role="group" aria-label="等你确认" hidden></div><div id="editnote" hidden>改好后发送，原来的对话不受影响</div><div id="saycard"><div id="box"><div id="files" class="files"></div><button id="mplus" type="button" aria-label="更多输入操作"></button><textarea id="text" rows="1" aria-label="发给 Claude 的内容" placeholder="接着聊，打 @ 引用别的对话，可以粘贴或拖入图片、文件"></textarea>
-<div id="keys"><button id="model" class="mpbtn" type="button" aria-haspopup="menu"></button><span id="hint"></span><button id="stop" class="text" title="结束这个对话的后台程序，记录会保留">结束</button><button id="show" class="btn">终端画面</button><button id="esc" class="btn" title="和在终端里按 Esc 一样">中断</button><button id="sendNow" type="button" class="btn" title="跳过 CCDesk 排队，直接提交到当前终端" hidden>立即发送</button><button id="freshterm" class="btn" hidden>在终端打开</button><button id="send" class="btn go">发送</button></div></div><div id="newmeta" hidden></div></div><div id="why" role="status"></div></div>
+<div id="keys"><div id="composeTools"><button id="model" class="mpbtn" type="button" aria-haspopup="menu"></button></div><span id="hint"></span><button id="stop" class="text" title="结束这个对话的后台程序，记录会保留">结束</button><button id="show" class="btn">终端画面</button><button id="esc" class="btn" title="和在终端里按 Esc 一样">中断</button><button id="sendNow" type="button" class="btn" title="跳过 CCDesk 排队，直接提交到当前终端" hidden>立即发送</button><button id="freshterm" class="btn" hidden>在终端打开</button><button id="send" class="btn go">发送</button></div></div><div id="newmeta" hidden></div></div><div id="why" role="status"></div></div>
 </section>
 <section id="split" aria-label="分栏显示" hidden><header id="splitbar"></header><div id="splitgrid"></div></section>
 <aside id="note" aria-label="文档"><div id="grip" title="拖动调整宽度，双击还原"></div><div id="notetop"></div><div id="noteauto" hidden></div><div id="notetool" role="toolbar" aria-label="格式工具栏" hidden></div><div id="notebody"></div><div id="notefoot" hidden></div></aside>
