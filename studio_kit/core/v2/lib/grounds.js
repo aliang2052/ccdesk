@@ -5,7 +5,7 @@
 //   用之前 await gndLoad()，图没到时先用纯色顶着。素材在 material/地面/，都是 CC0，来源见 material/素材来源.md
 const GND_MORE = ["雪地", "干裂地", "石板路", "草坡", "水泥墙", "旧木板"];
 const GND = {}, GND_DIR = new URL("material/地面/", document.currentScript.src).href;
-let gndWait; const gndLoad = () => (gndWait = gndWait || Promise.all(Object.entries({ 沙地: "沙地.jpg", 柏油: "柏油.jpg", 相机: "相机.webp", 枝叶: "枝叶.webp", ...Object.fromEntries(GND_MORE.map((k) => [k, k + ".jpg"])) }).map(([k, f]) => new Promise((ok, no) => { const i = new Image(); i.onload = () => { GND[k] = i; ok(); }; i.onerror = () => no(new Error("缺素材 地面/" + f)); i.src = GND_DIR + encodeURIComponent(f); }))));
+let gndWait; const gndLoad = () => (gndWait = gndWait || Promise.all(Object.entries({ 沙地: "沙地.jpg", 柏油: "柏油.jpg", 相机: "相机.webp", 枝叶: "枝叶.webp", 手拿: "../手/拿手机.webp", 手拇指: "../手/拇指.webp", 手点: "../手/点.webp", 手握: "../手/握着.webp", 手握拇指: "../手/握着_拇指.webp", ...Object.fromEntries(GND_MORE.map((k) => [k, k + ".jpg"])) }).map(([k, f]) => new Promise((ok, no) => { const i = new Image(); i.onload = () => { GND[k] = i; ok(); }; i.onerror = () => no(new Error("缺素材 地面/" + f)); i.src = GND_DIR + f.split("/").map(encodeURIComponent).join("/"); }))));
 gndLoad().catch((e) => console.error(e));
 
 // ---------- 地面 ----------
@@ -177,3 +177,63 @@ fdMix("墙上一层层贴", 9.5, "规矩改了一次又一次，现在算数的�
     c.imageSmoothingQuality = "high"; c.drawImage(v, -160, -100, 2240, 1280); c.save(); c.globalCompositeOperation = "soft-light"; c.fillStyle = "rgba(255,206,140,.28)"; c.fillRect(-160, -100, 2240, 1280); c.restore(); });
   gndVig(c, 0.45);
 });
+
+// ---------- 手和手机：点一下、滑一下、双手打游戏（规则 8.7）----------
+//   这三个是写法示例。别的动作（长按、双指放大、扫码、递东西……）照 8.7 重新找图抠图、重新写动作，不拿这几只手硬套；素材怎么做的看 material/手/制作脚本.py
+//   fxMix("手拿手机点一下" 或 "手拿手机滑一下", c, t, { imgs: [图, …], names: [屏幕角上的字, …], at: [每次点或滑的秒, …] })
+//   fxMix("双手握着打游戏", c, t, { imgs: [游戏画面], 键: false 不画摇杆和按键, at: [每次按下去的秒, …], 次: 按几下 })
+//   屏幕里要放视频就传 画: [(c) => 按 1920×1080 画这一帧, …]，替掉 imgs。names 传 false 不写字；cols 换身后圆的颜色
+//   大小按真手机算：机身长 150 毫米画成 1140，1 毫米 = 7.6；手指宽 17–19 毫米，握着的手高 100 毫米。要整个放大缩小就套 fxAt，别单独改手
+const HD = { w: 1140, h: 548, 圆: 78, 边: 18 }, HD_T = (i) => 1.95 + i * 1.6, hdQ = (t) => Math.floor(t * 12 + 1e-4) / 12, hdJ = (t, i) => Math.sin((Math.floor(t * 6) + i) * 12.9) * 0.5, hdE = (v) => ease.outCubic(clamp(v));      // 手一秒 12 格，屏幕里照常播放
+const hdSrc = (o) => o.画 || o.imgs || [o.im.h, o.im.a, o.im.b].filter(Boolean), hdN = (o) => Math.max(2, (o.画 || o.imgs || o.names || [1, 1, 1]).length), hdNames = (o) => (o.names === false ? [] : o.names || ["第一个", "第二个", "第三个"].slice(0, hdN(o))), hdCols = (o) => { const g = PG(); return o.cols || [g.ac, g.pop, mxMix(g.bg, g.fg, 0.72)]; };
+const hdAt = (c, x, y, r, sx, sy, f) => { c.save(); c.translate(x, y); c.rotate(r); c.scale(sx, sy); f(); c.restore(); };
+const hdImg = (c, im, x, y, s, sh) => { if (!im) return; c.save(); if (sh) { const z = Math.abs(c.getTransform().a) || 1; c.shadowColor = "rgba(0,0,0,.42)"; c.shadowBlur = 28 * z; c.shadowOffsetX = 9 * z; c.shadowOffsetY = 18 * z; } c.drawImage(im, x, y, im.width * s, im.height * s); c.restore(); };
+const hdBack = (c) => { const g = PG(); fxFill(c); c.strokeStyle = palA(g.fg, 0.055); c.lineWidth = 2; c.beginPath(); for (let x = 0; x <= W; x += 96) { c.moveTo(x, 0); c.lineTo(x, H); } for (let y = 60; y <= H; y += 96) { c.moveTo(0, y); c.lineTo(W, y); } c.stroke(); };
+const hdDisc = (c, x, y, r, col) => { c.fillStyle = col; c.beginPath(); c.arc(x, y, Math.max(0, r), 0, 7); c.fill(); };
+const hdPut = (c, v, x, y, w, h) => { if (typeof v !== "function") { if (v) fxCover(c, v, x, y, w, h); return; } c.save(); c.beginPath(); c.rect(x, y, w, h); c.clip(); const b = Math.max(w / W, h / H); c.translate(x + (w - W * b) / 2, y + (h - H * b) / 2); c.scale(b, b); v(c); c.restore(); };
+// 机身：中心在 0,0。screen(c, 左, 上, 宽, 高) 画屏幕里的，已经裁好圆角
+const hdPhone = (c, screen) => { const { w, h, 圆: R, 边: e } = HD, z = Math.abs(c.getTransform().a) || 1; c.save(); c.shadowColor = "rgba(0,0,0,.5)"; c.shadowBlur = 44 * z; c.shadowOffsetY = 26 * z; c.fillStyle = "#15191B"; c.beginPath(); c.roundRect(-w / 2, -h / 2, w, h, R); c.fill(); c.restore(); c.strokeStyle = "#5B6468"; c.lineWidth = 4; c.beginPath(); c.roundRect(-w / 2 + 3, -h / 2 + 3, w - 6, h - 6, R - 3); c.stroke();
+  const x = -w / 2 + e, y = -h / 2 + e, sw = w - 2 * e, sh = h - 2 * e; c.save(); c.beginPath(); c.roundRect(x, y, sw, sh, R - e + 1); c.clip(); screen(c, x, y, sw, sh); c.restore(); c.fillStyle = "#15191B"; c.beginPath(); c.roundRect(x + 18, -56, 26, 112, 13); c.fill(); };
+const hdTag = (c, s, u) => { if (!s || u <= 0) return; const z = 62, w = fxW(c, s, z) + 56, x = -HD.w / 2 + 208, y = HD.h / 2 - 138 + 18 * (1 - u); fxA(c, clamp(u * 2), () => { c.fillStyle = "#EFF0E4"; c.beginPath(); c.roundRect(x, y, w, 92, 10); c.fill(); fxT(c, s, x + w / 2, y + 46, z, "#13251E"); }); };
+const hdRing = (c, x, y, u, r = 90) => { if (u <= 0 || u >= 1) return; c.strokeStyle = `rgba(255,255,255,${0.85 * (1 - u)})`; c.lineWidth = 9 * (1 - u) + 2; c.beginPath(); c.arc(x, y, 18 + r * hdE(u), 0, 7); c.stroke(); };
+// 一只手横着拿手机，另一只手从上面伸下来。照片上边和右边是切断的，要一直留在画面外：指尖横向不小于 1210，纵向不大于 425
+const hdOne = (c, t, o, { k, disc, press, screen, tagU, finger, rings }) => { const q = hdQ(t), X = 1010, Y = 440, col = hdCols(o), N = hdNames(o), e = hdE((q - 0.05) / 0.7), hx = -1250 + hdJ(t, 1) * 2, hy = -462 + hdJ(t, 2) * 2;
+  hdBack(c); if (k) hdDisc(c, X + 30, Y, 425, col[(k - 1) % col.length]); hdDisc(c, X + 30, Y, 425 * disc, col[k % col.length]);
+  hdAt(c, X - 900 * (1 - e) + press * 2, Y + 260 * (1 - e) + press * 9, -0.32 * (1 - e) - 0.03 + press * 0.01 + Math.sin(t * 0.9) * 0.004, 1, 1, () => { hdImg(c, GND.手拿, hx, hy, 0.88, 1); hdPhone(c, screen); hdImg(c, GND.手拇指, hx, hy, 0.88, 0); if (N.length) hdTag(c, String(N[k % N.length]), tagU); rings(); });
+  hdAt(c, X + finger[0] + hdJ(t, 3) * 2, Y + finger[1] + hdJ(t, 4) * 2, finger[2], 1, 1, () => hdImg(c, GND.手点, -310, -440, 0.665, 1)); };
+MIX_AT.手拿手机点一下 = (o) => Array.from({ length: hdN(o) - 1 }, (_, i) => ["点第" + (i + 1) + "下", HD_T(i)]);
+fdMix("手拿手机点一下", 6.6, "点一下、切换、打开：在手机上点一下，内容就换成另一个", { 主动作: "食指点下去，手机轻轻一沉，屏幕里的内容划走换成下一个", 镜头: "不动，看手", 图层: "手指在手机后面，拇指压在手机前面，另一只手从上面点下来", 场景: "身后那块圆的颜色跟着换" }, (c, t, o) => {
+  const S = hdSrc(o), n = hdN(o), T = Array.from({ length: n - 1 }, (_, i) => HD_T(i)), k = T.filter((a) => t >= a + 0.04).length, q = hdQ(t), since = k ? t - T[k - 1] - 0.04 : 0, press = T.reduce((m, a) => Math.max(m, t < a ? ease.io(clamp((t - a + 0.1) / 0.1)) : Math.exp(-(t - a) * 9) * Math.cos((t - a) * 16)), 0);
+  let far = 1; T.forEach((a) => { const d = q - a; far = Math.min(far, d < 0 ? 1 - ease.io(clamp((d + 0.42) / 0.36)) : ease.io(clamp((d - 0.1) / 0.4))); }); const out = ease.io(clamp((q - T[T.length - 1] - 0.55) / 0.5)), inn = hdE((q - 1.05) / 0.5);
+  hdOne(c, t, o, { k, press, disc: hdE(k ? since / 0.42 : t / 0.55), tagU: hdE(k ? since / 0.3 : (t - 0.6) / 0.3), finger: [290 + far * 70, -60 - 235 * far - 420 * (1 - inn) - 420 * out, 0.02 - far * 0.04], rings: () => T.forEach((a) => hdRing(c, 290, -52, (t - a) / 0.45)),
+    screen: (c, x, y, w, h) => { if (k) hdPut(c, S[(k - 1) % S.length], x, y, w, h); c.save(); c.translate(k ? w * (1 - hdE(since / 0.36)) : 0, 0); hdPut(c, S[k % S.length], x, y, w, h); c.restore(); } });
+});
+MIX_AT.手拿手机滑一下 = (o) => Array.from({ length: hdN(o) - 1 }, (_, i) => ["滑第" + (i + 1) + "下", HD_T(i)]);
+fdMix("手拿手机滑一下", 6.6, "往后翻、一个接一个看、刷到下一条", { 主动作: "食指按住往左带，画面跟着手指走，松手后自己滑到下一张", 镜头: "不动，看手", 图层: "手指在手机后面，拇指压在手机前面，另一只手从上面伸下来", 场景: "松手那一下，身后那块圆的颜色跟着换" }, (c, t, o) => {
+  // 按住 0.34 秒走 290，内容和手指一样快；松手后走完剩下的。at 对准手指开始带的那一刻
+  const S = hdSrc(o), n = hdN(o), T = Array.from({ length: n - 1 }, (_, i) => HD_T(i)), D = 0.34, L = 290, w0 = HD.w - 2 * HD.边, j = T.filter((a) => t >= a).length, a = T[Math.max(0, j - 1)], u = t - a, go = j ? (u < D ? (L * ease.io(clamp(hdQ(u + 1e-3) / D))) / w0 : L / w0 + (1 - L / w0) * hdE((u - D) / 0.42)) : 0, k = j && u < D ? j - 1 : j, q = hdQ(t);
+  let far = 1, x = 0; T.forEach((b) => { const d = q - b; far = Math.min(far, d < 0 ? 1 - ease.io(clamp((d + 0.4) / 0.34)) : ease.io(clamp((d - D - 0.02) / 0.36))); }); const near = T.reduce((m, b) => (Math.abs(q - b - 0.2) < Math.abs(q - m - 0.2) ? b : m), T[0]), dq = q - near; x = dq < 0 ? 0 : dq < D ? -L * ease.io(clamp(hdQ(dq + 1e-3) / D)) : -L + L * ease.io(clamp((dq - D - 0.05) / 0.45));
+  const out = ease.io(clamp((q - T[T.length - 1] - 0.95) / 0.5)), inn = hdE((q - 1.05) / 0.5), hold = j && u < D + 0.15 ? clamp(u / 0.08) * (1 - clamp((u - D) / 0.15)) : 0;
+  hdOne(c, t, o, { k, press: hold * 0.5, disc: hdE(k ? (u - D) / 0.45 : t / 0.55), tagU: hdE(k ? (u - D) / 0.3 : (t - 0.6) / 0.3), finger: [530 + x, -50 - 245 * far - 420 * (1 - inn) - 420 * out, 0.02 - far * 0.04 + (x / L) * 0.05], rings: () => {},
+    screen: (c, x, y, w, h) => { const i = Math.max(0, j - 1); c.save(); c.translate(-(w + 14) * go, 0); hdPut(c, S[i % S.length], x, y, w, h); if (j) hdPut(c, S[(i + 1) % S.length], x + w + 14, y, w, h); c.restore(); } });
+});
+const hdHits = (o) => o.次 || (o.at && o.at.length) || 4;
+MIX_AT.双手握着打游戏 = (o) => Array.from({ length: hdHits(o) }, (_, i) => ["按第" + (i + 1) + "下", 1.6 + i * 1.05]);
+fdMix("双手握着打游戏", 6.4, "玩游戏、横屏操作、双手上阵、手速快", { 主动作: "左手拇指一直推着摇杆，右手拇指按键，按一下屏幕里炸一下", 镜头: "不动，手机跟着人的劲儿左右歪", 图层: "手掌和其余手指在手机后面，两根拇指压在屏幕上", 场景: "按下去的那一下，身后那块圆鼓一下、换个颜色" }, (c, t, o) => {
+  const S = hdSrc(o), n = hdHits(o), T = Array.from({ length: n }, (_, i) => 1.6 + i * 1.05), k = T.filter((a) => t >= a).length, u = k ? t - T[k - 1] : 9, q = hdQ(t), hit = k ? Math.exp(-u * 8) : 0, col = hdCols(o), X = 960, Y = 440, e = hdE((q - 0.05) / 0.75), z = 0.85;
+  const on = clamp((q - 0.9) / 0.4), wx = (Math.sin(q * 3.1) * 0.7 + Math.sin(q * 5.3 + 1) * 0.3) * on, wy = (Math.cos(q * 2.3) * 0.6 + Math.sin(q * 4.7) * 0.4) * on, A = [-0.11, 0.1, 0, -0.05], tgt = (i) => (i < 0 ? 0 : A[i % A.length]), kq = T.filter((a) => q >= a).length, nx = T[kq], mv = nx === undefined ? 0 : ease.io(clamp((q - nx + 0.4) / 0.32)), ang = tgt(kq - 1) + (tgt(nx === undefined ? kq - 1 : kq) - tgt(kq - 1)) * mv, down = Math.max(hit, nx === undefined ? 0 : ease.io(clamp((q - nx + 0.09) / 0.09)));
+  hdBack(c); if (k) hdDisc(c, X, Y, 425, col[(k - 1) % col.length]); hdDisc(c, X, Y, 425 * (k ? hdE(u / 0.4) : hdE(t / 0.55)) + 26 * hit, col[k % col.length]);
+  // 一侧的手：m = 1 右手，-1 左手（同一张照片翻过来）。手掌根落在机身边上，拇指绕着根部转。r 转多少，dx 伸缩
+  const P = [456, 398], root = [HD.w / 2 + 46, 74], side = (m, f) => hdAt(c, 0, 0, 0, m, 1, () => hdAt(c, root[0], root[1] + (m < 0 ? 8 : 0) + hdJ(t, m + 3) * 2, m < 0 ? 0.035 : 0, 1, 1, f)), tip = (r, dx) => [root[0] + Math.cos(Math.PI + r) * (348 - dx), root[1] + Math.sin(Math.PI + r) * (348 - dx)];
+  const rL = -wy * 0.1, dL = -wx * 16, L0 = tip(0, 0), L1 = tip(rL, dL);
+  hdAt(c, X + wx * 5 + hit * 3, Y + 860 * (1 - e) + hit * 7, 0.14 * (1 - e) - wx * 0.016 + hit * 0.006, 1, 1, () => {
+    side(1, () => hdImg(c, GND.手握, -P[0] * z, -P[1] * z, z, 1)); side(-1, () => hdImg(c, GND.手握, -P[0] * z, -P[1] * z, z, 1));
+    hdPhone(c, (c, x, y, w, h) => { const b = 1.06 + 0.035 * hit; c.save(); c.translate(-wx * 14 + Math.sin(u * 60) * 9 * hit, -wy * 8 + Math.cos(u * 47) * 7 * hit); c.scale(b, b); hdPut(c, S[0], x, y, w, h); c.restore(); if (hit > 0.02) { c.fillStyle = `rgba(255,255,255,${0.3 * hit * hit})`; c.fillRect(x, y, w, h); }
+      if (o.键 !== false) { c.fillStyle = "rgba(10,14,18,.34)"; c.strokeStyle = "rgba(255,255,255,.6)"; c.lineWidth = 4; const pad = (x, y, r) => { c.beginPath(); c.arc(x, y, r, 0, 7); c.fill(); c.stroke(); }; pad(-L0[0] - 18, L0[1], 112); [-0.11, 0.1].forEach((r) => { const p = tip(r * 2.4, 0); pad(p[0], p[1], 50); }); const p = tip(0, -70); pad(p[0], p[1], 62); }
+      if (k) { const p = tip(tgt(k - 1), 26); hdRing(c, p[0], p[1], u / 0.45, 130); } });
+    side(1, () => hdAt(c, 0, 0, ang, 1, 1, () => hdImg(c, GND.手握拇指, -P[0] * z - 10 * down, -P[1] * z + 3 * down, z * (1 - 0.012 * down), 0))); side(-1, () => hdAt(c, 0, 0, rL, 1, 1, () => hdImg(c, GND.手握拇指, -P[0] * z + dL, -P[1] * z, z, 0)));
+    const N = o.names ? [].concat(o.names) : []; if (N.length) { const s = String(N[Math.min(k, N.length - 1)]); fxA(c, clamp((t - 0.6) / 0.3), () => { fxT(c, s, 0, -HD.h / 2 + 88, 62, "#FFFFFF"); }); }
+  });
+});
+MIX.手拿手机点一下.len = MIX.手拿手机滑一下.len = (o) => HD_T(hdN(o) - 2) + 3.05;
+MIX.双手握着打游戏.len = (o) => 1.6 + (hdHits(o) - 1) * 1.05 + 1.65;
