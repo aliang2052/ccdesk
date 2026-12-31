@@ -338,8 +338,8 @@ class FlowTest(unittest.TestCase):
         cmd = f"storyboard {pid}"
         self.assertIn(cmd, studio.kickoff_text(pid))
         subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "color=c=orange:s=640x360", "-frames:v", "1", str(d / "图.png")], check=True)
-        J = {"shots": [{"no": 1, "dur": 3, "kind": "still", "type": "素材", "line": "你好", "desc": "橙色", "notext": "测试", "media": {"src": "../图.png"}},
-                       {"no": 2, "dur": 2, "kind": "clip", "type": "素材", "line": "再见", "desc": "成片截图", "notext": "测试", "media": {"film": 1.0}}]}
+        J = {"shots": [{"no": 1, "dur": 3, "kind": "still", "type": "素材", "line": "你好", "desc": "橙色", "need": "长什么样", "give": "放原图", "media": {"src": "../图.png"}},
+                       {"no": 2, "dur": 2, "kind": "clip", "type": "素材", "line": "再见", "desc": "成片截图", "need": "长什么样", "give": "放原图", "media": {"film": 1.0}}]}
         (eng / "分镜.json").write_text(json.dumps(J, ensure_ascii=False), encoding="utf-8")
         for n in (1, 2):
             f = studio_cli.make_board(pid, eng / "分镜.json")

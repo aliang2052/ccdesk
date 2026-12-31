@@ -15,15 +15,19 @@ media 默认只用前两种静态图；后两种会动的，要在最外层写 "
   {"in": "侧滑减速", "out": "合拢成线", "cut": "圆形扩散", "text": "贴片标题", "cloud": "...", "data": "...", "bg": "细网格"}   多个就写成数组
   "bg"、"link" 同理；"hl" 是重点高亮的做法（web/highlight.js）
 "own"：专门为这一镜做的设计，至少两层：动作、情绪（缓动和停顿）、质感、衔接；动效镜头 fx 和 own 至少写一个，否则不出表
+"need"：观众听完这句还缺什么；"give"：这一镜的画面补了什么。除了真人、成片原声，每镜都要写，先写这两项再想画面和字（规则零章）
+"text"：大字。默认不写；写了就要在 "more" 里写它比口播多说了什么。全片 5 分钟以内最多 4 处（相邻几镜算 1 处），更长的每多 1 分钟加 1 处
+"same"：大字和口播一样、但确实要放的原因，如“重音空镜，用户定的”；写了它就不用写 more
+"label"：贴着东西的小标注，只写“这是谁、这是什么”，不算大字、不限次数
 "shape"：这一镜的主要造型或版式，如 "三卡并排"、"天平"、"流程线"，可写数组；同名的全片最多出 2 次（相邻算 1 次）
-"notext"：这一镜故意不放花字的原因，如“素材自己够猛”；不是真人镜头又没花字时必须写
+"reuse"：有意让老画面、老造型再出现的原因，如“同一张图只改一处”；写了就不计入 shape、chart 的次数
 "chart"：true / false，柱状、条形、推子这类图形镜头；不写就按画面说明里的字判断
 "fxo"：调过的参数，如 {"in/侧滑减速": {"dur": 0.6, "ease": "outExpo", "word": "运镜"}}，一般由网页里“换动效”产生，不用手写
 "palette"（写在最外层）：这期的配色 A–J，换动效的面板按它上色
 只查重、不出表：python3 make_storyboard.py --check storyboard.json
 把用户在网页里换的动效写回分镜：python3 make_storyboard.py --apply 意见.txt storyboard.json 新的.json   （意见.txt = 用户发回来的整段文字）
 "kind": "motion" = 有动画 / 动效，"clip" = 素材片段，"still" = 静态。相对路径按 json 所在文件夹算。"""
-import asyncio, base64, json, os, re, subprocess, sys, tempfile
+import asyncio, base64, json, math, os, re, subprocess, sys, tempfile
 from concurrent.futures import ThreadPoolExecutor
 
 HERE = os.path.dirname(os.path.abspath(__file__)); WEB = os.environ.get("JIANJI_WEB") or os.path.normpath(f"{HERE}/../../web")      # 动效库在剪辑规则文件夹里，由 studio_cli.py storyboard 传进来
@@ -148,13 +152,18 @@ def check_plain(shots):
     if sh: out.append(f"镜 {no(sh)}：短于 1.5 秒，合并或加长（规则 7.1）")
     shp = {}
     for i, s in enumerate(shots):
-        for n in [s["shape"]] if isinstance(s.get("shape"), str) else s.get("shape") or []: shp.setdefault(n, []).append(i)
+        for n in [] if s.get("reuse") else [s["shape"]] if isinstance(s.get("shape"), str) else s.get("shape") or []: shp.setdefault(n, []).append(i)
     for n, ix in shp.items():
-        if len(groups(ix)) > 2: out.append(f"镜 {no([shots[i] for i in ix])}：造型“{n}”出了 {len(groups(ix))} 次，全片最多 2 次，换个样子")
-    ch = [s for s in shots if (s["chart"] if "chart" in s else CHART.search(s.get("desc", "")))]
+        if len(groups(ix)) > 2: out.append(f"镜 {no([shots[i] for i in ix])}：造型“{n}”出了 {len(groups(ix))} 次，全片最多 2 次，换个样子；有意让它回来的写 reuse 说明原因")
+    ch = [s for s in shots if not s.get("reuse") and (s["chart"] if "chart" in s else CHART.search(s.get("desc", "")))]
     if len(ch) > 2: out.append(f"镜 {no(ch)}：柱子、推子这类图形出了 {len(ch)} 次，全片最多 2 次，而且两次长得要明显不同；其余改用真实画面、实物")
-    nt = [s for s in shots if s.get("type") not in ("真人", "成片") and not (s.get("text") or "").strip() and not s.get("notext")]
-    if nt: out.append(f"镜 {no(nt)}：没有花字也没写原因。关掉声音看不懂的补上关键词大字或名字；故意不放的写 notext")
+    has = lambda s, k: bool(str(s.get(k) or "").strip())
+    nd = [s for s in shots if s.get("type") not in ("真人", "成片") and not (has(s, "need") and has(s, "give"))]
+    if nd: out.append(f"镜 {no(nd)}：先写“听完还缺什么”（need）和“画面补了什么”（give），再定画面和字（规则零章）")
+    big = [i for i, s in enumerate(shots) if has(s, "text")]; mo = [shots[i] for i in big if not has(shots[i], "more") and not has(shots[i], "same")]
+    if mo: out.append(f"镜 {no(mo)}：大字没写比口播多说了什么（more）。说不出来就去掉；只是名字、规格的改成小标注 label；确实要和口播一样的写 same 说明原因")
+    mins = sum(s["dur"] for s in shots) / 60; top = 4 + max(0, math.ceil(mins - 5)); g = len(groups(big)) if big else 0
+    if g > top: out.append(f"大字出了 {g} 处（镜 {no([shots[i] for i in big])}），这条片子最多 {top} 处，留最要紧的，其余交给画面或改成小标注")
     return out
 
 

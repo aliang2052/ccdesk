@@ -75,7 +75,7 @@ const FXE = (() => {
     for (const e of added(s)) {
       if (['in', 'out', 'cut'].includes(e.k)) continue; const q = e.o || {}, h = o.hit(s.i, q.word), u = t - Math.max(s.start, h === null ? s.start + (e.k === 'hl' ? .8 : .3) : h - (e.k === 'hl' ? 0 : .25)), a = 1 - sm(clamp((t - s.end + .3) / .3)); if (u <= 0 || a <= 0) continue;
       const veil = (v, k = clamp(u / .35)) => { c.save(); c.fillStyle = `rgba(6,8,12,${v * k * a})`; c.fillRect(0, 0, W, H); c.restore(); }, put = L => { c.save(); c.globalAlpha *= a; L(c); c.restore(); };
-      if (e.k === 'text') { const L = layer('ov', g => FONTS.use(q.font, () => FX.text[e.n](g, q.s, {sub: '', gap: 620, ...q}, u))); c.save(); c.shadowColor = PAL.day ? 'transparent' : 'rgba(0,0,0,.85)'; c.shadowBlur = 18; c.shadowOffsetX = 4; c.shadowOffsetY = 6; put(L); c.restore(); }
+      if (e.k === 'text') { const L = layer('ov', g => FONTS.use(q.font, () => FX.text[e.n](g, q.s, {sub: '', gap: 620, ...(e.n === '句中开窗' ? {draw: k => k.drawImage(c.canvas, 0, 0, W, H)} : {}), ...q}, u))); c.save(); c.shadowColor = PAL.day ? 'transparent' : 'rgba(0,0,0,.85)'; c.shadowBlur = 18; c.shadowOffsetX = 4; c.shadowOffsetY = 6; put(L); c.restore(); }
       else if (e.k === 'cloud') { veil(.68); onVid(() => put(layer('ov', g => FX.cloud[e.n](g, q.ws, {x: W / 2, y: H / 2 - 20, T: 1.8, ...q}, u)))); }
       else if (e.k === 'data') { veil(.78); onVid(() => put(layer('ov', g => FX.data[e.n](g, q.rows, {x: 200, y: 110, w: 1520, h: 780, ...q}, u)))); }
       else if (e.k === 'link') { veil(.55); onVid(() => put(layer('ov', g => fxLink(e.n, g, u, 0, {...q, T: q.dur})))); }
