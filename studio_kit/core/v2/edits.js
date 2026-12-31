@@ -22,8 +22,8 @@ const ED = (() => {
   };
   const SNAP = Q.get('snap') ? '?snap=' + encodeURIComponent(Q.get('snap')) : '';      // 导出时读冻结的那一份
   const get = async u => { const r = await fetch(u, {cache: 'no-store'}); if (!r.ok) throw new Error(`${u} 读取失败（${r.status}）`); return r; };
-  // 镜头里用到真材质、实拍地面才读那几十兆素材（素材在规则文件夹里）。读不到：导出报错，预览照常打开并提醒
-  const matReady = async s => { const L = []; if (/\b(fxReal|fxSet|fxMove|fxWalk|fxScene|MatLabel)\b/.test(s)) L.push(matLoad()); if (/\b(fxShot|fxMix|fxWalk|fxScene|GND)\b/.test(s)) L.push(gndLoad()); try { await Promise.all(L); } catch (e) { if (EXPORT) throw new Error('真材质素材读不出来：' + e.message); console.warn('真材质素材读不出来', e); } };
+  // 镜头里用到真材质、实拍地面、老电视才读那几十兆素材（素材在规则文件夹里）。读不到：导出报错，预览照常打开并提醒
+  const matReady = async s => { const L = []; if (/\b(fxReal|fxSet|fxMove|fxWalk|fxScene|MatLabel)\b/.test(s)) L.push(matLoad()); if (/\b(fxShot|fxMix|fxWalk|fxScene|GND)\b/.test(s)) L.push(gndLoad()); if (/\b(fxScr|scrCut|FXSCR)\b/.test(s)) L.push(scrLoad('lib/screens/')); try { await Promise.all(L); } catch (e) { if (EXPORT) throw new Error('真材质素材读不出来：' + e.message); console.warn('真材质素材读不出来', e); } };
   o.reload = async () => { src = await (await get('scenes.js' + SNAP)).text(); await matReady(src); FONTS.scan(src); FXT.reset(); };      // 镜头代码改了以后重新读
   o.load = async () => {
     await o.reload();

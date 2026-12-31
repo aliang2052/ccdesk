@@ -1,5 +1,5 @@
 // MG 动效组件（规则见 00 文档 5.5）。全部只依赖 t，可任意跳帧。放在 engine.js 之后加载。
-// 微动：给抠像人物、产品、道具、背景用；标题、数据、表格、字幕不用。t0 = 入场落定的时刻，之后 0.8 秒内慢慢动起来。
+// 微动：给布局松散的用（单独漂着、前后叠放、错落的图、道具、背景）；并列、对齐的和表格要加就很轻；字幕不用。t0 = 入场落定的时刻，之后 0.8 秒内慢慢动起来。
 //   const [dx, dy, rot] = wiggle(t, 种子, { ax: 4, ay: 8, per: 3, rot: 0, t0 })   每个图层用不同种子；rot 单位是度，只给小道具
 function wiggle(t, seed, o = {}) {
   const { ax = 4, ay = 8, per = 3, rot = 0, t0 = 0 } = o, k = ease.io(clamp((t - t0) / 0.8)), w = (2 * Math.PI) / per;
@@ -28,7 +28,7 @@ function charsUp(ctx, txt, x, y, size, col, t, t0, step = 0.07, font = HUA) {
   ctx.restore();
 }
 // 标签：先弹出小色块，再向右拉开成底板，文字从左往右露出
-function tagIn(ctx, txt, x, y, size, bg, fg, t, t0, font = HUA) {
+function tagIn(ctx, txt, x, y, size, bg, fg, t, t0, font = size < 90 && HUA === DA ? XIAO : HUA) {
   if (t < t0) return; ctx.save(); ctx.font = `${size}px ${font}`; ctx.textBaseline = "middle"; ctx.textAlign = "left";
   const W0 = ctx.measureText(txt).width + size * 0.8, h = size * 1.4, a = ease.outBack(clamp((t - t0) / 0.25)), b = ease.outExpo(clamp((t - t0 - 0.2) / 0.6)), w = lerp(h * 0.3, W0, b);
   ctx.beginPath(); ctx.roundRect(x, y - (h / 2) * a, w, h * a, 12); ctx.fillStyle = bg; ctx.fill(); ctx.clip(); ctx.fillStyle = fg; ctx.fillText(txt, x + size * 0.4 - 40 * (1 - b), y + size * 0.04); ctx.restore();

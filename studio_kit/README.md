@@ -51,6 +51,6 @@ python3 -B studio_cli.py check sample 查口播卡顿 0 14
 
 底图的质感在 `edits.json` 的 `bgp` 里：`mat` 填 `哑光`、`金属` 或 `玻璃`（不填就是原来的样子），`matk` 是强弱，0 到 2，1 是标准。用户在“调整 → 底图”里也能自己调。
 
-引擎按版本锁定：新建项目用 v2，老项目留在 v1，画面不变，不要手改 `coreVersion`。v2 的花字默认猴尊宋体，能用整镜（`fxMix`、`fxShot`）、连着走（`fxWalk`、`fxScene`）、运镜（`fxMove`）、真材质（`fxReal`、`fxSet`），写法看规则文件夹的 `规则/动效清单_自动.md`。镜头代码里写到这些时，素材会自动先读好，不用自己 `await`。要放监视器、笔记本（`fxScr`），在 `project.json` 的 `scripts` 里加 `lib/screen.js`。
+引擎按版本锁定：新建项目用 v2，老项目留在 v1，画面不变，不要手改 `coreVersion`。v2 的花字默认猴尊宋体，能用整镜（`fxMix`、`fxShot`）、连着走（`fxWalk`、`fxScene`）、运镜（`fxMove`）、真材质（`fxReal`、`fxSet`）、老电视和笔记本屏幕（`fxScr`、`scrCut`），写法看规则文件夹的 `规则/动效清单_自动.md`。镜头代码里写到这些时，素材会自动先读好，不用自己 `await`。
 
 老项目按 `take` 返回的 `engineDir` 原地使用。自带引擎和界面按只读处理，主题同步在预览响应中注入。只改任务涉及的项目底稿和素材，保留用户的 `edits.json` 和历史。

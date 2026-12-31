@@ -22,7 +22,7 @@ except ImportError:
 WEB = studio.rules_dir() / "02_代码工程模板" / "web"
 SCENES_V2 = """
 FXE.define({'1/bg': ['细网格', {}], '1/text': ['放大落定', {rate: 1}, {raw: '新引擎'}]});
-VIS[1] = (c, t) => { FXE.bg('1/bg', c, t); FXE.text('1/text', c, TX('新引擎', 1), {x: 960, y: 300}, t, .2); if (t > 1) fxReal('撕纸人名条', c, {text: '林默', name: '林默', x: 500, y: 700}, t - 1); };
+VIS[1] = (c, t) => { FXE.bg('1/bg', c, t); FXE.text('1/text', c, TX('新引擎', 1), {x: 960, y: 300}, t, .2); if (t > 1) fxReal('撕纸人名条', c, {text: '林默', name: '林默', x: 500, y: 700}, t - 1); if (t > 60) fxScr('几台屏依次亮', c, t - 60, {画: [c => FX.bg.细网格(c)]}); };
 window.OWNFX = [];
 """
 SCENES_V1 = """
@@ -36,6 +36,15 @@ MATS = """() => { const x = document.createElement('canvas'), c = x.getContext('
   const draw = (n, bgp) => { ED.doc.fx = {1: [{k: 'bg', n, o: {bgp}, id: '1/bg'}]}; c.reset(); c.setTransform(.1, 0, 0, .1, 0, 0); FXE.bg('1/bg', c, 1); return c.getImageData(0, 0, 192, 108).data.join(); };
   for (const n in FXE.BGK) { const a = draw(n, {deep: 1.01}); for (const mat of ['哑光', '金属', '玻璃']) try { if (draw(n, {deep: 1.01, mat}) === a) bad.push(n + mat + '没变化'); draw(n, {mat, matk: 0}); } catch (e) { bad.push(n + mat + e.message); } }
   ED.doc.fx = keep; return bad; }"""
+
+# 老电视：镜头里写到 fxScr 就自己读好机器图；每一种都画得出东西，换镜和每种色块质感也不报错
+SCREENS = """() => { const x = document.createElement('canvas'), c = x.getContext('2d', {willReadFrequently: true}), bad = []; x.width = 480; x.height = 270;
+  const A = c => { c.fillStyle = '#C04030'; c.fillRect(0, 0, 1920, 1080); }, B = c => { c.fillStyle = '#3060C0'; c.fillRect(0, 0, 1920, 1080); };
+  const run = (n, f) => { try { c.reset(); c.setTransform(.25, 0, 0, .25, 0, 0); f(); const d = c.getImageData(0, 0, 480, 270).data; if (new Set(Array.from({length: 400}, (_, i) => d.slice(i * 1296, i * 1296 + 3).join())).size < 5) bad.push(n + '是空的'); } catch (e) { bad.push(n + e.message); } };
+  if (!SCR_ROOM.监视器) bad.push('机器图没有自动读');
+  for (const n in FXSCR) run(n, () => fxScr(n, c, 1.4, {画: [A, B, A], 字: ['5.75倍']}));
+  run('笔记本', () => fxScr('推进屏幕', c, 1.4, {机器: '笔记本', 画: [A, B]})); run('花屏换镜', () => scrCut(c, .5, A, B));
+  for (const k in SKINS) try { setSkin(k); fxSk(c, PG().ac, [100, 100, 400, 300, 20]); } catch (e) { bad.push(k + e.message); } setSkin(SKIN0); return bad; }"""
 
 
 class CoreTest(unittest.TestCase):
@@ -104,6 +113,7 @@ class CoreTest(unittest.TestCase):
               for (const n in FX.bg) try { c.reset(); c.setTransform(.25, 0, 0, .25, 0, 0); FX.bg[n](c, 2, {}); } catch (e) { bad.push(n + e.message); }
               for (const n in MIX) try { c.reset(); c.setTransform(.25, 0, 0, .25, 0, 0); fxMix(n, c, 3, {im: {}}); } catch (e) { bad.push(n + e.message); } return bad; }""")
             self.assertEqual(bad, [])
+            self.assertEqual(g.evaluate(SCREENS), [])
             self.assertEqual(g.evaluate(MATS), [])
             paper = g.evaluate("Object.keys(PAPERS).find(k => k !== PAPER0)")
             g.evaluate("k => EDITOR.change(d => { d.paper = k; })", paper)

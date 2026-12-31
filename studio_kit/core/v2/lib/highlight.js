@@ -4,11 +4,11 @@
 //   one = (c) => 画重点(c)，只能画到参数 c 上。没到时间或已经讲完时返回 false，这时自己照常画。
 //   t0 = 念到重点的时刻，t1 = 讲完的时刻（之后 0.3 秒退回普通样子）；box 是重点的范围。只依赖 t，可任意跳帧。
 //   over: true  底下已经有原样、重点是盖在上面的放大版时用（页面局部放大），整层淡入淡出
-//   zoom 放大多少（放大默认 0.12，其他默认 0）；dim 四周压暗多少（默认 0，不压暗）；glow 光晕强度；ink 涂抹时字的颜色；pad 画框离重点多远
+//   zoom 放大多少（放大默认 0.12，其他默认 0）；dim 四周压暗多少（默认 0，不压暗）；glow 光晕强度；pad 画框离重点多远
 const HL_USE = {
   放大: "默认。数字、卡片、标签，原地放大一下就稳住",
   画框: "页面里的按钮、参数、一行字，框自己描一圈",
-  涂抹: "截图、报告原文里改不了颜色的字，像荧光笔划过",
+  涂抹: "截图、报告原文里改不了颜色的字，半透明的荧光笔划过，字还是原来的颜色",
   退灰: "同类里只留一个，其他确实不用再看了，才褪成灰",
   虚化: "素材、录屏、人物，四周变虚，像镜头对焦",
   砸下: "全片最重的一句，从大砸到位，一片最多 1 次",
@@ -71,9 +71,9 @@ function popHL(ctx, t, t0, t1, draw, col, [bx, by, bw, bh], opt = {}) {
   // 线条
   const p = io((a - 0.05) / 0.45), pad = opt.pad ?? (way === "画框" ? 0 : 14);
   if (way === "画框") { const r = opt.r ?? 12, X = bx - pad, Y = by - pad, w = bw + pad * 2, h = bh + pad * 2, len = 2 * (w + h); ctx.save(); ctx.globalAlpha *= out; ctx.strokeStyle = col; ctx.lineWidth = opt.lw ?? 7; ctx.lineCap = "round"; if (p < 1) ctx.setLineDash([len * p, len * 2]); ctx.beginPath(); ctx.roundRect(X, Y, w, h, r); ctx.stroke(); ctx.restore(); }
+  // 涂抹：半透明的一条，字还是原来的颜色（规则 3.4）。draw 里只画字，不画底
   if (way === "涂抹" && p > 0) {
-    const G = layer("g"); G.drawImage(A.canvas, 0, 0); G.globalCompositeOperation = "source-in"; G.fillStyle = opt.ink || "#111"; G.fillRect(0, 0, cv.width, cv.height);
-    ctx.save(); ctx.globalAlpha *= out; ctx.beginPath(); ctx.rect(bx - pad, by - pad / 2, (bw + pad * 2) * p, bh + pad); ctx.clip(); ctx.fillStyle = col; ctx.fillRect(bx - pad, by - pad / 2, bw + pad * 2, bh + pad); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.drawImage(G.canvas, 0, 0); ctx.restore();
+    ctx.save(); ctx.globalAlpha *= out; ctx.beginPath(); ctx.rect(bx - pad, by - pad / 2, (bw + pad * 2) * p, bh + pad); ctx.clip(); ctx.save(); ctx.globalAlpha *= 0.42; ctx.fillStyle = col; ctx.fillRect(bx - pad, by - pad / 2, bw + pad * 2, bh + pad); ctx.restore(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.drawImage(A.canvas, 0, 0); ctx.restore();
   }
   return true;
 }
