@@ -20,8 +20,9 @@ RULES = """你是输入框里的下一句话预测器。输入是按时间排列
 只给一条可直接输入的短句，不加引号、角色、解释。不得替用户作授权、承诺、敏感操作决定。对话已结束、多个方向同样可能或只能想到泛泛的客套话时只输出 NONE。"""
 
 
-SAMPLE_PROMPT = """Predict the next message the USER would type.
-根据刚才完整的对话，模仿用户一贯的语气和语言。优先考虑用户明确说过的下一步、未满足的要求或自然追问。只输出一句简短的用户原话预测。不要替助手回答，不要执行任务、调用工具或代替用户授权。没有明显的下一句就输出 NONE。"""
+SAMPLE_PROMPT = """你正在为用户输入框补全下一句。只输出用户最可能亲自输入的一句短话，沿用用户的语言和语气，不解释、不调用工具。
+重点看最后一次用户需求和助手最终回复。若回复末尾给了一个明确可执行、符合原目标的后续步骤，预测用户会如何接着问或要求完成这一步。若存在明显遗漏或偏差，优先预测纠正。可选方向较多时，选择与用户原目标最相关的一项。
+不要回答用户，不要替用户授权、付款、发布或确认危险操作。仅当确实没有合理后续时输出 NONE。"""
 
 
 def sample_source(sid):
@@ -221,9 +222,13 @@ def suggest(data):
             if not raw:
                 return ""
             line = clean(raw)
+            # A skipped prediction is not a permanent answer for this turn.
+            # The composer already limits calls to one per displayed reply.
+            if not line or any(line == x["text"] for x in turns):
+                return ""
             if len(_cache)>=64:
                 _cache.pop(next(iter(_cache)))
-            _cache[key] = "" if any(line==x["text"] for x in turns) else line
+            _cache[key] = line
         return _cache[key]
     except (OSError, subprocess.SubprocessError):
         return ""

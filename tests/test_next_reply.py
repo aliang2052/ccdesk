@@ -51,3 +51,12 @@ class TestPrediction(unittest.TestCase):
             self.assertEqual(n.predict("[]"), "继续")
             cmd = cli.call_args.args[0]
             self.assertEqual(cmd[cmd.index("-m")+1], "gpt-6-luna")
+
+    def test_skipped_prediction_can_recover_on_reopen(self):
+        with patch.object(n, "sample_source", return_value="turn"), \
+                patch.object(n, "sample", side_effect=["NONE", "第三个呢"]) as rpc:
+            data = dict(self.data, kind="codex", codexId="sid")
+            self.assertEqual(n.suggest(data), "")
+            self.assertEqual(n.suggest(data), "第三个呢")
+            self.assertEqual(n.suggest(data), "第三个呢")
+            self.assertEqual(rpc.call_count, 2)
