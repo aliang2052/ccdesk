@@ -42,6 +42,22 @@ class Immediate(unittest.TestCase):
         self.send()
         self.t.say.assert_called_with("b正文\n图.png")
 
+    def test_busy_composer_queues_before_explicit_send(self):
+        with patch.object(s, "_ensure_queue_worker") as worker, patch.object(s, "_queue_save"):
+            for kind in ("claude", "agy", "pi", "dsh"):
+                with self.subTest(kind=kind):
+                    self.t.kind = kind
+                    self.t.say.reset_mock()
+                    worker.reset_mock()
+                    result = s.say("test", "追加要求", False, [], meta={"files_meta": []})
+                    self.assertTrue(result["queued"])
+                    worker.assert_called_once_with("test")
+                    self.t.say.assert_not_called()
+                    s.send_queued_now("test", result["qid"])
+                    self.t.say.assert_called_once()
+                    self.assertEqual(self.t.say.call_args.args[0], "追加要求")
+                    self.assertEqual([x["qid"] for x in self.items], list("abc"))
+
     def test_waiting(self):
         self.t.info.return_value = {"status":"waiting"}
         with self.assertRaises(s.Fail):

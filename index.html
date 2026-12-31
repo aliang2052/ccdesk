@@ -4720,6 +4720,7 @@ function composer(){
   if(focusEnd===view&&!block){focusEnd="";const tx=$("#text");tx.focus();const len=tx.value.length;try{tx.setSelectionRange(len,len)}catch{}}
   const busy=!!(live.on||live.shared)&&live.status==="busy";$("#esc").hidden=!busy||!live.on;$("#stop").hidden=!live.on;$("#show").hidden=!live.on||!inside;$("#show").textContent=xt&&!xt.sh?"收起画面":"终端画面";
   const sb=$("#send"),hasIn=ready(view,$("#text"));
+  sb.title=busy&&(!isPhoneUI()||hasIn)?"发送后排队，可在排队消息旁选择立即发送":"";
   if(isPhoneUI()){
     const asStop=live.on&&busy&&!hasIn;
     sb.classList.toggle("mstop",asStop);
@@ -4732,7 +4733,7 @@ function composer(){
   }
   const shell=live.on&&live.status==="shell",full=busy||live.on&&live.status!=="idle"&&!shell||sent.some(x=>x.id===view);drawPick(r,away,full||shell);squeeze.disabled=full||!r.ctx?.[0];squeeze.title=full?"等 "+who+" 做完再压缩":r.ctx?.[0]?"把前面的内容总结成摘要，腾出上下文":"还没有可压缩的内容";
   $("#text").setAttribute("aria-label","发给 "+who+" 的内容");
-  $("#hint").textContent=live.shared?(live.status==="waiting"?"请在原 Codex 窗口处理确认":busy?"共享会话 · 发送后排队":"共享会话 · 与 Codex 同步"):squeezing()&&live.status!=="waiting"?"正在压缩前面的内容，可能要一两分钟":away?r.status==="waiting"?who+" 在等你确认，"+(doing?.card?askAt():"要到终端里处理"):(r.status==="busy"?who+" 正在处理，":"")+"终端里开着，发的话会直接送进那个窗口":!live.on?r.bg?"在 "+who+" 后台开着，发消息会接到网页里":r.nap&&!r.running?"已休眠，发消息会自动接上":"Enter 发送，Shift+Enter 换行":live.status==="waiting"?who+" 在等你确认，"+askAt():busy?who+" 正在处理"+(r.want||r.want_effort?"，新选的等这一轮做完、下一句起用":""):shell?"这一轮说完了，还有后台命令在跑":live.guests?"网页和终端同时开着，在哪边说都行":live.status?who+" 在后台开着，关掉网页也不会停":live.age>slow()?who+" 在等你确认，"+askAt():"正在启动 "+who+"…"}
+  $("#hint").textContent=live.shared?(live.status==="waiting"?"请在原 Codex 窗口处理确认":busy?"共享会话 · 发送后排队":"共享会话 · 与 Codex 同步"):squeezing()&&live.status!=="waiting"?"正在压缩前面的内容，可能要一两分钟":away?r.status==="waiting"?who+" 在等你确认，"+(doing?.card?askAt():"要到终端里处理"):(r.status==="busy"?who+" 正在处理，":"")+"终端里开着，发的话会直接送进那个窗口":!live.on?r.bg?"在 "+who+" 后台开着，发消息会接到网页里":r.nap&&!r.running?"已休眠，发消息会自动接上":"Enter 发送，Shift+Enter 换行":live.status==="waiting"?who+" 在等你确认，"+askAt():busy?who+" · 发送后排队"+(r.want||r.want_effort?"，新选的等这一轮做完、下一句起用":""):shell?"这一轮说完了，还有后台命令在跑":live.guests?"网页和终端同时开着，在哪边说都行":live.status?who+" 在后台开着，关掉网页也不会停":live.age>slow()?who+" 在等你确认，"+askAt():"正在启动 "+who+"…"}
 const askAt=()=>doing?.card?"在下面选一下就行":xt&&!xt.sh?"在终端画面里选一下，按回车":inside?"点“终端画面”处理":"点右上角的终端图标处理";
 /* 等多久还没就绪就当它在等人确认：Codex、agy、pi 启动比 Claude 慢 */
 let noCard=0,needWas="",shutBy="";/* shutBy：这一轮等确认时，终端已被手动关掉的对话，不再自动弹开 */const slow=()=>fam(live.kind||"claude")==="claude"?4:12;
@@ -9281,7 +9282,7 @@ function drawNew(){
     if(d.dataset.key!==key){d.dataset.key=key;const opt=c=>{const o=el("option","",c==="~"?"~（个人目录）":c);o.value=c;return o},grp=(n,l)=>{const g=el("optgroup");g.label=n;g.append(...l.map(opt));return g};d.replaceChildren(...(top.length?[grp("置顶",top)]:[]),grp("用过的",dirs))}if(d.value!==at)d.value=at}
   $("#hint").textContent="";
   drawNewMeta(d.value||at,canMod,mine);
-  const sb=$("#send"),canGo=!freshBusy&&ready("new",t)&&held("new").every(f=>f.path);
+  const sb=$("#send");sb.removeAttribute("title");const canGo=!freshBusy&&ready("new",t)&&held("new").every(f=>f.path);
   sb.classList.remove("mstop");sb.disabled=!canGo;
   if(isPhoneUI()){sb.setAttribute("aria-label",multi?"同时发送给 "+kinds.length+" 个 AI":"发送");sb.replaceChildren(icon("sendup"))}else{sb.removeAttribute("aria-label");sb.textContent=multi?"同时发送 ("+kinds.length+")":"发送"}
   drawHomeExtra()}
