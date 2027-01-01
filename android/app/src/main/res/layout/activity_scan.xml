@@ -120,7 +120,7 @@
             android:background="@drawable/bg_button_primary"
             android:text="@string/scan_paste_btn"
             android:textAllCaps="false"
-            android:textColor="#FFFFFF"
+            android:textColor="@color/on_accent"
             android:textSize="15sp" />
     </LinearLayout>
 
@@ -163,7 +163,7 @@
             android:background="@drawable/bg_button_primary"
             android:maxWidth="320dp"
             android:textAllCaps="false"
-            android:textColor="#FFFFFF"
+            android:textColor="@color/on_accent"
             android:textSize="15sp"
             android:textStyle="bold" />
 

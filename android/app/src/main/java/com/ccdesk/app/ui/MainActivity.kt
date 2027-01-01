@@ -260,7 +260,13 @@ class MainActivity : AppCompatActivity() {
         findViewById<Button>(R.id.pairing_cancel_btn).setOnClickListener { cancelActivePairing() }
         findViewById<Button>(R.id.lock_unlock_btn).setOnClickListener { triggerUnlockPrompt() }
 
-        errorRetryBtn.setOnClickListener { connectAndLoad() }
+        errorRetryBtn.setOnClickListener {
+            if (keepLocked()) return@setOnClickListener
+            app.resumeConnection()
+            app.routeSelector.invalidateCache()
+            destroyMainWebView()
+            connectAndLoad()
+        }
         findViewById<Button>(R.id.error_rescan_btn).setOnClickListener { openScanner() }
         findViewById<Button>(R.id.error_info_btn).setOnClickListener {
             startActivity(Intent(this, ConnectionInfoActivity::class.java))
@@ -412,6 +418,7 @@ class MainActivity : AppCompatActivity() {
             startActivity(Intent(this, DownloadsActivity::class.java))
         }
         when {
+            app.connectionPaused && app.peerRepository.getActivePeer() != null -> showPaused()
             pairingInProgress -> {
                 showPairingUiOnly()
             }
@@ -690,6 +697,7 @@ class MainActivity : AppCompatActivity() {
             showWelcomeUi()
             return
         }
+        if (app.connectionPaused) return showPaused()
         val attempt = ++connectAttemptId
         showConnectingUi(peer)
 
@@ -941,8 +949,8 @@ class MainActivity : AppCompatActivity() {
                 hasLoadedMainContent = false
                 val err = app.lastTunnelError?.error ?: when {
                     !app.isNetworkOnline() -> TunnelError.NO_NETWORK
-                    // Our pin already matched here, so the Mac refused this device's certificate.
-                    error.errorCode == ERROR_FAILED_SSL_HANDSHAKE -> TunnelError.PAIRING_REVOKED
+                    // A broken transport during TLS negotiation does not prove revocation.
+                    error.errorCode == ERROR_FAILED_SSL_HANDSHAKE -> TunnelError.MAC_OFFLINE
                     else -> TunnelError.MAC_OFFLINE
                 }
                 showErrorUi(err)
@@ -1797,7 +1805,17 @@ class MainActivity : AppCompatActivity() {
         applySystemBarStyle()
     }
 
+    private fun showPaused() {
+        if (keepLocked()) return
+        showErrorUi(TunnelError.MAC_OFFLINE)
+        errorTitle.text = "连接已暂停"
+        errorDetail.text = "已保留电脑配对，重新连接无需扫码。"
+        errorRetryBtn.text = "重新连接"
+        findViewById<View>(R.id.error_rescan_btn).visibility = View.GONE
+    }
+
     private fun retryIfOffline() {
+        if (app.connectionPaused) return
         if (isFinishing || isDestroyed || errorView.visibility != View.VISIBLE) return
         if (shownError == TunnelError.PAIRING_REVOKED || shownError == TunnelError.WRONG_COMPUTER) return
         connectAndLoad()
@@ -1805,6 +1823,8 @@ class MainActivity : AppCompatActivity() {
 
     private fun showErrorUi(error: TunnelError) {
         if (keepLocked()) return
+        errorRetryBtn.setText(R.string.error_retry_btn)
+        findViewById<View>(R.id.error_rescan_btn).visibility = View.VISIBLE
         shownError = error
         closePreviewOverlay()
         hideCustomFullscreenView()

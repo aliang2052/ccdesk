@@ -3,4 +3,5 @@
     <cache-path
         name="camera_captures"
         path="camera/" />
+    <cache-path name="verified_updates" path="verified_updates/" />
 </paths>

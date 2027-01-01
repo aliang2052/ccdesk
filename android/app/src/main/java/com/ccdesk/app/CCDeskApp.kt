@@ -131,6 +131,7 @@ class CCDeskApp : Application() {
 
     @Synchronized
     fun ensureTunnelStarted(): Int {
+        check(!connectionPaused) { "连接已暂停" }
         val existing = tunnelServer
         if (existing != null && existing.isRunning() && existing.boundPort > 0) {
             ensureLanUpgradeMonitorLocked(existing)
@@ -233,6 +234,7 @@ class CCDeskApp : Application() {
     fun setPairedPeer(peer: PeerProfile, sessionCookie: String) {
         pageCache.clearAll()
         peerRepository.saveSinglePeer(peer)
+        resumeConnection()
         val port = ensureTunnelStarted()
         writeSessionCookie(sessionCookie, port)
         routeSelector.onNetworkChanged()
@@ -282,8 +284,26 @@ class CCDeskApp : Application() {
         }
     }
 
+    private val connectionPrefs by lazy { getSharedPreferences("connection_state", MODE_PRIVATE) }
+    val connectionPaused: Boolean get() = connectionPrefs.getBoolean("paused", false)
+
     @Synchronized
-    fun disconnectCurrentPeer() {
+    fun pauseConnection() {
+        connectionPrefs.edit().putBoolean("paused", true).apply()
+        stopLanUpgradeMonitor()
+        tunnelServer?.stop()
+        tunnelServer = null
+        routeSelector.onNetworkChanged()
+        clearLastTunnelError()
+    }
+
+    fun resumeConnection() {
+        connectionPrefs.edit().remove("paused").apply()
+    }
+
+    @Synchronized
+    fun forgetCurrentPeer() {
+        resumeConnection()
         stopLanUpgradeMonitor()
         peerRepository.clearAllPeers()
         pageCache.clearAll()

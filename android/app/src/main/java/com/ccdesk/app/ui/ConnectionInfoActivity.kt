@@ -21,6 +21,8 @@ import com.ccdesk.app.BuildConfig
 import com.ccdesk.app.CCDeskApp
 import com.ccdesk.app.R
 import com.ccdesk.app.storage.DeviceIdentityStore
+import com.ccdesk.app.tunnel.LocalTunnelServer
+import com.ccdesk.app.tunnel.RouteSelector
 import com.ccdesk.app.tunnel.RouteKind
 import com.ccdesk.app.tunnel.TunnelException
 import com.ccdesk.app.tunnel.VerifyClient
@@ -93,14 +95,21 @@ class ConnectionInfoActivity : AppCompatActivity() {
         versionValue.text = "v${BuildConfig.VERSION_NAME} (Build ${BuildConfig.VERSION_CODE})"
         serverVersionValue.text = "—"
 
-        checkUpdateBtn.setOnClickListener { checkForUpdates(userInitiated = true) }
+        checkUpdateBtn.setOnClickListener { checkForUpdates() }
         refreshBtn.setOnClickListener { runProbe() }
-        disconnectBtn.setOnClickListener { confirmDisconnect() }
+        disconnectBtn.setOnClickListener {
+            if (!app.appLockManager.needsUnlock()) {
+                app.pauseConnection()
+                returnToMain()
+            }
+        }
+        findViewById<Button>(R.id.info_forget_btn).setOnClickListener { confirmForget() }
 
         appLockSwitch.setOnCheckedChangeListener { _, isChecked ->
             if (suppressSwitchListener) return@setOnCheckedChangeListener
             if (isChecked) {
                 app.appLockManager.setUserLockEnabled(true)
+                syncAppLockCard()
                 Toast.makeText(this, "已开启应用锁", Toast.LENGTH_SHORT).show()
             } else {
                 // Turning OFF App Lock requires passing biometric/device credential verification first
@@ -146,8 +155,7 @@ class ConnectionInfoActivity : AppCompatActivity() {
         syncAppLockCard()
         syncDownloadsCount()
         renderStaticInfo()
-        runProbe()
-        checkForUpdates(userInitiated = false)
+        if (!app.connectionPaused && app.routeSelector.currentCachedRoute() == null) runProbe()
     }
 
     private fun triggerUnlockPrompt() {
@@ -243,9 +251,19 @@ class ConnectionInfoActivity : AppCompatActivity() {
             latencyValue.text = "—"
             refreshBtn.isEnabled = false
             disconnectBtn.visibility = View.GONE
+            findViewById<View>(R.id.info_forget_btn).visibility = View.GONE
+            checkUpdateBtn.isEnabled = false
             return
         }
         peerNameValue.text = peer.name
+        if (app.connectionPaused) {
+            checkUpdateBtn.isEnabled = false
+            refreshBtn.isEnabled = false
+            disconnectBtn.visibility = View.GONE
+            modeValue.text = "已暂停"
+            latencyValue.text = "—"
+            return
+        }
         refreshBtn.isEnabled = true
         disconnectBtn.visibility = View.VISIBLE
 
@@ -268,7 +286,7 @@ class ConnectionInfoActivity : AppCompatActivity() {
 
         probeExecutor.execute {
             try {
-                val route = app.probeStatus(forceRefresh = true)
+                val route = app.routeSelector.probeConnectionStatus(forceRefresh = true)
                 runOnUiThread {
                     if (isFinishing || isDestroyed) return@runOnUiThread
                     modeValue.text = if (route.kind == RouteKind.LAN) "Wi‑Fi 局域网" else "加密转发"
@@ -287,39 +305,36 @@ class ConnectionInfoActivity : AppCompatActivity() {
         }
     }
 
-    private fun checkForUpdates(userInitiated: Boolean) {
-        val peer = app.peerRepository.getActivePeer()
-        if (peer == null) {
-            serverVersionValue.text = "未连接"
-            updateStatusText.text = if (userInitiated) "请先连接电脑后再检查更新" else ""
-            updateStatusText.visibility = if (updateStatusText.text.isNotEmpty()) View.VISIBLE else View.GONE
-            if (userInitiated) {
-                Toast.makeText(this, "请先连接电脑后再检查更新", Toast.LENGTH_SHORT).show()
-            }
-            return
-        }
-        if (userInitiated) {
-            checkUpdateBtn.isEnabled = false
-            checkUpdateBtn.text = getString(R.string.info_checking_update)
-            updateStatusText.text = getString(R.string.info_checking_update)
-            updateStatusText.visibility = View.VISIBLE
-        }
+    private fun checkForUpdates() {
+        if (!checkUpdateBtn.isEnabled || app.connectionPaused || app.appLockManager.needsUnlock()) return
+        val peer = app.peerRepository.getActivePeer() ?: return
+        checkUpdateBtn.isEnabled = false
+        checkUpdateBtn.text = getString(R.string.info_checking_update)
+        updateStatusText.text = getString(R.string.info_checking_update)
+        updateStatusText.visibility = View.VISIBLE
         probeExecutor.execute {
-            val port = app.ensureTunnelStarted()
-            val keyManagers = DeviceIdentityStore.buildKeyManagers(peer)
-            val cookie = app.currentTunnelCookie(port).orEmpty()
-            val result = if (keyManagers == null || cookie.isBlank()) {
-                VerifyClient.UpdateResult.Error("尚未登录或连接已失效，请重新连接")
-            } else {
-                VerifyClient.fetchAppUpdate(
-                    tunnelPort = port,
-                    appFingerprint = peer.appFingerprint,
-                    keyManagers = keyManagers,
-                    cookieHeader = cookie
-                )
+            // Keep update probes, route selection and errors separate from the live WebView.
+            val routes = RouteSelector(
+                peerProvider = { peer },
+                clientKeyManagersProvider = { DeviceIdentityStore.buildKeyManagers(it) }
+            )
+            val tunnel = LocalTunnelServer(routes, preferredPort = 0)
+            val result = try {
+                val keys = DeviceIdentityStore.buildKeyManagers(peer)
+                val cookie = app.currentTunnelCookie()
+                if (keys == null || cookie.isNullOrBlank()) {
+                    VerifyClient.UpdateResult.Error("无法读取登录状态，请返回主页重试，配对已保留")
+                } else {
+                    VerifyClient.fetchAppUpdate(tunnel.start(), peer.appFingerprint, keys, cookie)
+                }
+            } catch (_: Exception) {
+                VerifyClient.UpdateResult.Error("检查更新失败，请稍后重试")
+            } finally {
+                tunnel.stop()
+                routes.shutdown()
             }
             runOnUiThread {
-                if (isFinishing || isDestroyed) return@runOnUiThread
+                if (isFinishing || isDestroyed || app.connectionPaused) return@runOnUiThread
                 checkUpdateBtn.isEnabled = true
                 checkUpdateBtn.text = getString(R.string.info_check_update_btn)
                 when (result) {
@@ -330,23 +345,17 @@ class ConnectionInfoActivity : AppCompatActivity() {
                         if (hasNew) {
                             updateStatusText.text = "发现新版本 v${info.latestVersionName}（当前 v${BuildConfig.VERSION_NAME}）"
                             updateStatusText.visibility = View.VISIBLE
-                            if (userInitiated) {
+                            if (hasWindowFocus() && !app.appLockManager.needsUnlock()) {
                                 showUpdateAvailableDialog(info)
                             }
                         } else {
                             updateStatusText.text = "已是最新版本（v${BuildConfig.VERSION_NAME}）"
                             updateStatusText.visibility = View.VISIBLE
-                            if (userInitiated) {
-                                Toast.makeText(this, "当前已是最新版本 v${BuildConfig.VERSION_NAME}", Toast.LENGTH_SHORT).show()
-                            }
                         }
                     }
                     is VerifyClient.UpdateResult.Error -> {
-                        if (userInitiated) {
-                            updateStatusText.text = result.message
-                            updateStatusText.visibility = View.VISIBLE
-                            Toast.makeText(this, result.message, Toast.LENGTH_SHORT).show()
-                        }
+                        updateStatusText.text = result.message
+                        updateStatusText.visibility = View.VISIBLE
                     }
                 }
             }
@@ -413,19 +422,24 @@ class ConnectionInfoActivity : AppCompatActivity() {
         startActivity(Intent(this, DownloadsActivity::class.java))
     }
 
-    private fun confirmDisconnect() {
+    private fun returnToMain() {
+        startActivity(Intent(this, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
+        })
+        finish()
+    }
+
+    private fun confirmForget() {
         val peerName = app.peerRepository.getActivePeer()?.name ?: "这台电脑"
         AlertDialog.Builder(this)
-            .setTitle("断开这台电脑？")
+            .setTitle("解除配对并删除本机凭据？")
             .setMessage("将清除本地保存的「$peerName」安全证书、连接信息和登录状态，之后需要重新扫码连接。\n\n如果手机要转手或借人，请同时在电脑的「设置 → 手机访问」里移除这台手机。")
             .setNegativeButton("取消", null)
-            .setPositiveButton("断开") { _, _ ->
-                app.disconnectCurrentPeer()
-                val intent = Intent(this, MainActivity::class.java).apply {
-                    flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
+            .setPositiveButton("解除配对") { _, _ ->
+                if (!app.appLockManager.needsUnlock()) {
+                    app.forgetCurrentPeer()
+                    returnToMain()
                 }
-                startActivity(intent)
-                finish()
             }
             .show()
     }

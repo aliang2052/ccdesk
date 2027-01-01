@@ -4,18 +4,12 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <!-- Minimal speech bubble echoing CCDesk's web 💬 icon -->
+    <!-- 双 C 小电脑（A2）：眼睛是镂空的 -->
     <path
         android:fillColor="#FFFFFF"
-        android:pathData="M34,31h40c5.52,0 10,4.48 10,10v22c0,5.52 -4.48,10 -10,10H50.5L38.2,82.4c-1.5,1.15 -3.7,0.08 -3.7,-1.82V73H34c-5.52,0 -10,-4.48 -10,-10V41c0,-5.52 4.48,-10 10,-10z" />
-    <!-- Three minimal conversation dots inside bubble -->
+        android:fillType="evenOdd"
+        android:pathData="M39.3,31.1h29.4a12,12 0,0 1,12 12v13a12,12 0,0 1,-12 12h-29.4a12,12 0,0 1,-12 -12v-13a12,12 0,0 1,12 -12zM52.2,42.84A9.4,9.4 0,1 0,52.2,56.36A2.4,2.4 0,0 0,48.86,52.91A4.6,4.6 0,1 1,48.86,46.29A2.4,2.4 0,0 0,52.2,42.84zM71,42.84A9.4,9.4 0,1 0,71,56.36A2.4,2.4 0,0 0,67.66,52.91A4.6,4.6 0,1 1,67.66,46.29A2.4,2.4 0,0 0,71,42.84z" />
     <path
-        android:fillColor="#2F6BFF"
-        android:pathData="M43,52m-3.6,0a3.6,3.6 0,1 1,7.2 0a3.6,3.6 0,1 1,-7.2 0" />
-    <path
-        android:fillColor="#2F6BFF"
-        android:pathData="M54,52m-3.6,0a3.6,3.6 0,1 1,7.2 0a3.6,3.6 0,1 1,-7.2 0" />
-    <path
-        android:fillColor="#2F6BFF"
-        android:pathData="M65,52m-3.6,0a3.6,3.6 0,1 1,7.2 0a3.6,3.6 0,1 1,-7.2 0" />
+        android:fillColor="#FFFFFF"
+        android:pathData="M39.8,72.3h28.4a2.3,2.3 0,0 1,2.3 2.3v0a2.3,2.3 0,0 1,-2.3 2.3h-28.4a2.3,2.3 0,0 1,-2.3 -2.3v-0a2.3,2.3 0,0 1,2.3 -2.3z" />
 </vector>
