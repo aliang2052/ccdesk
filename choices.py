@@ -92,7 +92,7 @@ def models(kind, wait=False):
     if kind == "pi":
         return [{"id": m["id"], "name": m["name"], "real": m["id"], "efforts": [], "effort": ""} for m in pi.models()]
     if kind == "dsh":
-        levels = [e["id"] for e in dsh.efforts()] if hasattr(dsh, "efforts") else []
+        levels = [e["id"] for e in dsh.efforts()]
         return [{"id": m["id"], "name": m["name"], "real": m["id"], "efforts": levels, "effort": ""} for m in dsh.models()]
     fam = agents.family(kind)
     if fam not in JOBS:
@@ -118,8 +118,59 @@ def newer_codex():
     return _newer["models"]
 
 
+def find(kind, model, wait=False):
+    """按编号或真实型号找到那一项；找不到返回 None。"""
+    short = dsh._short_model_id(model) if kind == "dsh" and model else ""
+    for m in models(kind, wait):
+        if model and (model in (m["id"], m["real"]) or short and dsh._short_model_id(m["id"]) == short):
+            return m
+    return None
+
+
+def shared(rows):
+    """所有模型都支持的等级：认不出的老模型用这几档最稳妥。"""
+    return [e for e in LEVELS if rows and all(e in m["efforts"] for m in rows)]
+
+
+def levels(kind, model, wait=False):
+    """某个模型能选的等级；模型没指明或不在清单里时，用这个工具默认模型的。"""
+    m = find(kind, model, wait)
+    if m:
+        return m["efforts"]
+    if agents.family(kind) == "claude":
+        return next((m["efforts"] for m in models(kind, wait) if m["id"] == "default"), [])
+    if kind == "dsh":
+        return [e["id"] for e in dsh.efforts()]
+    if kind == "codex" and model:
+        known = next((m["efforts"] for m in newer_codex() if m["id"] == model), None)
+        return known if known is not None else shared(models(kind))
+    return []
+
+
+def usual(m):
+    """没选等级时用哪一档：清单给了默认就用它，排在最前的只是最低档时取中间。"""
+    if m["effort"] in m["efforts"] and m["effort"] != m["efforts"][0]:
+        return m["effort"]
+    return "medium" if "medium" in m["efforts"] else m["efforts"][-1] if m["efforts"] else ""
+
+
+def agy_default(saved, recent=""):
+    """agy 新对话会用的模型，写成完整编号。设置里可能存的是名称，如 Gemini Neon (High)；什么都没存时它用清单里的第一个。"""
+    m = re.fullmatch(r"(.+?)(?: \((\w+)\))?", saved or "")
+    rows = models("agy")
+    if m:
+        row = next((r for r in rows if r["name"].lower() == m[1].lower()), None)
+        if row:
+            level = (m[2] or "").lower()
+            return f"{row['id']}-{level}" if level in row["efforts"] else row["id"]
+        return saved
+    if recent or not rows:
+        return recent
+    return f"{rows[0]['id']}-{usual(rows[0])}" if rows[0]["efforts"] else rows[0]["id"]
+
+
 def public():
-    """给网页的动态清单，后台异步刷新。"""
+    """给网页的清单。Claude 的 default 只是“不指定”，不单独列出来，但套壳工具要靠它知道有哪些等级。"""
     out = {}
     for a in agents.public():
         kind = a["id"]

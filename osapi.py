@@ -60,7 +60,7 @@ _DRIVE_ABS_RE = re.compile(r"\A[A-Za-z]:[\\/]")
 _DRIVE_REL_RE = re.compile(r"\A[A-Za-z]:(?![\\/])")
 _EXTENDED_RE = re.compile(r"\A(?:\\\\[?.]\\|//[?.]/|\\\?\?\\)")
 _UNC_RE = re.compile(r"\A(?:\\\\|//)([^\\/]+)[\\/]([^\\/]+)(?:[\\/](.*))?\Z")
-_ENV_SID_RE = re.compile(r"(?<![A-Za-z0-9_])CLAUDE_CODE_SESSION_ID=([0-9a-f-]{36})(?![0-9a-f-])")
+_ENV_SID_RE = re.compile(r"\A(?:CLAUDE_CODE_SESSION_ID|CODEX_THREAD_ID|ANTIGRAVITY_CONVERSATION_ID|DSH_SESSION_ID)=(?:session-)?([0-9a-f-]{36})\Z", re.I)
 
 _procs_lock = threading.Lock()
 _procs_cache = {"at": 0.0, "data": []}
@@ -717,7 +717,7 @@ def cwd(pid):
 
 
 def env_session_id(pid):
-    """只从 64 位进程环境块提取 CLAUDE_CODE_SESSION_ID，其余内容立即丢弃。"""
+    """只从 64 位进程环境块提取几家的对话编号，其余内容立即丢弃。一个时返回编号，多个时返回 (编号, …)。"""
     d = _load_dlls()
     if not d or type(pid) is not int or not 0 < pid < 2**32:
         return None
@@ -753,11 +753,8 @@ def env_session_id(pid):
         end = text.find("\x00\x00")
         if end >= 0:
             text = text[:end]
-        for entry in text.split("\x00"):
-            if entry.startswith("CLAUDE_CODE_SESSION_ID="):
-                hit = _ENV_SID_RE.search(entry)
-                return hit[1].lower() if hit else None
-        return None
+        ids = tuple(dict.fromkeys(m[1].lower() for m in map(_ENV_SID_RE.search, text.split("\x00")) if m))
+        return ids if len(ids) > 1 else ids[0] if ids else None
     finally:
         k32.CloseHandle(h)
 

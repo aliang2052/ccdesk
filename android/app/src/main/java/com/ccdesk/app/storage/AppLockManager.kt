@@ -9,7 +9,7 @@ import androidx.biometric.BiometricPrompt
 /**
  * Manages CCDesk's App Lock policy:
  * - Enabled by default whenever the phone has a screen lock configured (KeyguardManager.isDeviceSecure).
- * - Requires biometric or device credential authentication on cold open or after > 5 minutes away.
+ * - Requires biometric or device credential authentication on cold open or after the background timeout.
  * - Uses monotonic elapsedRealtime() so changing wall clock time cannot bypass the timeout.
  * - Can be disabled in ConnectionInfoActivity, but disabling itself requires passing verification first.
  */
@@ -104,13 +104,7 @@ class AppLockManager(context: Context) {
         title: String = "解锁 CCDesk",
         subtitle: String = "验证身份后才能访问你的电脑"
     ): BiometricPrompt.PromptInfo {
-        val authenticators = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
-            BiometricManager.Authenticators.BIOMETRIC_STRONG or
-                BiometricManager.Authenticators.DEVICE_CREDENTIAL
-        } else {
-            BiometricManager.Authenticators.BIOMETRIC_WEAK or
-                BiometricManager.Authenticators.DEVICE_CREDENTIAL
-        }
+        val authenticators = unlockAuthenticators(android.os.Build.VERSION.SDK_INT)
         return BiometricPrompt.PromptInfo.Builder()
             .setTitle(title)
             .setSubtitle(subtitle)
@@ -119,6 +113,16 @@ class AppLockManager(context: Context) {
     }
 
     companion object {
+        // Android 10 does not support BIOMETRIC_STRONG combined with DEVICE_CREDENTIAL.
+        internal fun unlockAuthenticators(sdk: Int): Int {
+            val biometric = if (sdk < 30) {
+                BiometricManager.Authenticators.BIOMETRIC_WEAK
+            } else {
+                BiometricManager.Authenticators.BIOMETRIC_STRONG
+            }
+            return biometric or BiometricManager.Authenticators.DEVICE_CREDENTIAL
+        }
+
         private const val PREFS_NAME = "ccdesk_lock_prefs"
         private const val KEY_APP_LOCK_ENABLED = "app_lock_enabled"
         /** Lock promptly after returning from Home/desktop, while ignoring sub-second transient transitions. */

@@ -19,8 +19,8 @@ android {
         applicationId = "com.ccdesk.app"
         minSdk = 29
         targetSdk = 36
-        versionCode = 7
-        versionName = "0.2.3"
+        versionCode = 16
+        versionName = "0.2.11-CC"
     }
 
     signingConfigs {

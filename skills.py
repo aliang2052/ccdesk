@@ -141,6 +141,30 @@ def plugins():
     return _plugins["map"]
 
 
+def others(cwd, kind):
+    """Codex 和 agy 的命令、技能。Codex 的技能要写成 $名字，其余都是 /名字。"""
+    shared, here = HOME / ".agents/skills", Path(cwd) if cwd and Path(cwd) != HOME else None
+    if kind == "codex":
+        root, builtin, sign = HOME / ".codex", CODEX_BUILTIN, "$"
+        mine, extra, local = [root / "skills/.system", root / "skills", shared], {}, (".codex/skills", ".agents/skills")
+    else:
+        root, builtin, sign = HOME / ".gemini", AGY_BUILTIN, "/"
+        mine, local = [shared, root / "skills", root / "config/skills"], (".agents/skills", ".gemini/skills")
+        extra = packs(root / "config/plugins", "*/skills/*/SKILL.md")
+    found = {}
+    for source, dirs in (("我的", mine), ("项目", [here / x for x in local] if here else [])):
+        for d in dirs:
+            for p in d.glob("*/SKILL.md"):
+                found[p.parent.name] = (source, p)
+    found.update({k: ("插件", p) for k, p in extra.items()})
+    out = [{"name": k, "desc": v, "from": "内置", "sign": "/", "used": 0, "last": 0} for k, v in builtin.items()]
+    for name, (source, p) in found.items():
+        desc, ok = front(p)
+        if ok and (sign == "$" or name not in builtin):
+            out.append({"name": name, "desc": desc, "from": source, "sign": sign, "used": 0, "last": 0})
+    return sorted(out, key=lambda x: x["name"].lower())
+
+
 def used():
     try:
         if WIN:
@@ -177,7 +201,7 @@ def listing(cwd, kind="claude"):
             builtin_map = CODEX_BUILTIN
         elif aid == "agy":
             agy_dir = Path(a["dir"]) if a else HOME / ".gemini/antigravity-cli"
-            mine = _merge_folders(agy_dir, agy_dir / "builtin", HOME / ".gemini/config", shared_agents)
+            mine = _merge_folders(agy_dir, agy_dir / "builtin", HOME / ".gemini/config", HOME / ".gemini", shared_agents)
             extra = packs(HOME / ".gemini/config/plugins", "*/skills/*/SKILL.md")
             known = set()
             proj_dirs = (".agents", ".gemini")

@@ -173,6 +173,12 @@ def scan(blank):
         subagents()
     except sqlite3.Error:
         pass
+    try:  # 换模型不算更新，所以每次都看；旧版本的库没有这两列
+        for sid, model, effort in query("state", f"select id, model, reasoning_effort from threads where {LIVE}"):
+            if sid in _rows:
+                _rows[sid].update(model=model or "", effort=effort or "")
+    except sqlite3.Error:
+        pass
     return _rows
 
 
@@ -871,7 +877,7 @@ def args(sid, skip, text="", images=(), model="", effort="", look=False, cd=""):
     if cd:
         extra += ["-C", cd]
     perm = ["-s", "read-only", "-a", "never"] if look else (["--dangerously-bypass-approvals-and-sandbox"] if skip else [])
-    return ["codex", *(["resume", sid] if sid else []), *extra, *perm, *pics, *(["--", text] if text else [])]
+    return ["codex", *(["resume", sid] if sid else []), *perm, *extra, *pics, *(["--", text] if text else [])]
 
 
 def daemon():
@@ -924,20 +930,22 @@ def ask_daemon(method, params, limit=5):
             a, n = read(f, 2)
             n &= 127
             n = struct.unpack(">H", read(f, 2))[0] if n == 126 else struct.unpack(">Q", read(f, 8))[0] if n == 127 else n
-            body = read(f, n)
-            op = a & 15
-            if op == 8:
-                raise OSError("后台服务关掉了连接")
-            if op == 9:
+            if n > 50_000_000:
+                raise OSError("回应太大")
+            data = read(f, n)
+            if a & 15 == 9:
                 mask = os.urandom(4)
-                sz = bytes([0x80 | len(body)]) if len(body) < 126 else b"\xfe" + struct.pack(">H", len(body))
-                s.sendall(b"\x8a" + sz + mask + bytes(c ^ mask[i % 4] for i, c in enumerate(body)))
+                sz = bytes([0x80 | len(data)]) if len(data) < 126 else b"\xfe" + struct.pack(">H", len(data))
+                s.sendall(b"\x8a" + sz + mask + bytes(c ^ mask[i % 4] for i, c in enumerate(data)))
                 continue
-            if op == 10:
+            if a & 15 == 10:
                 continue
-            out += body
-            if a & 0x80:
-                return json.loads(out.decode("utf-8"))
+            if a & 15 == 8:
+                raise OSError("后台服务断开了")
+            if a & 15 in (0, 1, 2):
+                out += data
+                if a & 128:
+                    return json.loads(out)
 
     try:
         s.connect(os.path.realpath(ROOT / "app-server-control/app-server-control.sock"))
@@ -966,8 +974,105 @@ def ask_daemon(method, params, limit=5):
         s.close()
 
 
+def failed_turn(sid):
+    """Only report the latest turn. Never replay user input from history."""
+    try:
+        rows = query("thread_history", "select turn_id,status,error_json from thread_turns "
+                     "where thread_id=? order by rollout_ordinal desc limit 1", (sid,))
+        if not rows or rows[0][1] != "failed":
+            return None
+        turn, _, raw = rows[0]
+        err = json.loads(raw or "{}")
+        msg = str(err.get("message") or "").lower()
+        code = str(err.get("codexErrorInfo") or "").lower()
+    except (sqlite3.Error, OSError, ValueError, TypeError, AttributeError):
+        return None
+    if "out of credits" in msg:
+        hint = "上次发送时工作区额度不足。额度恢复后可继续发送。"
+    elif "usagelimit" in code or "rate limit" in msg:
+        hint = "上次请求达到用量或频率限制，请稍后再试。"
+    elif "active writer" in msg:
+        hint = "上次会话被其他窗口占用，请确认没有正在执行的任务。"
+    elif any(k in msg + code for k in ("network", "timeout", "timed out", "connection", "stream", "disconnect")):
+        hint = "上次连接中断，请检查已完成的操作后再继续。"
+    else:
+        hint = "上一轮执行失败，请检查已完成的操作后再继续。"
+    return {"turn": turn, "hint": hint}
+
+
+def writer_open(sid):
+    """A lock file may outlive its owner. Check actual open handles before resume."""
+    path = ROOT / "thread-writer-locks" / (sid + ".lock")
+    if not path.exists():
+        return False
+    if WIN:
+        return bool(running(strict=True, sid=sid).get(sid))
+    r = subprocess.run(["/usr/sbin/lsof", "-w", "-Fp", str(path)],
+                       capture_output=True, text=True, timeout=3)
+    _check_proc(r)
+    return bool(r.stdout.strip())
+
+
+def shared_status(sid, limit=2):
+    """Only join a live thread. Never resume, fork, or change its settings here."""
+    if not daemon():
+        return None
+    cursor = None
+    while True:
+        page = ask_daemon("thread/loaded/list", {"cursor": cursor}, limit)
+        if sid in page["data"]:
+            break
+        cursor = page.get("nextCursor")
+        if not cursor:
+            return None
+    thread = ask_daemon("thread/read", {"threadId": sid}, limit)["thread"]
+    state = thread["status"]
+    if state["type"] == "notLoaded":
+        return None
+    if thread.get("canAcceptDirectInput") is False:
+        return "error"
+    if state["type"] == "systemError":
+        # Only the existing owner may start another turn after a terminal failure.
+        return "retry" if thread.get("canAcceptDirectInput") is True and failed_turn(sid) else "error"
+    if state["type"] == "idle":
+        # The status notification can lag behind the persisted turn.
+        return "busy" if status(sid) == "busy" else "idle"
+    if state["type"] != "active":
+        return "error"
+    return "waiting" if state.get("activeFlags") else "busy"
+
+
+def shared_send(sid, state, text, images, now=False):
+    """A failed RPC may already have reached the server. Never retry via a TTY."""
+    if state not in ("idle", "busy", "retry"):
+        raise OSError("请先在原 Codex 窗口处理确认或错误")
+    if text.startswith("/"):
+        raise OSError("请在原 Codex 窗口执行斜杠命令")
+    params = {"threadId": sid, "clientUserMessageId": str(uuid.uuid4()),
+              "input": [*({"type":"localImage", "path":p} for p in images),
+                        *([{"type":"text", "text":text, "text_elements":[]}] if text else [])]}
+    if state == "busy" and not now:
+        ask_daemon("thread/queue/add", params)
+        return True
+    if state == "busy":
+        turns = ask_daemon("thread/turns/list", {"threadId":sid, "limit":1, "deferImages":True})["data"]
+        if not turns or turns[0]["status"] != "inProgress":
+            raise OSError("当前轮次已变化，请刷新后再发")
+        params["expectedTurnId"] = turns[0]["id"]
+        ask_daemon("turn/steer", params)
+    else:
+        ask_daemon("turn/start", params)
+        # Give the daemon a moment to publish the new turn before another send.
+        for _ in range(5):
+            time.sleep(.03)
+            if status(sid) == "busy":
+                break
+    return False
+
+
 def set_live(sid, model="", effort=""):
-    """直接改后台服务里这个对话的模型和等级：正在做的不受影响，下一句起生效，不用重开。"""
+    """直接改后台服务里这个对话的模型和等级：正在做的不受影响，下一句起生效，不用重开。
+    后台没在管这个对话时返回 False。（它还记着这个对话时，重新打开所带的新模型会被忽略，所以打开前也要先这样改。）"""
     if not daemon():
         return False
     try:
@@ -977,11 +1082,45 @@ def set_live(sid, model="", effort=""):
         return False
 
 
+def queue_add(sid, text, images=()):
+    """它正忙时，把话放进 Codex 自己的排队里：这一轮做完它会接着做，没轮到之前可以撤回。放不进去返回 False。"""
+    if not daemon():
+        return False
+    items = [*({"type": "localImage", "path": p} for p in images), *([{"type": "text", "text": text, "text_elements": []}] if text else [])]
+    try:
+        ask_daemon("thread/queue/add", {"threadId": sid, "clientUserMessageId": str(uuid.uuid4()), "input": items})
+        return True
+    except OSError:
+        return False
+
+
+def queue_drop(sid, text, images=()):
+    """从排队里撤回一条；已经轮到、不在排队里了返回 False。"""
+    want, cursor, hit = (_flat(text), list(images)), None, None
+    while True:
+        r = ask_daemon("thread/queue/list", {"threadId": sid, **({"cursor": cursor} if cursor else {})})
+        for x in r.get("data") or ():
+            parts = x.get("input") or ()
+            if (_flat("".join(p.get("text") or "" for p in parts if p.get("type") == "text")), [p.get("path") for p in parts if p.get("type") == "localImage"]) == want:
+                hit = x["id"]  # 有一样的就撤最后一条
+        cursor = r.get("nextCursor")
+        if not cursor:
+            break
+    return bool(hit) and bool(ask_daemon("thread/queue/delete", {"threadId": sid, "queuedSubmissionId": hit}).get("deleted"))
+
+
+def last_done_turn(sid):
+    """最近一轮已经做完的编号；侧聊从这里分出去。"""
+    seen = [t for t in dict.fromkeys(str(r[1] or "") for r in user_items(sid)) if t]
+    going = {r[0] for r in query("thread_history", "select turn_id from thread_turns where thread_id=? and status='inProgress'", (sid,))}
+    return next((t for t in reversed(seen) if t not in going), "")
+
+
 def keep_daemon(args):
     """带 -c 启动时 Codex 会撇开后台服务、用命令行自己的旧版本跑，新模型就用不了；明说接到后台才和平时一样。"""
-    end = args.index("--") if "--" in args else len(args)
-    if "-c" not in args[:end] or "--remote" in args[:end] or not wake_daemon():
+    if "-c" not in args[:args.index("--") if "--" in args else len(args)] or not wake_daemon():
         return args
+    end = args.index("--") if "--" in args else len(args)
     return [*args[:end], "--remote", "unix://", *args[end:]]
 
 
@@ -1109,9 +1248,9 @@ def model():
 
 
 def effort():
-    """Codex config.toml 里记着的推理强度。"""
+    """Codex 自己记着的推理等级。"""
     try:
-        return str(tomllib.loads((ROOT / "config.toml").read_text()).get("model_reasoning_effort") or "")
+        return str(tomllib.loads((ROOT / "config.toml").read_text(encoding="utf-8")).get("model_reasoning_effort") or "")
     except (OSError, ValueError):
         return ""
 

@@ -45,10 +45,14 @@ def size_bytes(cols, rows):
 
 def environment():
     # 服务若是从某个 Claude 对话里启动的，不能把那个对话的标记带给新进程
-    env = {k: v for k, v in os.environ.items() if not k.startswith("CLAUDE") and k not in ("NO_COLOR", "TMUX", "STY")}
+    env = {k: v for k, v in os.environ.items() if not k.startswith(("CLAUDE", "ANTIGRAVITY_")) and k not in ("CODEX_THREAD_ID", "DSH_SESSION_ID", "NO_COLOR", "TMUX", "STY")}
     env.update(TERM="xterm-256color", COLORTERM="truecolor", DISABLE_AUTO_UPDATE="true")
     env.setdefault("LANG", "zh_CN.UTF-8")
     if WIN: return plat.environment(env)
+    import pwd
+    if os.path.realpath(env.get("HOME") or "/") != os.path.realpath(pwd.getpwuid(os.getuid()).pw_dir):
+        # 测试用的假 HOME 里没有钥匙串，codex 存代理密码时 macOS 会反复弹“找不到钥匙串”；这时不把带账号的代理传下去
+        env = {k: v for k, v in env.items() if not (k.lower().endswith("_proxy") and "@" in v)}
     return env
 
 
@@ -293,6 +297,52 @@ def stop_keeper():
 
 class InputError(OSError):
     pass
+
+
+class UnsayError(Exception):
+    pass
+
+
+def squash(t):
+    return "".join(re.sub(r"\[Image #\d+\]", "", t).split())
+
+
+def same_start(shown, text):
+    """agy 的排队列表每条只显示开头，太长或有多行时以 ... 结尾。"""
+    cut = shown.endswith("...")
+    a, b = squash(shown[:-3] if cut else shown), squash(text)
+    return bool(a) and (b.startswith(a) if cut else a == b)
+
+
+def agy_queue(screen_text):
+    """agy 画面上正在排队的话：输入框上方紧挨着的“▸ ”那几行。"""
+    rows = [r.rstrip() for r in screen_text.splitlines()]
+    rule = lambda r: len(r) > 9 and not r.strip("─")
+    at = next((i for i in range(len(rows) - 1, 0, -1) if rows[i].startswith(">") and rule(rows[i - 1])), 0) - 2
+    while at >= 0 and not rows[at]:
+        at -= 1
+    out = []
+    while at >= 0 and rows[at].startswith("▸ "):
+        out.insert(0, re.sub(r"\s*\(\S+ to send immediately\)$", "", rows[at][2:]))
+        at -= 1
+    return out
+
+
+def popped(log, start):
+    """Claude 记录里 start 之后“取回排队”的那几条。"""
+    with open(log, "rb") as f:
+        f.seek(start)
+        data = f.read()
+    out = []
+    for line in data.split(b"\n"):
+        if b'"popAll"' in line:
+            try:
+                d = json.loads(line)
+            except ValueError:
+                continue
+            if d.get("type") == "queue-operation" and isinstance(d.get("content"), str):
+                out.append(d["content"])
+    return out
 
 
 class Term:
@@ -646,6 +696,7 @@ class Term:
                     "now": str(reg.get("now") or ""),
                     "ask": reg.get("ask"),
                     "model": str(reg.get("model") or ""),
+                    "effort": str(reg.get("effort") or ""),
                 }
                 if self.known and st in ("idle", "busy", "waiting") and not self.ready:
                     self.ready = True
@@ -836,26 +887,16 @@ class Term:
 
     def _start_later(self):
         def run():
-            if agents.family(self.kind) == "claude":
-                while self.alive and self.info().get("status") != "idle":
-                    time.sleep(0.1)
-                if not self.alive:
-                    self.opening = False
-                    return
-                time.sleep(0.8)
-            else:
-                # Codex/agy/pi 恢复旧对话时 tool.status() 会立刻返回 idle，但 TUI 还在启动；
-                # 等终端输出出现并安静下来（或满 8 秒）再输入命令。
-                deadline = time.time() + 15
-                while self.alive and time.time() < deadline:
-                    if self.base + len(self.buf) > 0:
-                        age = time.time() - self.at
-                        quiet = time.time() - self.heard
-                        if self.info().get("status") == "idle" and (
-                            (age >= 2.0 and quiet >= 1.0) or age >= 8.0
-                        ):
-                            break
-                    time.sleep(0.15)
+            while self.alive and self.info().get("status") != "idle":
+                time.sleep(0.1)
+            if not self.alive:
+                self.opening = False
+                return
+            time.sleep(0.8)
+            if self.kind in ("codex", "agy"):
+                # 这两家的“就绪”是从记录里看的，画面可能还没出来；等画面停稳、也没有在问别的，才送进去
+                while self.alive and (time.time() - self.at < 3 or time.time() - self.heard < 1 or ASKING.search("\n".join(self.look().rstrip().splitlines()[-18:]))):
+                    time.sleep(0.2)
             if not self.alive:
                 self.opening = False
                 return
@@ -960,6 +1001,64 @@ class Term:
         self.keyed = time.time()
         if old_typed:
             self._save_meta()
+
+    def unsay(self, text, rest=(), log=None):
+        """撤回一条还在排队的话。三家都是按“上”把排队的全部取回输入框，所以取回后清掉，再把其余的按原顺序排回去。
+        rest：网页知道的其余几条 [(正文, 图片)]；log：Claude 的对话记录，用来核对到底取回了哪些。撤不了就抛 UnsayError。"""
+        gone = "这条已经送到了，撤不回来"
+        with self.typing:
+            if self.info().get("status") != "busy" or ASKING.search("\n".join(self.look().rstrip().splitlines()[-18:])):
+                raise UnsayError("现在撤不了，请看终端画面")  # 在等确认时按“上”会变成选选项
+            if self.kind == "agy":
+                before = agy_queue(self.look())
+                if not any(same_start(x, text) for x in before):
+                    raise UnsayError(gone)
+                known = [text, *(t for t, _ in rest)]
+                if not all(any(same_start(x, t) for t in known) for x in before):
+                    raise UnsayError("终端里还排着别的话，请到终端画面里按“上”撤回")
+                read = lambda: before if not agy_queue(self.look()) else None
+            elif self.kind == "dsh":
+                reg = tools["dsh"].run_info(self.proc.pid) or {}
+                if "queue" not in reg:
+                    raise UnsayError("这个对话是旧版本开的，结束后重新接上才能撤回")
+                if not any(squash(x) == squash(text) for x in reg["queue"]):
+                    raise UnsayError(gone)
+                old = reg.get("took")
+                def read():
+                    now = (tools["dsh"].run_info(self.proc.pid) or {}).get("took")
+                    return now[1] if now and now != old else None
+            else:
+                if not log:
+                    raise UnsayError("找不到这个对话的记录，请到终端画面里撤回")
+                start = os.path.getsize(log)
+                read = lambda: popped(log, start)
+            self._clean()
+            time.sleep(0.1)
+            self.put(b"\x1b[A")
+            took, end = None, time.time() + 2.5
+            while not took and time.time() < end:
+                time.sleep(0.1)
+                took = read()
+            if took and self.kind not in ("agy", "dsh"):
+                time.sleep(0.15)  # 一条一行，等它写完
+                took = read()
+            self._clean(sum(map(len, [text, *(t for t, _ in rest)])) + 50 if self.kind == "agy" else 0)
+            time.sleep(0.15)
+        if not took:
+            raise UnsayError(gone)
+        same = same_start if self.kind == "agy" else lambda x, t: squash(x) == squash(t)
+        left, hit = list(rest), False
+        back = []
+        for x in took:
+            if not hit and same(x, text):
+                hit = True
+                continue
+            i = next((i for i, (t, _) in enumerate(left) if same(x, t)), -1)
+            back.append(left.pop(i) if i >= 0 else (x, ()))
+        for t, images in back:
+            self.say(t, images)
+        if not hit:
+            raise UnsayError(gone)
 
     def trust(self):
         """选了“不用逐步确认”时，Claude 启动前问的“信任这个目录吗”替用户答“是”：目录就是他自己选的。

@@ -322,7 +322,7 @@ def _decompress_frame_lines(lib, frame_bytes, max_out=MAX_FRAME_OUT):
         lib.ZSTD_freeDStream(dstream)
 
 
-def _process_zstd_chunk(lib, data, max_out=MAX_FRAME_OUT):
+def _process_zstd_chunk(lib, data, max_out=MAX_FRAME_OUT, whole=False):
     """处理从 off 开始的字节流，按完整帧切片解压。
     返回 (consumed_bytes, lines_out, subagent_flag, broken_flag)。
     """
@@ -358,13 +358,13 @@ def _process_zstd_chunk(lib, data, max_out=MAX_FRAME_OUT):
             subagent = fsub
         all_lines.extend(flines)
         pos += fsize
-        if subagent is True:
-            # 子 Agent 不需要解压后续帧
+        if subagent is True and not whole:
+            # 子 Agent 平时只要开头，看内容时才全部解开
             break
     return pos, all_lines, subagent, broken
 
 
-def _process_plain_chunk(data):
+def _process_plain_chunk(data, whole=False):
     """处理未压缩 session.vN.jsonl 的新增字节。返回 (consumed_bytes, lines_out, subagent_flag, broken_flag)。"""
     consumed = 0
     lines_out = []
@@ -388,7 +388,7 @@ def _process_plain_chunk(data):
         slim = _slim_record(obj)
         if slim is not None:
             lines_out.append((json.dumps(slim, ensure_ascii=False, separators=(",", ":")) + "\n").encode("utf-8"))
-        if subagent is True:
+        if subagent is True and not whole:
             break
     return consumed, lines_out, subagent, False
 
@@ -634,10 +634,7 @@ def _sync_one(sid, real_id_str, src_file, max_out=MAX_FRAME_OUT):
 def _parent_in(lines):
     """子 Agent 开头那一条里写着是谁派的。"""
     for ln in lines[:20]:
-        try:
-            d = json.loads(ln)
-        except (ValueError, TypeError):
-            continue
+        d = json.loads(ln)
         if d.get("type") == "session":
             m = UUID_RE.search(str(d.get("parentSession") or d.get("parentSessionId") or ""))
             return m[0].lower() if m else ""
@@ -654,21 +651,37 @@ def subagent_counts_cached():
             try:
                 _parents[sid] = str(json.loads((_mirror_dir() / f"{sid}.json").read_text(encoding="utf-8")).get("parent") or "")
             except (OSError, ValueError, AttributeError):
-                _parents[sid] = ""
-        parent = _parents.get(sid) or ""
-        if parent and parent != sid:
-            out.setdefault(parent, []).append(sid)
+                continue
+        if _parents[sid] and _parents[sid] != sid:
+            out.setdefault(_parents[sid], []).append(sid)
     return out
 
 
-def subagents(parent_sid):
-    """返回指定父对话的 dsh 子 Agent 列表（简略元数据）。"""
-    ids = subagent_counts_cached().get(parent_sid) or []
-    out = []
-    for sid in ids:
-        src = _source_map.get(sid)
-        out.append({"id": sid, "path": str(_mirror_dir() / f"{sid}.jsonl"), "src": str(src[2]) if src else ""})
-    return out
+def subagent_path(sid):
+    """子 Agent 的完整内容，要看的时候才解开；不是子 Agent 返回 None。"""
+    hit = _source_map.get(sid)
+    if not hit or not (_stat_cache.get(sid) or (None,) * 6)[5]:
+        return None
+    out = _mirror_dir() / f"{sid}.sub.jsonl"
+    with _sid_lock(sid):
+        try:
+            st = hit[2].stat()
+            if out.is_file() and out.stat().st_mtime_ns == st.st_mtime_ns:
+                return out
+            data, zst = hit[2].read_bytes(), hit[2].name.endswith(".zstd")
+            lib = _load_zstd() if zst else None
+            if zst and lib is None:
+                return None
+            lines = (_process_zstd_chunk(lib, data, whole=True) if zst else _process_plain_chunk(data, whole=True))[1]
+            tmp = out.with_suffix(".tmp")
+            fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+            with os.fdopen(fd, "wb") as f:
+                f.writelines(lines)
+            os.utime(tmp, ns=(st.st_atime_ns, st.st_mtime_ns))
+            osapi.replace_retry(tmp, out) if WIN else os.replace(tmp, out)
+            return out
+        except OSError:
+            return None
 
 
 def _cleanup_orphans(alive_sids):
@@ -681,7 +694,9 @@ def _cleanup_orphans(alive_sids):
             if not entry.is_file():
                 continue
             name = entry.name
-            if name.endswith(".jsonl"):
+            if name.endswith(".sub.jsonl"):
+                stem = name[:-10]
+            elif name.endswith(".jsonl"):
                 stem = name[:-6]
             elif name.endswith(".json") and name != "models.json":
                 stem = name[:-5]
@@ -760,7 +775,7 @@ def path_of(sid):
     if mp and mp.is_file():
         return mp
     cand = _mirror_dir() / f"{sid}.jsonl"
-    return cand if cand.is_file() else None
+    return cand if cand.is_file() else subagent_path(sid)
 
 
 def source_of(sid):
@@ -1321,6 +1336,11 @@ def models():
     return [dict(m) for m in _load_models()["models"]]
 
 
+def efforts():
+    """DeepSeek Harness 自己报的等级；还没在这里开过对话时是空的。"""
+    return [dict(e) for e in _load_models()["efforts"]]
+
+
 def default_model():
     return _load_models()["default"]
 
@@ -1340,15 +1360,16 @@ def context_window(model_spec, recorded_max=0):
 def args(sid, skip, text="", model="", new=False, effort="", look=False):
     """返回用 python3 -I 启动 dshcli.py 的参数列表。"""
     cmd = [sys.executable, "-X", "utf8", "-I", str(HERE / "dshcli.py")] if WIN else [sys.executable, "-I", str(HERE / "dshcli.py")]
+    if look:
+        cmd.append("--read-only")
+        skip = False
     if sid and not new:
         cmd += ["--resume", real_id(sid)]
     if model:
         cmd += ["--model", model]
     if effort:
         cmd += ["--effort", effort]
-    if look:
-        cmd.append("--look")
-    elif skip:
+    if skip:
         cmd.append("--skip")
     if text:
         cmd += ["--", text]

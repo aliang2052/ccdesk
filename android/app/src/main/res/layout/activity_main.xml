@@ -128,7 +128,7 @@
                 android:maxWidth="340dp"
                 android:text="@string/welcome_scan_btn"
                 android:textAllCaps="false"
-                android:textColor="#FFFFFF"
+                android:textColor="@color/on_accent"
                 android:textSize="16sp"
                 android:textStyle="bold" />
 
@@ -319,7 +319,7 @@
                 android:maxWidth="320dp"
                 android:text="@string/error_retry_btn"
                 android:textAllCaps="false"
-                android:textColor="#FFFFFF"
+                android:textColor="@color/on_accent"
                 android:textSize="16sp"
                 android:textStyle="bold" />
 
@@ -367,7 +367,7 @@
             android:layout_width="56dp"
             android:layout_height="56dp"
             android:contentDescription="@string/lock_title"
-            android:src="@drawable/ic_lock" />
+            android:src="@drawable/ic_ccdesk_mark" />
 
         <TextView
             android:layout_width="wrap_content"
@@ -398,7 +398,7 @@
             android:maxWidth="300dp"
             android:text="@string/lock_unlock_btn"
             android:textAllCaps="false"
-            android:textColor="#FFFFFF"
+            android:textColor="@color/on_accent"
             android:textSize="16sp"
             android:textStyle="bold" />
     </LinearLayout>

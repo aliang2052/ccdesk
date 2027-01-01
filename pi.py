@@ -527,7 +527,7 @@ def default_model():
 
 
 def args(sid, skip, text="", model="", new=False, look=False):
-    """新开和继续都用 pi --session-id <编号>；look 为侧聊只读，skip 时加 --approve。"""
+    """新开和继续都用 pi --session-id <编号>；skip 时加 --approve。"""
     cmd = ["pi"]
     if sid:
         cmd += ["--session-id", sid]

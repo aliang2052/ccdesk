@@ -1,9 +1,11 @@
-"""侧聊：从一个 Claude 对话分出来的旁支。知道前面聊过什么，但自成一个对话，不影响原来的。
+"""侧聊：从一个对话分出来的旁支。知道前面聊过什么，但自成一个对话，不影响原来的。
 
-分支由 Claude 自己的 --fork-session 完成，这里只记住谁是从谁分出来的：
+Claude 用自己的 --fork-session，Codex 用官方的 thread/fork；agy、dsh、pi 没有现成的分叉，
+新开一个对话并附上主对话的记录。这里只记住谁是从谁分出来的：
 {侧聊编号: {"parent": 主对话编号, "at": 第一次发话的时间（之前的内容都是从主对话带来的）, "title": 第一句话}}
 """
 import json
+import re
 import sys
 import threading
 import uuid
@@ -21,6 +23,21 @@ lock = threading.Lock()
 NO_EDIT = "echo '这是侧聊，只回答问题，不能改文件。需要改的话，把建议告诉用户，让用户回主对话里做。' >&2; exit 2"
 ABOUT = ("echo '从这里开始是侧聊：用户想在旁边单独问点事。上面的内容是主对话，只作背景，不是现在的任务。"
          "只回答用户接下来的问题，不要接着做主对话里没做完的事，也不要用任何方式修改文件或执行会改变现状的命令。'")
+
+
+# Claude 以外的没有开场钩子，说明写在第一句话前面；网页上显示时去掉
+NOTE_RE = re.compile(r"\s*【侧聊说明】.*?【说明完】\s*", re.S)
+
+
+def note(record=""):
+    about = "上面的内容是主对话" if not record else "主对话的记录在下面这个文件里，先读它再回答"
+    return ("【侧聊说明】从这里开始是侧聊：用户想在旁边单独问点事。" + about + "，只作背景，不是现在的任务。"
+            "只回答用户接下来的问题，不要接着做主对话里没做完的事，也不要用任何方式修改文件或执行会改变现状的命令。"
+            + (f"\n{record}\n" if record else "") + "【说明完】\n")
+
+
+def clean(text):
+    return NOTE_RE.sub("", text, count=1) if isinstance(text, str) and "【侧聊说明】" in text else text
 
 
 def args():

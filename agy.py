@@ -1,10 +1,9 @@
 """agy（反重力 CLI）对话适配：只读它的索引和 JSON 记录，不碰它的数据库内容。"""
-import json, os, re, sqlite3, subprocess, sys, threading, time
+import json, os, re, sqlite3, subprocess, sys
 from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import unquote, urlparse
 
-import agents, docs
 import osapi
 
 WIN = sys.platform == "win32"
@@ -12,21 +11,10 @@ WIN = sys.platform == "win32"
 HOME = Path.home()
 ROOT = HOME / ".gemini/antigravity-cli"
 LOG = ".system_generated/logs/transcript_full.jsonl"
-if WIN:
-    ENV = dict(os.environ, PATH=f"{HOME}\\.local\\bin;" + os.environ.get("PATH", ""))
-else:
-    ENV = dict(os.environ, PATH=f"{HOME}/.local/bin:/usr/local/bin:/opt/homebrew/bin:/usr/bin:/bin:" + os.environ.get("PATH", ""))
 TOOLS = {"run_command": "运行命令", "read_file": "读取", "edit_file": "修改", "write_file": "写入", "search_web": "搜索网页",
          "manage_task": "管理后台任务", "update_steps": "更新计划", "invoke_subagent": "子任务", "schedule": "定时等待", "ask_question": "提问"}
-EFFORTS = ("low", "medium", "high", "xhigh", "max")
-_EFFORT_ORDER = ("none", "low", "medium", "high", "xhigh", "max")
-_EFFORT_ID_RE = re.compile(r"-(none|low|medium|high|xhigh|max)$", re.I)
-_EFFORT_NAME_RE = re.compile(r"\s*\((none|low|medium|high|xhigh|max)\)\s*$", re.I)
 _index = {}
-_subs = {"by_parent": {}}
 _typed = {"mtime": None, "ids": set(), "texts": set()}
-_models_lock = threading.Lock()
-_models_state = {"list": [], "variants": {}, "raw_ids": set(), "at": 0.0, "busy": False}
 
 
 def transcript(sid):
@@ -43,31 +31,11 @@ def index():
             c = sqlite3.connect(f"file:{ROOT}/conversation_summaries.db?mode=ro", uri=True, timeout=1)
         try:
             c.row_factory = sqlite3.Row
-            cols = {r[1] for r in c.execute("pragma table_info(conversation_summaries)")}  # 旧版反重力没有后两列
-            name, killed = "agent_name" if "agent_name" in cols else "'' as agent_name", "killed" if "killed" in cols else "0 as killed"
-            rows = [dict(r) for r in c.execute(
+            _index = {r["conversation_id"]: dict(r) for r in c.execute(
                 "select conversation_id, title, preview, step_count, last_modified_time, workspace_uris, status,"
-                f" has_waiting_steps, {name}, parent_conversation_id, spawner_conversation_id, {killed},"
-                " (parent_conversation_id<>'' or spawner_conversation_id<>'') as is_child from conversation_summaries")]
-            _index = {r["conversation_id"]: r for r in rows}
-            by_parent = {}
-            for r in rows:
-                parent = (r.get("parent_conversation_id") or r.get("spawner_conversation_id") or "").strip()
-                cid = r["conversation_id"]
-                if not parent or parent == cid:
-                    continue
-                by_parent.setdefault(parent, []).append({
-                    "id": cid,
-                    "parent": parent,
-                    "title": (r.get("title") or "").strip(),
-                    "agent_name": (r.get("agent_name") or "").strip(),
-                    "preview": (r.get("preview") or "").strip(),
-                    "status": r.get("status") or "",
-                    "killed": bool(r.get("killed")),
-                    "at": iso(r.get("last_modified_time")),
-                    "cwd": workspace(r.get("workspace_uris")),
-                })
-            _subs["by_parent"] = by_parent
+                " has_waiting_steps,"
+                " (parent_conversation_id<>'' or spawner_conversation_id<>'') as is_child,"
+                " coalesce(nullif(parent_conversation_id,''), spawner_conversation_id) as parent from conversation_summaries")}
         finally:
             c.close()
     except sqlite3.Error:
@@ -75,19 +43,13 @@ def index():
     return _index
 
 
-def subagents(parent_sid=None):
-    """返回 agy 自己派出的子对话列表或全部映射。"""
-    if not _index:
-        index()
-    bp = _subs["by_parent"]
-    if parent_sid is not None:
-        return [dict(x) for x in bp.get(parent_sid, ())]
-    return {k: [dict(x) for x in v] for k, v in bp.items()}
-
-
 def subagent_counts_cached():
-    """纯内存读取已缓存的 agy 子任务 ID 映射。"""
-    return {k: [x["id"] for x in v] for k, v in _subs["by_parent"].items()}
+    """{父对话: [它自己派出的子 Agent 编号]}，用最近一次读到的索引。"""
+    out = {}
+    for sid, r in list(_index.items()):
+        if r.get("is_child") and r.get("parent") and r["parent"] != sid:
+            out.setdefault(r["parent"], []).append(sid)
+    return out
 
 
 def typed():
@@ -153,11 +115,12 @@ def feed(s, d):
     if d.get("type") == "USER_INPUT":
         t = user_text(d) or ("[图]" if d.get("media") else "")
         if t:
+            import docs
+            docs.note(s,t)
             s["turns"] += 1
             s["first"] = s["first"] or t[:600]
             s["prompt"] = t[:600]
             s["search"] = (s["search"] + "\n" + t[:2000].lower())[-40000:]
-            docs.note(s, t)
     elif d.get("type") == "PLANNER_RESPONSE" and (d.get("content") or "").strip():
         s["reply"] = d["content"].strip()[:3000]
 
@@ -212,22 +175,6 @@ _context = {}
 _models = {}  # 对话 -> 最近一次请求用的完整模型编号，等级写在末尾
 
 
-def model_in(b):
-    """一次请求的记录里写着用的哪个模型，如 gemini-4-neon-high。"""
-    try:
-        for want in (3, 28):
-            b = next((v for k, v in fields(b) if k == want and isinstance(v, bytes)), b"")
-        name = b.decode("ascii")
-    except (IndexError, UnicodeDecodeError):
-        return ""
-    return name if re.fullmatch(r"[a-z0-9][a-z0-9.\-]{2,60}", name) else ""
-
-
-def model_of(sid):
-    context(sid)
-    return _models.get(sid, "")
-
-
 def context(sid):
     """最近一次请求的 [已用, 上限]，单位 token；上限是自动压缩的位置。只读。"""
     p = ROOT / "conversations" / f"{sid}.db"
@@ -260,6 +207,22 @@ def context(sid):
         return out
     except (OSError, sqlite3.Error, IndexError, TypeError):
         return _context.get(sid, (0, [0, 0]))[1]
+
+
+def model_in(b):
+    """一次请求的记录里写着用的哪个模型，如 gemini-4-neon-high。"""
+    try:
+        for want in (3, 28):
+            b = next((v for k, v in fields(b) if k == want and isinstance(v, bytes)), b"")
+        name = b.decode("ascii")
+    except (IndexError, UnicodeDecodeError):
+        return ""
+    return name if re.fullmatch(r"[a-z0-9][a-z0-9.\-]{2,60}", name) else ""
+
+
+def model_of(sid):
+    context(sid)
+    return _models.get(sid, "")
 
 
 def _packed_varints(b):
@@ -494,112 +457,17 @@ def running(strict=False, *, sid=None, cached=False):
             raise
         return {}
     ttys = dict(x.split()[:2] for x in ps.splitlines() if len(x.split()) >= 2)
-    idx = index()
     out = {}
     for sid, p in pids.items():
         if p in ttys:
-            i = idx.get(sid) or {}
+            i = _index.get(sid) or {}
             st = "waiting" if i.get("has_waiting_steps") else "busy" if "RUNNING" in (i.get("status") or "") else "idle"
             out[sid] = {"tty": ttys[p], "status": st, "name": "", "pid": int(p)}
     return out
 
 
-def _split_model_effort(mid, name=""):
-    m_id = _EFFORT_ID_RE.search(mid or "")
-    m_nm = _EFFORT_NAME_RE.search(name or "")
-    eff = ""
-    base_id = (mid or "").strip()
-    base_name = (name or "").strip()
-    if m_id:
-        eff = m_id.group(1).lower()
-        base_id = base_id[:m_id.start()]
-    if m_nm:
-        eff = eff or m_nm.group(1).lower()
-        base_name = base_name[:m_nm.start()].strip()
-    return base_id, base_name or base_id, eff
-
-
-def _norm_key(s):
-    return re.sub(r"[^a-z0-9]+", "", (s or "").lower())
-
-
-def _group_models(raw_rows):
-    """将 agy models 按基础模型分组，剥离 (Low)/(Medium)/(High)/(XHigh) 强度后缀。"""
-    order = []
-    groups = {}
-    variants = {}
-    raw_ids = set()
-    for mid, name in raw_rows:
-        raw_ids.add(mid)
-        base_id, base_name, eff = _split_model_effort(mid, name)
-        if base_id not in groups:
-            order.append(base_id)
-            groups[base_id] = {"id": base_id, "name": base_name, "default_effort": eff, "efforts": []}
-            variants[base_id] = {}
-        if eff:
-            if eff not in groups[base_id]["efforts"]:
-                groups[base_id]["efforts"].append(eff)
-            variants[base_id][eff] = mid
-    out = []
-    for bid in order:
-        g = groups[bid]
-        if g["efforts"]:
-            g["efforts"] = sorted(g["efforts"], key=lambda e: _EFFORT_ORDER.index(e) if e in _EFFORT_ORDER else 99)
-        out.append(g)
-    return out, variants, raw_ids
-
-
-def _refresh_models():
-    try:
-        r = subprocess.run(agents.argv("agy", ["agy", "models"]), capture_output=True, text=True, timeout=15, env=ENV, stdin=subprocess.DEVNULL, cwd=HOME)
-        raw_rows = []
-        for line in (r.stdout or "").splitlines():
-            line = line.strip()
-            if "\t" not in line:
-                continue
-            mid, name = line.split("\t", 1)
-            mid, name = mid.strip(), name.strip()
-            if mid and not mid.startswith("Fetching"):
-                raw_rows.append((mid, name or mid))
-        out, variants, raw_ids = _group_models(raw_rows)
-        with _models_lock:
-            if out:
-                _models_state["list"] = out
-                _models_state["variants"] = variants
-                _models_state["raw_ids"] = raw_ids
-                _models_state["at"] = time.time()
-            else:
-                _models_state["at"] = time.time() - 3300
-    except (OSError, subprocess.TimeoutExpired):
-        with _models_lock:
-            _models_state["at"] = time.time() - 3300
-    finally:
-        with _models_lock:
-            _models_state["busy"] = False
-
-
-def models():
-    """后台刷新 agy models 列表，不阻塞 /api/list。"""
-    with _models_lock:
-        stale = time.time() - _models_state["at"] > 3600
-        if stale and not _models_state["busy"]:
-            _models_state["busy"] = True
-            threading.Thread(target=_refresh_models, daemon=True).start()
-        return [dict(m, efforts=list(m.get("efforts") or ())) for m in _models_state["list"]]
-
-
-def valid_model(mid):
-    if not mid:
-        return True
-    with _models_lock:
-        lst = _models_state["list"]
-        raw_ids = _models_state["raw_ids"]
-    if not lst:
-        return bool(re.fullmatch(r"[\w.:/-]{1,80}", mid))
-    return any(m["id"] == mid for m in lst) or mid in raw_ids
-
-
-def _raw_setting_model():
+def model():
+    """agy 自己记着的模型，新对话会接着用。"""
     try:
         if WIN:
             return str(json.loads((ROOT / "settings.json").read_text(encoding="utf-8")).get("model") or "")
@@ -608,71 +476,9 @@ def _raw_setting_model():
         return ""
 
 
-def model():
-    """agy 自己记着的基础模型（不含强度后缀），新对话会接着用。"""
-    raw = _raw_setting_model()
-    if not raw:
-        return ""
-    _, base_name, _ = _split_model_effort("", raw)
-    return base_name
-
-
-def effort():
-    """agy 自己记着的推理强度（优先读 effort 字段，否则从 model 后缀解析）。"""
-    try:
-        d = json.loads((ROOT / "settings.json").read_text())
-        eff = str(d.get("effort") or "").strip().lower()
-        if eff:
-            return eff
-        _, _, m_eff = _split_model_effort("", str(d.get("model") or ""))
-        return m_eff
-    except (OSError, ValueError, AttributeError):
-        return ""
-
-
-def resolve_model(mid, eff=""):
-    """将基础模型 ID + 推理强度映射回 agy CLI 识别的具体模型 ID。"""
-    mid = (mid or "").strip()
-    eff = (eff or "").strip().lower()
-    with _models_lock:
-        lst = list(_models_state["list"])
-        variants = {k: dict(v) for k, v in _models_state["variants"].items()}
-        raw_ids = set(_models_state["raw_ids"])
-    if not mid and eff and lst:
-        # 仅改推理强度时，按默认模型尝试匹配对应强度的变体 ID
-        nk = _norm_key(model())
-        hit = next((m for m in lst if _norm_key(m["id"]) == nk or _norm_key(m["name"]) == nk), None)
-        if hit and eff in variants.get(hit["id"], {}):
-            return variants[hit["id"]][eff]
-        return ""
-    if not mid:
-        return ""
-    # 如果传入的是旧的带强度变体 ID，先还原基础模型，再按新强度映射
-    base_id = mid
-    if mid not in variants and mid in raw_ids:
-        base_id, _, raw_eff = _split_model_effort(mid, "")
-        eff = eff or raw_eff
-    vmap = variants.get(base_id)
-    if vmap:
-        if eff and eff in vmap:
-            return vmap[eff]
-        def_eff = next((m.get("default_effort") for m in lst if m["id"] == base_id), "")
-        cur_eff = effort()
-        for pick in (cur_eff, def_eff, "high", "medium", "low"):
-            if pick and pick in vmap:
-                return vmap[pick]
-        return next(iter(vmap.values()))
-    return mid
-
-
-def args(sid, skip, text="", model="", effort="", look=False, extra_dir=""):
-    """标准启动参数；换命令、加代理由 agents.argv 按设置处理。look：侧聊只看不改，传路径时放行主对话目录。"""
-    cli_model = resolve_model(model, effort)
-    perm = ["--mode", "plan", *(["--add-dir", os.path.dirname(look)] if isinstance(look, str) else [])] if look else (["--dangerously-skip-permissions"] if skip else [])
-    dirs = ["--add-dir", extra_dir] if extra_dir else []
-    return ["agy", *perm, *dirs,
-            *(["--model", cli_model] if cli_model else []),
-            *(["--effort", effort] if effort else []),
+def args(sid, skip, text="", model="", look=False, extra_dir=""):
+    """标准启动参数；换命令、加代理由 agents.argv 按设置处理。look：侧聊，只看不改；是路径时为主对话的记录，所在文件夹要先放行。"""
+    return ["agy", *(["--mode", "plan", *(["--add-dir", os.path.dirname(look)] if isinstance(look, str) else [])] if look else ["--dangerously-skip-permissions"] if skip else []), *(["--add-dir", extra_dir] if extra_dir else []), *(["--model", model] if model else []),
             *(["--resume", sid] if sid else []), *(["--prompt-interactive=" + text] if text else [])]
 
 
@@ -700,6 +506,8 @@ def opened_by(pid):
 
 DOING = {"Generating": "正在组织回答", "Running command": "正在运行命令", "Searching web": "正在搜网页", "Searching": "正在搜索", "Reading": "正在读文件", "Editing": "正在改文件",
          "Writing": "正在写文件", "Thinking": "正在思考", "Signing in": "正在登录", "Loading": "正在载入", "Waiting": "正在等待", "Exploring": "正在查找", "Working": "正在处理"}
+
+
 _RULE_RE = re.compile(r"^\s*[─━═\-]{20,}\s*$")
 _BG_TASK_RE = re.compile(r"^\s*[●•◉○\u2800-\u28ff]\s*(?:\[(\d{2}:\d{2}:\d{2})\]\s*)?(.+?)\s+running\s*$", re.I)
 

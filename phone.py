@@ -10,7 +10,6 @@ import re
 import secrets
 import socket
 import ssl
-import sys
 import subprocess
 import sys
 import tempfile
@@ -1542,7 +1541,7 @@ def _force_close(sock):
 VIEW = frozenset(("/", "/vendor/xterm.js", "/vendor/xterm.css", "/vendor/addon-fit.js",
                   "/vendor/addon-unicode11.js", "/api/list", "/api/chat", "/api/tasks",
                   "/api/term", "/api/search", "/api/agents", "/api/doc", "/api/doc-image",
-                  "/api/image", "/api/version", "/api/changelog", "/api/app/relay", "/api/app/update", "/api/app/apk"))
+                  "/api/studio", "/api/image", "/api/version", "/api/changelog", "/api/app/relay", "/api/app/update", "/api/app/apk"))
 
 
 def _lan_source(ip):
@@ -1807,7 +1806,8 @@ def make_handler(base_handler):
             if not dev_id:
                 return False
             path = urlparse(self.path).path
-            if self.command != "GET" or path not in VIEW:
+            media = re.fullmatch(r"/studio-media/p[0-9a-f]{8,16}/(?:export|marker|board-img)/.+", path)
+            if self.command != "GET" or (path not in VIEW and not media):
                 if self._level == "view":
                     return False
                 if self._source == "外网":
@@ -1937,7 +1937,8 @@ def make_handler(base_handler):
             if not self.is_app and u.path in ("/pair", "/pair/wait", "/pair/app", "/pair/app/wait"):
                 return self._do_pair_post(u.path)
             if not self._origin_ok(required=True) or not self.allowed(True) or u.path.startswith("/pair"):
-                return self.send(403, {"error": "请刷新页面"})
+                error = "手机端仅支持只读查看剪辑工作台" if u.path == "/api/studio" else "请刷新页面"
+                return self.send(403, {"error": error})
             if u.path in ("/api/quit", "/api/phone", "/api/agents"):
                 return self.send(400, {"error": "这项操作只能在电脑上进行"})
             if u.path == "/api/upload":

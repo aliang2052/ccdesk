@@ -1,16 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="bg_page">#111214</color>
-    <color name="bg_card">#1C1D21</color>
-    <color name="bg_bar">#17181B</color>
-    <color name="ink_primary">#F2F2F7</color>
-    <color name="ink_secondary">#98989F</color>
+    <color name="bg_page">#141414</color>
+    <color name="bg_card">#1E1E1E</color>
+    <color name="bg_bar">#181818</color>
+    <color name="ink_primary">#F3F3F3</color>
+    <color name="ink_secondary">#A6A6A6</color>
     <color name="border_subtle">#24FFFFFF</color>
-    <color name="accent">#4C82FF</color>
-    <color name="accent_pressed">#3468E0</color>
+    <color name="accent">#F0F0F0</color>
+    <color name="accent_pressed">#D7D7D7</color>
     <color name="danger">#FF6B6B</color>
     <color name="danger_bg">#22FF6B6B</color>
-    <color name="surface_secondary">#2A2C32</color>
-    <color name="sas_bg">#1C2640</color>
+    <color name="surface_secondary">#2B2B2B</color>
+    <color name="sas_bg">#272727</color>
     <color name="scan_overlay">#99000000</color>
+    <color name="on_accent">#171717</color>
 </resources>

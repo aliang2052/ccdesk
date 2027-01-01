@@ -4,7 +4,7 @@ from datetime import datetime
 
 import agents
 
-NAMES = {"claude": "Claude", "codex": "Codex", "agy": "agy", "pi": "pi", "dsh": "DS Harness"}
+NAMES = {"claude": "Claude", "codex": "Codex", "agy": "agy", "pi": "pi", "dsh": "DSH"}
 
 
 def tool_name(kind):

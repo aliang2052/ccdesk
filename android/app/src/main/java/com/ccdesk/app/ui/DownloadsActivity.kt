@@ -3,6 +3,11 @@ package com.ccdesk.app.ui
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.net.Uri
+import android.provider.Settings
+import android.content.pm.PackageManager
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.FileProvider
+import java.io.File
 import android.os.Build
 import android.os.Bundle
 import android.view.LayoutInflater
@@ -60,6 +65,8 @@ class DownloadsActivity : AppCompatActivity() {
         applySystemBarStyle()
 
         app = application as CCDeskApp
+        pendingUpdateId = savedInstanceState?.getString("pending_update")
+        settingsReturned = savedInstanceState?.getBoolean("settings_returned") == true
 
         val root: View = findViewById(R.id.downloads_root)
         root.filterTouchesWhenObscured = true
@@ -111,6 +118,7 @@ class DownloadsActivity : AppCompatActivity() {
         } else {
             renderTasks(app.downloadManager.tasksSnapshot())
         }
+        resumeUpdate()
     }
 
     private fun showLockedState() {
@@ -122,6 +130,7 @@ class DownloadsActivity : AppCompatActivity() {
         lockContainer.visibility = View.GONE
         contentContainer.visibility = View.VISIBLE
         renderTasks(app.downloadManager.tasksSnapshot())
+        resumeUpdate()
     }
 
     private fun triggerUnlockPrompt() {
@@ -227,7 +236,7 @@ class DownloadsActivity : AppCompatActivity() {
                 metaView.text = "$sizeStr · $timeText"
 
                 btnPrimary.visibility = View.VISIBLE
-                btnPrimary.text = "打开"
+                btnPrimary.text = if (task.isApk()) "安装更新" else "打开"
                 btnPrimary.setOnClickListener { openDownloadedFile(task) }
 
                 btnSecondary.visibility = View.VISIBLE
@@ -262,7 +271,128 @@ class DownloadsActivity : AppCompatActivity() {
         }
     }
 
+    private var pendingUpdateId: String? = null
+    private var verifying = false
+    private var settingsReturned = false
+    private val installSettings = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) {
+        settingsReturned = true
+        resumeUpdate()
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        outState.putString("pending_update", pendingUpdateId)
+        outState.putBoolean("settings_returned", settingsReturned)
+        super.onSaveInstanceState(outState)
+    }
+
+    private fun DownloadTask.isApk() = fileName.endsWith(".apk", ignoreCase = true) ||
+        mimeType == "application/vnd.android.package-archive"
+
+    private fun notice(message: String) = Toast.makeText(this, message, Toast.LENGTH_LONG).show()
+
+    private fun resumeUpdate() {
+        if (!settingsReturned) return
+        val id = pendingUpdateId ?: return
+        if (!hasWindowFocus() || app.appLockManager.needsUnlock()) return
+        settingsReturned = false
+        pendingUpdateId = null
+        if (!packageManager.canRequestPackageInstalls()) {
+            notice("未授权安装，稍后可在下载管理中重试")
+            return
+        }
+        app.downloadManager.tasksSnapshot().find { it.id == id && it.isApk() }?.let { installUpdate(it) }
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) resumeUpdate()
+    }
+
+    private fun installUpdate(task: DownloadTask) {
+        if (verifying || app.appLockManager.needsUnlock() || task.status != DownloadStatus.COMPLETED) return
+        verifying = true
+        Thread {
+            val result = runCatching { verifiedUpdate(task) }
+            runOnUiThread {
+                verifying = false
+                if (isDestroyed || isFinishing || !hasWindowFocus() || app.appLockManager.needsUnlock()) return@runOnUiThread
+                val file = result.getOrNull()
+                if (file == null) {
+                    notice("仅支持安装同签名的 CCDesk 新版本，请检查版本或重新下载")
+                } else if (!packageManager.canRequestPackageInstalls()) {
+                    AlertDialog.Builder(this)
+                        .setTitle("允许 CCDesk 安装更新")
+                        .setMessage("请在系统设置中开启「允许来自此来源的应用」，然后返回此处确认安装。")
+                        .setNegativeButton("取消", null)
+                        .setPositiveButton("去授权") { _, _ ->
+                            try {
+                                settingsReturned = false
+                                pendingUpdateId = task.id
+                                installSettings.launch(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                                    Uri.fromParts("package", packageName, null)))
+                            } catch (_: Exception) {
+                                pendingUpdateId = null
+                                notice("请在设置中搜索「安装未知应用」，允许 CCDesk 后再点安装更新")
+                            }
+                        }.show()
+                } else {
+                    try {
+                        val uri = FileProvider.getUriForFile(this, "$packageName.fileprovider", file)
+                        startActivity(Intent(Intent.ACTION_VIEW).apply {
+                            setDataAndType(uri, "application/vnd.android.package-archive")
+                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        })
+                    } catch (_: Exception) {
+                        notice("系统未能打开安装器，请检查 CCDesk 的安装权限")
+                    }
+                }
+            }
+        }.start()
+    }
+
+    // Only give the installer the private copy whose package, signer and version we inspected.
+    @Suppress("DEPRECATION")
+    private fun verifiedUpdate(task: DownloadTask): File {
+        val uri = Uri.parse(requireNotNull(task.contentUri))
+        require(uri.scheme == "content")
+        val dir = File(cacheDir, "verified_updates").apply { mkdirs() }
+        val file = File.createTempFile("update-", ".apk", dir)
+        try {
+            requireNotNull(contentResolver.openInputStream(uri)).use { input ->
+                file.outputStream().use { output ->
+                    val buf = ByteArray(65536)
+                    var size = 0L
+                    while (true) {
+                        val n = input.read(buf)
+                        if (n < 0) break
+                        size += n
+                        require(size <= 128L * 1024 * 1024)
+                        output.write(buf, 0, n)
+                    }
+                }
+            }
+            val flags = PackageManager.GET_SIGNING_CERTIFICATES
+            val apk = requireNotNull(packageManager.getPackageArchiveInfo(file.path, flags))
+            val current = packageManager.getPackageInfo(packageName, flags)
+            require(apk.packageName == packageName && apk.longVersionCode > current.longVersionCode)
+            val signers = requireNotNull(apk.signingInfo).apkContentsSigners.toSet()
+            require(signers.isNotEmpty() && signers == requireNotNull(current.signingInfo).apkContentsSigners.toSet())
+            dir.listFiles()?.filter { it != file && it.lastModified() < System.currentTimeMillis() - 86400000L }
+                ?.forEach { it.delete() }
+            return file
+        } catch (e: Exception) {
+            file.delete()
+            throw e
+        }
+    }
+
     private fun openDownloadedFile(task: DownloadTask) {
+        if (task.isApk()) {
+            installUpdate(task)
+            return
+        }
         val rawUri = task.contentUri
         if (rawUri.isNullOrBlank()) {
             Toast.makeText(this, "文件链接不可用，请在系统「文件」应用的「下载」中查看", Toast.LENGTH_LONG).show()

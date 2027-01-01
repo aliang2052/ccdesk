@@ -6,6 +6,8 @@ sides.broken
 branches.json
 tasks.json
 webopen.json
+queue.json
+queue.broken-*.json
 places.json
 usage.json
 nap.json
@@ -28,3 +30,10 @@ __pycache__/
 dshlog/
 phone/
 dist/
+studio.json
+studio_srv.json
+studio_srv.log
+.studio_sample/
+.studio_rules_bak/
+session.err
+session.out

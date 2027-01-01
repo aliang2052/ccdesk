@@ -774,7 +774,7 @@ class TestDshBackendIntegration(unittest.TestCase):
 
         # 导出 Markdown 与分支（carry 模式）
         exp = server.export_chat(self.sid)
-        self.assertIn("DS Harness", exp["text"])
+        self.assertIn("DSH", exp["text"])
         self.assertIn("DshUniqueQuery", exp["text"])
         br = server.branch_chat(self.sid, "seq-4", "new")
         self.assertIn("carry", br)

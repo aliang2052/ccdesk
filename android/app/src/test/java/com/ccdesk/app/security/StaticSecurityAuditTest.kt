@@ -81,6 +81,7 @@ class StaticSecurityAuditTest {
             "android.permission.INTERNET",
             "android.permission.ACCESS_NETWORK_STATE",
             "android.permission.CAMERA",
+            "android.permission.REQUEST_INSTALL_PACKAGES",
             // Required on Android 13+ for status-bar file download progress notifications
             "android.permission.POST_NOTIFICATIONS",
             // Normal permissions merged by androidx.biometric for App Lock

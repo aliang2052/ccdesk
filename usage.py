@@ -1,5 +1,5 @@
 """三家的账号用量，和 Claude 各模型的上下文上限。都用官方命令查询，不消耗额度，也不碰登录凭据。"""
-import json, os, re, subprocess, threading, time
+import json, os, re, subprocess, sys, threading, time
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -214,7 +214,14 @@ JOBS = {"claude": claude, "codex": codex, "agy": antigravity}
 
 
 def current(force=False):
+    # macOS 隔离测试没有登录钥匙串。启动 Codex 查询用量会触发后台 Git 同步和系统弹窗。
+    isolated = False
+    if sys.platform == "darwin" and os.environ.get("CS_RULES_HOME"):
+        import pwd
+        isolated = HOME.resolve() != Path(pwd.getpwuid(os.getuid()).pw_dir).resolve()
     for kind, job in JOBS.items():
+        if isolated and kind == "codex":
+            continue
         last = data["tools"].get(kind) or {}
         if time.time() - last.get("tried", 0) > (20 if force else 60 if last.get("error") else EVERY):
             once(kind, lambda kind=kind, job=job: refresh(kind, job))
