@@ -974,6 +974,45 @@ def ask_daemon(method, params, limit=5):
         s.close()
 
 
+def failed_turn(sid):
+    """Only report the latest turn. Never replay user input from history."""
+    try:
+        rows = query("thread_history", "select turn_id,status,error_json from thread_turns "
+                     "where thread_id=? order by rollout_ordinal desc limit 1", (sid,))
+        if not rows or rows[0][1] != "failed":
+            return None
+        turn, _, raw = rows[0]
+        err = json.loads(raw or "{}")
+        msg = str(err.get("message") or "").lower()
+        code = str(err.get("codexErrorInfo") or "").lower()
+    except (sqlite3.Error, OSError, ValueError, TypeError, AttributeError):
+        return None
+    if "out of credits" in msg:
+        hint = "上次发送时工作区额度不足。额度恢复后可继续发送。"
+    elif "usagelimit" in code or "rate limit" in msg:
+        hint = "上次请求达到用量或频率限制，请稍后再试。"
+    elif "active writer" in msg:
+        hint = "上次会话被其他窗口占用，请确认没有正在执行的任务。"
+    elif any(k in msg + code for k in ("network", "timeout", "timed out", "connection", "stream", "disconnect")):
+        hint = "上次连接中断，请检查已完成的操作后再继续。"
+    else:
+        hint = "上一轮执行失败，请检查已完成的操作后再继续。"
+    return {"turn": turn, "hint": hint}
+
+
+def writer_open(sid):
+    """A lock file may outlive its owner. Check actual open handles before resume."""
+    path = ROOT / "thread-writer-locks" / (sid + ".lock")
+    if not path.exists():
+        return False
+    if WIN:
+        return bool(running(strict=True, sid=sid).get(sid))
+    r = subprocess.run(["/usr/sbin/lsof", "-w", "-Fp", str(path)],
+                       capture_output=True, text=True, timeout=3)
+    _check_proc(r)
+    return bool(r.stdout.strip())
+
+
 def shared_status(sid, limit=2):
     """Only join a live thread. Never resume, fork, or change its settings here."""
     if not daemon():
@@ -992,6 +1031,9 @@ def shared_status(sid, limit=2):
         return None
     if thread.get("canAcceptDirectInput") is False:
         return "error"
+    if state["type"] == "systemError":
+        # Only the existing owner may start another turn after a terminal failure.
+        return "retry" if thread.get("canAcceptDirectInput") is True and failed_turn(sid) else "error"
     if state["type"] == "idle":
         # The status notification can lag behind the persisted turn.
         return "busy" if status(sid) == "busy" else "idle"
@@ -1002,7 +1044,7 @@ def shared_status(sid, limit=2):
 
 def shared_send(sid, state, text, images, now=False):
     """A failed RPC may already have reached the server. Never retry via a TTY."""
-    if state not in ("idle", "busy"):
+    if state not in ("idle", "busy", "retry"):
         raise OSError("请先在原 Codex 窗口处理确认或错误")
     if text.startswith("/"):
         raise OSError("请在原 Codex 窗口执行斜杠命令")

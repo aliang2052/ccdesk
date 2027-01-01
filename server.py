@@ -2123,11 +2123,13 @@ def chat(sid, epoch, since):
             live = {"on":False, "shared":True, "kind":"codex", "status":shared}
         elif shared:
             live["shared"] = True
-            if shared in ("waiting","error") or live.get("status") in ("idle","busy"):
+            if shared in ("waiting","error","retry") or live.get("status") in ("idle","busy"):
                 live["status"] = shared
         elif not live.get("on") and (codex.ROOT / "thread-writer-locks" / (sid+".lock")).exists():
             if codex.running().get(sid, {}).get("app"):
                 live = {"on":False, "desktop":True, "kind":"codex"}
+        if shared == "retry":
+            live["recovery"] = codex.failed_turn(sid)
     aside = None if is_sub else side.of(sid)
     br = None if is_sub else branch.of(sid)
     if live.get("moved"): _queue_move(sid,live["moved"])
@@ -3156,23 +3158,31 @@ def say_tty(sid, kind, run, text, images):
 queued_now = set()  # 刚放进 Codex 排队里的对话，告诉网页这一句可以撤回
 
 
-def say_other(sid, kind, text, skip, images, now=False, require_shared=False):
+def say_other(sid, kind, text, skip, images, now=False, require_shared=False, retry_turn=None):
     """Codex、agy、pi 和 dsh：网页里开着就打进去，终端里开着就送过去，都没开就在网页里接上。
     Codex 忙的时候放进它自己的排队里；now 是用户点了“现在就插话”，直接打进去，它马上会看到，不能撤回。"""
     t = term.of(sid)
-    if kind == "codex" and (not t or (not t.opening and not pending(t) and not text.startswith("/"))):
+    if kind == "codex" and (retry_turn or not t or (not t.opening and not pending(t) and not text.startswith("/"))):
         try:
             shared = codex.shared_status(sid)
+            if retry_turn and (shared != "retry" or (codex.failed_turn(sid) or {}).get("turn") != retry_turn):
+                raise Fail("会话已有变化，请刷新记录后再决定是否发送")
             if require_shared and not shared:
                 raise Fail("共享连接已断开，请刷新确认后重新发送")
             if shared:
                 if t and t.info().get("status") == "waiting":
                     raise Fail("请先处理终端确认")
+                if shared == "error":
+                    raise Fail("原 Codex 会话暂不接受输入，请先在原窗口检查状态")
                 held = codex.shared_send(sid, shared, text, images, now)
                 drop_lost(sid)
                 unread.clear(sid)
                 return {"id":sid, "shared":True, "held":held}
         except (OSError, KeyError) as e:
+            if "active writer" in str(e).lower():
+                raise Fail("其他 Codex 窗口正在占用会话，请刷新后继续，未自动重发")
+            if isinstance(e, TimeoutError):
+                raise Fail("Codex 连接超时，发送结果未知，请先检查记录，避免重复发送")
             raise Fail("共享会话未确认提交，请先检查消息记录：" + str(e))
     closed = False
     if t and pending(t):
@@ -3226,6 +3236,12 @@ def say_other(sid, kind, text, skip, images, now=False, require_shared=False):
             return sid
     ov = _cwd_override(sid)
     if kind == "codex":
+        if not closed:
+            try:
+                if codex.writer_open(sid):
+                    raise Fail("已有 Codex 进程占用该会话，请刷新后继续，未启动第二个会话")
+            except (OSError, subprocess.TimeoutExpired, RuntimeError) as e:
+                raise Fail("无法确认 Codex 会话占用状态，请稍后再试") from e
         archived, native_cwd = codex.exists(sid)
         if archived:
             raise Fail("这个对话已归档，请先恢复")
@@ -3339,7 +3355,7 @@ def say(sid, text, skip, files=None, now=False, meta=None):
             side.begin(sid,text)
             return sid
         if agents.family(kind) != "claude" and not (aside and not aside.get("at")):
-            return say_other(sid, kind, text, skip, images, now, bool(meta and meta.get("shared")))
+            return say_other(sid, kind, text, skip, images, now, bool(meta and meta.get("shared")), (meta or {}).get("retryTurn"))
         if aside and not claude_file(sid) and agents.family(side_kind(aside)) != "claude":
             if (TRASH / sid).exists():
                 raise Fail("这个侧聊在回收站里，恢复后才能接着聊" if WIN else "这个侧聊在废纸篓里，恢复后才能接着聊")

@@ -53,3 +53,37 @@ class SharedCodex(unittest.TestCase):
             with self.assertRaises(s.Fail):
                 s.say_other('test','codex','hi',False,[],require_shared=True)
             self.rpc.assert_not_called()
+
+    def test_recover_only_explicitly_writable_failure(self):
+        for direct,expected in [(True,'retry'),(False,'error'),(None,'error')]:
+            self.rpc.side_effect = [{'data':['test']},{'thread':{'status':{'type':'systemError'},'canAcceptDirectInput':direct}}]
+            with patch.object(codex,'query',return_value=[('t','failed','{"message":"out of credits"}')]):
+                self.assertEqual(codex.shared_status('test'),expected)
+                self.assertIn('额度不足',codex.failed_turn('test')['hint'])
+
+    def test_no_retry_on_incomplete_state(self):
+        for state in ['inProgress','completed','interrupted']:
+            self.rpc.side_effect = [{'data':['test']},{'thread':{'status':{'type':'systemError'},'canAcceptDirectInput':True}}]
+            with patch.object(codex,'query',return_value=[('t',state,None)]):
+                self.assertEqual(codex.shared_status('test'),'error')
+
+    def test_recovery_starts_one_turn_on_existing_thread(self):
+        with patch.object(codex,'status',return_value='busy'):
+            self.assertFalse(codex.shared_send('test','retry','hi',['/image.png']))
+        self.rpc.assert_called_once()
+        method,data=self.rpc.call_args.args
+        self.assertEqual((method,data['threadId']),('turn/start','test'))
+        self.assertEqual(data['input'][0]['path'],'/image.png')
+
+    def test_stale_retry_cannot_send(self):
+        with patch.object(s.term,'of',return_value=None),patch.object(codex,'shared_status',return_value='retry'),patch.object(codex,'failed_turn',return_value={'turn':'new'}):
+            with self.assertRaisesRegex(s.Fail,'变化'):
+                s.say_other('test','codex','hi',False,[],retry_turn='old')
+        self.rpc.assert_not_called()
+
+    def test_conflicting_writer_does_not_spawn(self):
+        with patch.object(s.term,'of',return_value=None),patch.object(codex,'shared_status',return_value=None),patch.object(codex,'running',return_value={}),patch.object(codex,'writer_open',return_value=True),patch.object(s,'begin_other') as start,patch.object(s,'_cwd_override',return_value=None):
+            with self.assertRaisesRegex(s.Fail,'占用'):
+                s.say_other('test','codex','hi',False,[])
+            start.assert_not_called()
+        self.rpc.assert_not_called()
