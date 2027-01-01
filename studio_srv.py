@@ -217,13 +217,16 @@ class ProjectCtx:
             and all(len(k) <= 200 for k in d["glows"])
             and all(
                 isinstance(g, dict)
-                and set(g) <= {"way", "k", "r", "col", "move"}
-                and all(isinstance(g.get(x, ""), str) and len(g.get(x, "")) <= 8 for x in ("way", "move", "col"))
-                and re.fullmatch(r"(#[0-9a-fA-F]{6})?", g.get("col", ""))
-                and all(num(g.get(x, 1)) and 0 <= g.get(x, 1) <= 3 for x in ("k", "r"))
+                and set(g) <= {"way", "k", "r", "col", "move", "mat", "matk", "ink", "z", "dx", "dy", "pap", "cut", "rot"}
+                and all(isinstance(g.get(x, ""), str) and len(g.get(x, "")) <= 8 for x in ("way", "move", "col", "mat", "pap", "cut"))
+                and all(isinstance(g.get(x, ""), str) and re.fullmatch(r"(#[0-9a-fA-F]{6})?", g.get(x, "")) for x in ("col", "ink"))
+                and num(g.get("z", 1)) and 0.1 <= g.get("z", 1) <= 4
+                and all(num(g.get(x, 0)) and abs(g.get(x, 0)) <= 4000 for x in ("dx", "dy"))
+                and num(g.get("rot", 0)) and abs(g.get("rot", 0)) <= 30
+                and all(num(g.get(x, 1)) and 0 <= g.get(x, 1) <= 3 for x in ("k", "r", "matk"))
                 for g in glows
             ),
-            "花字发光格式不对",
+            "花字的发光、质感、材质或颜色大小格式不对",
         )
         base_fonts = studio.rules_dir() / "02_代码工程模板" / "web" / "fonts"
         use = [*d["fonts"].values(), *(e["o"]["font"] for l in d["fx"].values() for e in l if "font" in e.get("o", {}))]

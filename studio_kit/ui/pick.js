@@ -11,10 +11,9 @@ window.PICK = (() => {
   const find = id => FXT.list().find(q => o.idOf(q) === id), added = l => l.filter(e => !e.id && e.k !== 'bg');
   const at = (l, id) => id.includes('/') ? l.find(e => e.id === id) : added(l)[+id.split('+')[1]];
   const info = q => { const e = at(FXE.list(q.shot), o.idOf(q)) || {o: {}}; return {...e, no: e.no || [], d: e.d || {}}; };
-  function edit(q, fn, tag) {
-    const i = q.shot, id = o.idOf(q);
-    EDITOR.change(d => { const base = JSON.parse(JSON.stringify(FXE.origin(i))), l = d.fx[i] || base, e = at(l, id); if (!e) return; e.o = e.o || {}; fn(e, l); if (eq(l, FXE.origin(i))) delete d.fx[i]; else d.fx[i] = l; }, tag);
-  }
+  // 在一份修改 d 里改第 i 镜的一处动效；改完和原来一样就不留
+  o.fxIn = (d, i, id, fn) => { const base = JSON.parse(JSON.stringify(FXE.origin(i))), l = d.fx[i] || base, e = at(l, id); if (!e) return; e.o = e.o || {}; fn(e, l); if (eq(l, FXE.origin(i))) delete d.fx[i]; else d.fx[i] = l; };
+  const edit = (q, fn, tag) => EDITOR.change(d => o.fxIn(d, q.shot, o.idOf(q), fn), tag);
   const lead = (q, e, dur) => { const u = !e.id; if (e.k === 'hl' || e.k === 'out') return 0; if (e.k === 'cut') return -dur / 2; if (e.k === 'in') return u ? -dur / 2 : -dur * easeAt(e.o.ease || 'outCubic').arrive; return -.25; };
   // 这一镜里念到的词：[{t 念到的时间, word}]。同一个词出现几次时往后多带几个字，保证引擎认的是这一处
   const seg = window.Intl && Intl.Segmenter ? new Intl.Segmenter('zh', {granularity: 'word'}) : null;
@@ -75,7 +74,7 @@ window.PICK = (() => {
     }
     const r = $('c').getBoundingClientRect(), [x, y, w, hh] = q.box, X = r.left + (x + w / 2) / W * r.width, Y = r.top + y / H * r.height, below = r.top + (y + hh) / H * r.height + 8; let items;
     if (q.type === 'sub') items = [['改字', () => EDITOR.one({type: 'sub', id: q.i}, true)], ['样式', () => EDITOR.par('subs')], ['隐藏这句', () => hideSub(q.i)], ['让 AI 改', () => about(`字幕“${q.name}”`, q.box)]];
-    else if (q.type === 'text') { const T = {type: 'text', id: q.raw, shot: s.i}; items = [q.raw && ['改字', () => EDITOR.one(T, true)], q.raw && ['换字体', () => FONTP.item(q.raw, s.i)], (q.id || !q.raw) && ['换动效', () => swap(s.i, 'text', q.id ? nth(s.i, 'text', q.id) : FXE.list(s.i).filter(v => v.k === 'text').findIndex(v => !v.id && v.o.s === q.name))], ['让 AI 改', () => about(`“${q.name || ED.doc.texts[q.raw] || q.raw}”`, q.box)]]; }
+    else if (q.type === 'text') { const T = {type: 'text', id: q.raw, shot: s.i}; items = [q.raw && ['改字', () => EDITOR.one(T, true)], q.raw && ['调样式', () => FONTP.item(q.raw, s.i)], (q.id || !q.raw) && ['换动效', () => swap(s.i, 'text', q.id ? nth(s.i, 'text', q.id) : FXE.list(s.i).filter(v => v.k === 'text').findIndex(v => !v.id && v.o.s === q.name))], ['让 AI 改', () => about(`“${q.name || ED.doc.texts[q.raw] || q.raw}”`, q.box)]]; }
     else items = [['换动效', () => swap(s.i, 'in')], hasBg(s.i) && ['调底图', () => o.bg()], ['让 AI 换素材', () => about('这里的素材换成', q.box)]];
     open('bar4', 0, 0, items); const pw = pop.offsetWidth, ph = pop.offsetHeight; pop.style.left = clamp(X - pw / 2, 6, innerWidth - pw - 6) + 'px'; pop.style.top = (Y - ph - 8 < r.top ? Math.min(below, r.bottom - ph - 6) : Y - ph - 8) + 'px'; frameBox(q.box);
   };
@@ -167,19 +166,26 @@ window.PICK = (() => {
     const cur = () => ED.doc.texts[q.text] ?? q.text, ot = q.shots.filter(x => x !== i), inp = EDITOR.typed(h('input', {type: 'text', className: 'big', value: cur(), maxLength: 60, 'aria-label': '画面文字', onblur: () => { inp.value = cur(); }}), v => EDITOR.change(d => { if (!v.trim() || v === q.text) delete d.texts[q.text]; else d.texts[q.text] = v; }, 'tx' + q.text));
     return [inp, h('p', {className: 'note', textContent: (ot.length ? `第 ${ot.join('、')} 镜也有这句，会一起变。` : '') + '清空就恢复原文“' + q.text + '”。'})];
   }
-  // 发光：get 拿现在的，put 存改动。tag 相同的连续拖动算一步，撤销一次退回去
-  function glowBox(get, put) {
-    if (typeof FX_GLOW === 'undefined') return []; const g = {...FX_GLOW0, ...get()}, redo = () => EDITOR.render();
+  // 质感、发光：get 拿现在的，put 存改动。tag 相同的连续拖动算一步，撤销一次退回去
+  o.slide = (...a) => slide(...a);
+  // 加材质是另一条路：勾上只出纸的选项，质感和发光收起来（记录还留着，取消勾选就回来）
+  const swatch = n => { const v = h('canvas', {width: 132, height: 72}), c = v.getContext('2d'); texReady.catch(() => {}).then(() => { c.scale(.5, .5); fxPapSheet(c, {x: 22, y: 18, w: 220, h: 104}, 160, {...FX_GLOW0, pap: n}); }); return v; };
+  const papBox = (g, put, redo, pick) => [h('div', {className: 'paps', role: 'group', 'aria-label': '用哪种纸'}, ...Object.keys(PAPERS).map(n => h('button', {type: 'button', title: PAPERS[n].用, 'aria-pressed': g.pap === n, onclick: () => { put({pap: n}); redo(); }}, swatch(n), h('span', {textContent: n})))), pick('纸边', 'cut', Object.entries(FX_PAP_CUT).map(([n, u]) => [n, `${n}：${u}`])), slide('歪几度', -12, 12, 1, g.rot, '0 是摆正', v => put({rot: v}, 'rot'))];
+  const glowBox = o.glowBox = (get, put, ok = true, redo = () => EDITOR.render(), papOk = true) => {
+    if (typeof FX_GLOW === 'undefined') return []; const g = {...FX_GLOW0, ...get()};
     const pick = (name, key, L) => h('label', {className: 'f2'}, name, h('select', {'aria-label': name, onchange: e => { put({[key]: e.target.value}); redo(); }}, ...L.map(([v, t]) => h('option', {value: v, textContent: t, selected: v === g[key]}))));
-    const out = [pick('发光', 'way', [['', '不发光'], ...Object.entries(FX_GLOW).map(([n, u]) => [n, `${n}：${u}`])])]; if (!g.way) return out;
+    const canPap = typeof fxPapOk !== 'undefined' && papOk, chk = canPap ? [h('label', {className: 'papon'}, h('input', {type: 'checkbox', checked: !!g.pap, onchange: e => { put({pap: e.target.checked ? PAPER : ''}); redo(); }}), h('span', {textContent: '加材质'}), h('small', {textContent: '把字放到真纸上'}))] : [];
+    if (canPap && g.pap) return [...chk, ...papBox(g, put, redo, pick)];
+    const face = typeof FX_FACE === 'undefined' || !ok ? [] : [pick('质感', 'mat', [['', '正常：纯色'], ...Object.entries(FX_FACE).map(([n, u]) => [n, `${n}：${u}`])]), g.mat ? slide('质感强弱 %', 10, 200, 5, Math.round(g.matk * 100), '100 是标准', v => put({matk: v / 100}, 'matk')) : null].filter(Boolean);
+    const out = [...chk, ...face, pick('发光', 'way', [['', '不发光'], ...Object.entries(FX_GLOW).map(([n, u]) => [n, `${n}：${u}`])])]; if (!g.way) return out;
     const col = EDITOR.typed(h('input', {type: 'color', value: g.col || PG().pop, 'aria-label': '光的颜色'}), v => put({col: v}, 'c')); col.onchange = redo;
     return [...out, slide('多亮 %', 10, 200, 5, fxGlowPc('k', g.k), '100 是标准', v => put({k: fxGlowV('k', v)}, 'k')), slide('光照多远 %', 20, 200, 5, fxGlowPc('r', g.r), '100 是标准', v => put({r: fxGlowV('r', v)}, 'r')), pick('怎么亮', 'move', Object.entries(FX_GLOW_MOVE).map(([n, u]) => [n, `${n}：${u}`])),
       h('div', {className: 'f2'}, '光的颜色', h('div', {className: 'line', style: 'margin:0'}, col, h('span', {textContent: g.col ? '自己选的' : '自动：深底跟字色，浅底用重点色'}), g.col ? btn('恢复自动', () => { put({col: ''}); redo(); }) : null))];
-  }
-  const fxGlowBox = q => glowBox(() => (info(q).o || {}).glow, (x, tag) => edit(q, k => { const n = fxGlowSet(k.o.glow, x); if (n) k.o.glow = n; else delete k.o.glow; }, tag && 'glow' + tag + o.idOf(q)));
+  };
+  const fxGlowBox = q => glowBox(() => (info(q).o || {}).glow, (x, tag) => edit(q, k => { const n = fxGlowSet(k.o.glow, x); if (n) k.o.glow = n; else delete k.o.glow; }, tag && 'glow' + tag + o.idOf(q)), typeof FX_FACE === 'undefined' || fxFaceOk(info(q).k, info(q).n), undefined, typeof fxPapOk !== 'undefined' && fxPapOk(info(q).k, info(q).n));
   function textCard(q, i) {
     const e = FXE.list(i).find(x => x.raw === q.text), fx = e && FXT.list().find(x => o.idOf(x) === e.id);
-    return [head('画面文字', `第 ${i} 镜`), ...textInput(q, i), ...(fx ? fxGlowBox(fx) : FXE.setGlow ? glowBox(() => FXE.glow(q.text, i), (x, tag) => EDITOR.change(d => FXE.setGlow(d, q.text, i, x), tag && 'glow' + tag + q.text)) : []), acts(btn('换字体', () => FONTP.item(q.text, i)), fx ? btn('动效：' + e.n, () => EDITOR.one({type: 'fx', id: e.id, shot: i})) : null, btn('让 AI 改', () => about(`“${ED.doc.texts[q.text] ?? q.text}”`)))];
+    return [head('画面文字', `第 ${i} 镜`), ...textInput(q, i), ...(fx ? fxGlowBox(fx) : FXE.setGlow ? glowBox(() => FXE.glow(q.text, i), (x, tag) => EDITOR.change(d => FXE.setGlow(d, q.text, i, x), tag && 'glow' + tag + q.text)) : []), acts(btn('字体、颜色、大小', () => FONTP.item(q.text, i)), fx ? btn('动效：' + e.n, () => EDITOR.one({type: 'fx', id: e.id, shot: i})) : null, btn('让 AI 改', () => about(`“${ED.doc.texts[q.text] ?? q.text}”`)))];
   }
   // 点画面里面由 o.click 收（它要分清点到了什么）；点画面外的空处，小菜单、描边和选中一起取消
   document.addEventListener('pointerdown', e => {

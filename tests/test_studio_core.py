@@ -46,6 +46,15 @@ SCREENS = """() => { const x = document.createElement('canvas'), c = x.getContex
   run('笔记本', () => fxScr('推进屏幕', c, 1.4, {机器: '笔记本', 画: [A, B]})); run('花屏换镜', () => scrCut(c, .5, A, B));
   for (const k in SKINS) try { setSkin(k); fxSk(c, PG().ac, [100, 100, 400, 300, 20]); } catch (e) { bad.push(k + e.message); } setSkin(SKIN0); return bad; }"""
 
+# 找出跑出边框、被切掉的按钮、输入框和文字（用户 2027-01-01：按钮被挤出右边栏，以后不许再有）
+FITS = r"""(sel) => { const out = [], seen = new Set(), vis = e => { const r = e.getBoundingClientRect(), s = getComputedStyle(e); return r.width > 2 && r.height > 2 && s.visibility !== 'hidden' && e.checkVisibility(); };
+  for (const root of document.querySelectorAll(sel)) { if (!vis(root)) continue;
+    for (const e of root.querySelectorAll('button, input, select, textarea, canvas, label, span, b, p, h3, small, i')) { if (!vis(e) || e.closest('.sr')) continue; const r = e.getBoundingClientRect(), ctl = /BUTTON|INPUT|SELECT|TEXTAREA|CANVAS/.test(e.tagName);
+      if (ctl && e.tagName === 'BUTTON' && e.scrollWidth > e.clientWidth + 2 && getComputedStyle(e).textOverflow !== 'ellipsis') out.push(['按钮里的字被切', e]);
+      for (let p = e.parentElement; p; p = p.parentElement) { const s = getComputedStyle(p), q = p.getBoundingClientRect(), clip = s.overflowX !== 'visible'; if ((clip || p === root) && (r.right > q.right + 1.5 || r.left < q.left - 1.5)) { const scr = /auto|scroll/.test(s.overflowX) && p !== root && p.id !== 'panel' && !ctl; if (!scr && !(s.textOverflow === 'ellipsis' && !ctl)) out.push(['跑出 ' + (p.id || p.className || p.tagName) + ' ' + Math.round(Math.max(r.right - q.right, q.left - r.left)) + 'px', e]); break; } if (p === root) break; } }
+    if (root.scrollWidth > root.clientWidth + 1 && getComputedStyle(root).overflowX !== 'visible') out.push(['能左右滚 ' + (root.scrollWidth - root.clientWidth) + 'px', root]); }
+  return out.map(([w, e]) => `${w}：${e.tagName.toLowerCase()}${e.id ? '#' + e.id : ''}.${e.className} “${(e.getAttribute('aria-label') || e.textContent || e.value || '').trim().slice(0, 20)}”`).filter(x => !seen.has(x) && seen.add(x)); }"""
+
 
 class CoreTest(unittest.TestCase):
     setUpClass = classmethod(base.StudioTest.setUpClass.__func__)
@@ -126,25 +135,128 @@ class CoreTest(unittest.TestCase):
         self.assertEqual(len(seen), 5)
         self.assertEqual(one("FXE.setGlow(d, '直写字', 1, {way: ''})"), was)
         self.assertEqual(g.evaluate("Object.keys(ED.doc.glows).length"), 0)
+        # 质感：默认纯色，四种各不一样，能和发光一起用，关掉就回到原样
+        faces = {was}
+        for mat in ("渐变", "哑光", "金属", "玻璃"):
+            faces.add(one(f"FXE.setGlow(d, '直写字', 1, {{mat: '{mat}'}})"))
+        faces.add(one("FXE.setGlow(d, '直写字', 1, {matk: 2})"))
+        faces.add(one("FXE.setGlow(d, '直写字', 1, {way: '柔光'})"))
+        self.assertEqual(len(faces), 7)
+        self.assertEqual(g.evaluate("FXE.glow('直写字', 1)"), {"way": "柔光", "mat": "玻璃", "matk": 2})
+        one("FXE.setGlow(d, '直写字', 1, {way: ''})")
+        self.assertEqual(one("FXE.setGlow(d, '直写字', 1, {mat: ''})"), was)
+        self.assertEqual(g.evaluate("Object.keys(ED.doc.glows).length"), 0)
         # 调整面板：点到这句字，选一种光，拉强弱
         g.evaluate("EDITOR.one({type: 'text', id: '直写字', shot: 1})")
         g.get_by_label("发光", exact=True).select_option("灯箱")
         g.get_by_label("多亮 %", exact=True).fill("150")
         g.get_by_label("怎么亮", exact=True).select_option("慢慢亮")
+        g.get_by_label("质感", exact=True).select_option("金属")
+        g.get_by_label("质感强弱 %", exact=True).fill("150")
         g.evaluate("EDITOR.one({type: 'text', id: '新引擎', shot: 1})")
         g.get_by_label("发光", exact=True).select_option("柔光")
         g.wait_for_timeout(1500)
         d = json.loads((root / "工程" / "edits.json").read_text(encoding="utf-8"))
-        self.assertEqual(d["glows"], {"直写字|1": {"way": "灯箱", "k": 0.6, "move": "慢慢亮"}})
+        self.assertEqual(d["glows"], {"直写字|1": {"way": "灯箱", "k": 0.6, "move": "慢慢亮", "mat": "金属", "matk": 1.5}})
         self.assertEqual([e["o"]["glow"] for e in d["fx"]["1"] if e.get("id") == "1/text"], [{"way": "柔光"}])
+        # 改花字窗口：试的时候不动正式的，取消什么都不留，保存才写进去，撤销一次全退回
+        one("d.glows = {}")
+        body = "JSON.stringify({...ED.doc, rev: 0})"
+        keep = g.evaluate(body)
+        for save in (False, True):
+            g.evaluate("void FONTP.item('直写字', 1)")
+            w = g.locator("#fontdlg")
+            w.get_by_label("颜色", exact=True).fill("#ff5544")
+            w.get_by_label("大小 %", exact=True).fill("150")
+            w.get_by_label("左右", exact=True).fill("40")
+            w.get_by_label("质感", exact=True).select_option("渐变")
+            self.assertEqual(g.evaluate(body), keep)
+            w.get_by_text("保存" if save else "取消", exact=True).click()
+            w.wait_for(state="detached")
+            if not save:
+                self.assertEqual(g.evaluate(body), keep)
+        self.assertEqual(g.evaluate("FXE.glow('直写字', 1)"), {"ink": "#ff5544", "z": 1.5, "dx": 40, "mat": "渐变"})
+        g.evaluate("EDITOR.flush()")
+        g.locator("#undo").click()
+        self.assertEqual(g.evaluate("JSON.stringify(ED.doc.glows)"), "{}")
         # 换动效面板里新加的花字、成套花字也认；老引擎的项目不出这一项
         base_ = one("d.fx[1] = [{k: 'set', n: '扫光·天边刻宋', o: {s: '天亮了'}}]")
         self.assertNotEqual(one("d.fx[1][0].o.glow = {way: '背光'}"), base_)
+        self.assertEqual(one("d.fx[1][0].o.glow = {mat: '金属'}"), base_)      # 扫光自己带光，不吃质感
+        self.assertEqual(g.evaluate("[fxFaceOk('set', '扫光·天边刻宋'), fxFaceOk('text', '盖章'), fxFaceOk('text', '放大落定')]"), [False, False, True])
+        sets = "Object.keys(MAT_SET).find(n => fxFaceOk('set', n) && !/故障/.test(n))"
+        base_ = one(f"d.fx[1] = [{{k: 'set', n: {sets}, o: {{s: '天亮了'}}}}]")
+        self.assertNotEqual(one("d.fx[1][0].o.glow = {mat: '金属'}"), base_)
+        # 先带质感画过一次，关掉以后不能留在存好的图里
+        first = one("d.fx[1] = [{k: 'text', n: '盖章', o: {s: '带过', x: 960, y: 480, size: 150, glow: {mat: '玻璃'}}}]")
+        self.assertEqual(one("delete d.fx[1][0].o.glow"), first)
         base_ = one("d.fx[1] = [{k: 'text', n: '放大落定', o: {s: '新加的', x: 960, y: 480, size: 150}}]")
         self.assertNotEqual(one("d.fx[1][0].o.glow = {way: '灯箱'}"), base_)
+        self.assertNotEqual(one("d.fx[1][0].o.glow = {mat: '哑光'}"), base_)
+        # 加材质：勾上就换成纸的选项，质感和发光让开；取消勾选回到原样
+        plain = one("delete d.fx[1]; d.glows = {}")
+        glass = one("FXE.setGlow(d, '直写字', 1, {mat: '玻璃', way: '柔光'})")
+        g.evaluate("void FONTP.item('直写字', 1)")
+        w = g.locator("#fontdlg")
+        w.get_by_label("加材质").check()
+        self.assertEqual(w.get_by_label("质感", exact=True).count() + w.get_by_label("发光", exact=True).count(), 0)
+        w.get_by_role("button", name="牛皮包装纸").click()
+        w.get_by_label("纸边", exact=True).select_option("裁齐")
+        w.get_by_text("保存", exact=True).click()
+        w.wait_for(state="detached")
+        self.assertEqual(g.evaluate("FXE.glow('直写字', 1)"), {"way": "柔光", "mat": "玻璃", "pap": "牛皮包装纸", "cut": "裁齐"})
+        self.assertNotIn(one("0"), (plain, glass))
+        g.wait_for_timeout(1500)
+        d = json.loads((root / "工程" / "edits.json").read_text(encoding="utf-8"))
+        self.assertEqual(d["glows"]["直写字|1"].get("pap"), "牛皮包装纸")
+        self.assertEqual(one("FXE.setGlow(d, '直写字', 1, {pap: ''})"), glass)
+        one("d.glows = {}")
+        # 在小画面上点哪里，字的正中就到哪里（直接写的字、动效花字都行）
+        for raw, got in (("直写字", "(r => [r.dx, r.dy])(FXE.glow('直写字', 1) || {})"), ("新引擎", "(r => [r.x, r.y])(FXE.list(1).find(x => x.raw === '新引擎').o)")):
+            g.evaluate("t => void FONTP.item(t, 1)", raw)
+            w.get_by_role("slider", name="左右", exact=True).wait_for()
+            g.wait_for_timeout(1000)
+            cv = w.locator(".fview canvas")
+            r = cv.bounding_box()
+            spots = []
+            for fx, fy in ((0.3, 0.3), (0.6, 0.5)):
+                cv.click(position={"x": r["width"] * fx, "y": r["height"] * fy})
+                spots.append([float(w.get_by_role("slider", name=n, exact=True).input_value()) for n in ("左右", "上下")])
+            self.assertAlmostEqual(spots[1][0] - spots[0][0], 576, delta=12, msg=raw)
+            self.assertAlmostEqual(spots[1][1] - spots[0][1], 216, delta=12, msg=raw)
+            w.get_by_text("保存", exact=True).click()
+            w.wait_for(state="detached")
+            self.assertTrue(all(isinstance(v, (int, float)) for v in g.evaluate(got)), raw)
+            g.evaluate("EDITOR.flush()")
+            g.locator("#undo").click()
+        for n in g.evaluate("FX_COL_NO"):
+            base_ = one(f"d.fx[1] = [{{k: 'text', n: '{n}', o: {{s: '天亮|了', x: 960, y: 480, size: 150}}}}]")
+            self.assertNotEqual(one("d.fx[1][0].o.glow = {pap: '旧书页'}"), base_, n)
+            self.assertEqual(one("delete d.fx[1][0].o.glow"), base_, n)
         ok = g.evaluate("EDITOR.api('save', {base: ED.doc.rev, doc: {...ED.doc, glows: {'a|1': {way: '柔光', col: 'red'}}}}).then(() => '存进去了', e => e.message)")
         self.assertIn("发光", ok)
         one("delete d.fx[1]; d.glows = {}")
+
+    def fits(self, g):
+        """每一页、每个窗口，换成特别长的文字，宽窄两种窗口，都不能有东西跑出边框"""
+        keep = g.evaluate("JSON.stringify([ED.doc.texts, D.shots.map(s => s.text), FONTS.NAMES])")
+        g.evaluate("""() => { const L = '这是一句特别特别长的文字用来撑宽面板看按钮会不会被挤出去ABCDEFGHIJKLMNOPQRSTUVWXYZ'; D.shots.forEach(s => s.text = L + L);
+          ED.list.forEach(q => { ED.doc.texts[q.text] = L.slice(0, 60); }); for (const k in FONTS.NAMES) FONTS.NAMES[k] = '名字特别长的字体' + k.repeat(4); }""")
+        size, bad = g.viewport_size, []
+        for w in (1500, 820):
+            g.set_viewport_size({"width": w, "height": 900})
+            for js in ["EDITOR.show('marks')", "EDITOR.show('ver')", "EDITOR.show('learn')", "EDITOR.show('bgm')", *(f"EDITOR.par('{k}')" for k in ("one", "fx", "subs", "texts", "colors", "audio"))]:
+                g.evaluate(f"() => {{ {js}; }}")
+                g.wait_for_timeout(100)
+                bad += [f"{w} {js} {x}" for x in g.evaluate(FITS, "#top, #side, #panel, #meta, #tl")]
+            g.evaluate("void FONTP.item('直写字', 1)")
+            g.locator("#fontdlg").get_by_label("加材质").check()
+            bad += [f"{w} 改花字 {x}" for x in g.evaluate(FITS, "#fontdlg, .fside, .fbody")]
+            g.locator("#fontdlg").get_by_text("取消", exact=True).click()
+            g.locator("#fontdlg").wait_for(state="detached")
+        g.set_viewport_size(size)
+        g.evaluate("k => { const [t, s, n] = JSON.parse(k); ED.doc.texts = t; D.shots.forEach((q, i) => q.text = s[i]); Object.assign(FONTS.NAMES, n); ED.apply(ED.doc); EDITOR.render(); }", keep)
+        self.assertEqual(bad, [])
 
     def test_01_version_lock(self):
         pid, root, host = self.make("新项目", SCENES_V2)
@@ -191,6 +303,7 @@ class CoreTest(unittest.TestCase):
             self.assertEqual(g.evaluate(SCREENS), [])
             self.pick_kit(g, new_root)
             self.glow(g, new_root)
+            self.fits(g)
             self.timeline(g)
             self.assertEqual(g.evaluate(MATS), [])
             paper = g.evaluate("Object.keys(PAPERS).find(k => k !== PAPER0)")

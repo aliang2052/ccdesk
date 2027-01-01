@@ -29,7 +29,7 @@ const FX_TONE = [[16, 9], [4, 3], [48, 27]].map(([w, h]) => Object.assign(docume
 const fxTone = (c, D) => { const [a, s, b] = FX_TONE, g = a.getContext("2d"), m = s.getContext("2d"), q = b.getContext("2d"), S = fxL(2, D); g.globalCompositeOperation = "copy"; g.filter = "saturate(.6)"; g.imageSmoothingQuality = "high"; g.drawImage(S, 0, 0, 16, 9); g.filter = "none"; m.globalCompositeOperation = "copy"; m.imageSmoothingQuality = "high"; m.drawImage(a, 0, 0, 4, 3); m.globalCompositeOperation = "multiply"; m.globalAlpha = 0.6; m.drawImage(s, 0, 0); m.globalAlpha = 1; q.globalCompositeOperation = "copy"; q.imageSmoothingQuality = "high"; q.drawImage(s, 0, 0, 48, 27); c.save(); c.imageSmoothingEnabled = true; c.imageSmoothingQuality = "high"; c.drawImage(b, 0, 0, W, H); c.restore(); };
 const fxCell = (c, L, x, y, w, h, dx = x, dy = y, dw = w, dh = h) => c.drawImage(L, x, y, w, h, dx, dy, dw, dh);
 const huaOf = (s, z = 99) => { const f = typeof HUA_OF === "function" ? HUA_OF(s) : HUA; return z < 90 && typeof XIAO !== "undefined" && f === DA ? XIAO : f; };   // 播放器里可以给某一处花字单独换字体：工程里有 HUA_OF 就问它，没有就用默认。默认的猴尊宋体横笔细，90px 以下自动换普惠体粗
-// 渐变（用户 2026-12-31 定，规则 3.2）：同一个色系往亮处走一点，只给柱子、圆环、大数字这类大块；小字、标签、带字的色块保持纯色。另一头从当前颜色算出来，换配色、单独改色都跟着变
+// 渐变（用户 2026-12-31 定，规则 3.2）：同一个色系往亮处走一点，只给柱子、圆环这类大块；字默认纯色（用户 2027-01-01），标签、带字的色块也保持纯色。另一头从当前颜色算出来，换配色、单独改色都跟着变
 //   fxGr(c, 颜色, x0, y0, x1, y1, k)：从亮的一头到本色的一头；k 0–1 渐变多重。颜色不是 #RRGGBB 就原样返回
 const fxLite = (hex) => {
   if (fxLite[hex]) return fxLite[hex]; const [r, g, b] = [1, 3, 5].map((i) => { const v = parseInt(hex.slice(i, i + 2), 16) / 255; return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; });
@@ -74,20 +74,44 @@ const BGM = (() => {
     });
     return layers.bgM;
   }
-  return { layer, layers, draw: matDraw, USE: { 哑光: "光散得很开，摸上去是粉的，安静、耐看", 金属: "拉丝面，光一条条地反，图案像刻进去的", 玻璃: "图案像一片片立起来的玻璃，边上有亮线" } };
+  return { layer, layers, draw: matDraw, grain: matGrain, brush: matBrush, USE: { 哑光: "光散得很开，摸上去是粉的，安静、耐看", 金属: "拉丝面，光一条条地反，图案像刻进去的", 玻璃: "图案像一片片立起来的玻璃，边上有亮线" } };
 })();
 const fxBgMat = (c, n, t, o = {}) => { if (!o.mat && (o.deep ?? 1) === 1) return FX.bg[n](c, t, o); const A = o.deep ?? 1, plate = (q) => { q.fillStyle = palPlate(q); q.fillRect(0, 0, W, H); }; BGM.layer("bgA", (q) => { q.fillRect = () => { delete q.fillRect; }; FX.bg[n](q, t, { word: "工作流", ...o }); }); const L = BGM.layers.bgA; if (o.mat) { c.drawImage(BGM.draw(L, A, { mat: o.mat, matk: o.k ?? 1 }, t, plate), 0, 0); return; } c.save(); plate(c); const m = c.globalAlpha; for (let k = A; k > 0.004; k--) { c.globalAlpha = m * Math.min(1, k); c.drawImage(L, 0, 0); } c.restore(); };
 // ---------- 花字发光（用户 2026-12-31 要，规则 4.3.1）：一次只亮最重要的那一处；真人实拍上也能用，但不加霓虹描边 ----------
 //   fxGlow(c, draw, o, t)：draw(c) 照常画字；o = {way, k 强弱（标准 0.4，到 0.8 封顶）, r 范围（标准 0.3，到 0.6 封顶）, col 光的颜色（不写就跟字色）, move 怎么亮}；t 是这句字出来几秒
 const FX_GLOW = { 柔光: "字边一圈柔和的光", 灯箱: "字自己亮，像通了电的灯箱字", 背光: "灯藏在字后面，光打在底上，字压暗" };
 const FX_GLOW_MOVE = { 一直亮: "跟着字一起出来", 慢慢亮: "字先出来，光再慢慢上来", 开灯: "闪两下再亮稳", 呼吸: "一明一暗，很轻" };
-const FX_GLOW0 = { way: "", k: 0.4, r: 0.3, col: "", move: "一直亮" };   // 面板上的 100% 就是这两个数（用户 2026-12-31：不要太亮，光不用照多远）
+const FX_GLOW0 = { way: "", k: 0.4, r: 0.3, col: "", move: "一直亮", mat: "", matk: 1, ink: "", z: 1, dx: 0, dy: 0, pap: "", cut: "撕边", rot: -2 };   // 面板上的 100% 就是这两个数（用户 2026-12-31：不要太亮，光不用照多远）
 const fxGlowPc = (key, v) => Math.round((v / FX_GLOW0[key]) * 100), fxGlowV = (key, pc) => Math.round(pc * FX_GLOW0[key] * 10) / 1000;
 const fxGlowK = (move, t) => move === "慢慢亮" ? ease.io(clamp((t - 0.35) / 0.9)) : move === "开灯" ? (t < 0.3 ? 0 : t < 0.38 ? 0.75 : t < 0.5 ? 0.15 : t < 0.6 ? 0.85 : t < 0.68 ? 0.4 : 0.4 + 0.6 * clamp((t - 0.68) / 0.2)) : move === "呼吸" ? 0.78 + 0.22 * Math.cos((t * 6.2832) / 2.8) : 1;
 const fxGlowC = {}, fxGlowCv = (k, w, h) => { const v = (fxGlowC[k] = fxGlowC[k] || document.createElement("canvas")); if (v.width !== w || v.height !== h) { v.width = w; v.height = h; } const g = v.getContext("2d"); g.setTransform(1, 0, 0, 1, 0, 0); g.globalAlpha = 1; g.globalCompositeOperation = "source-over"; g.filter = "none"; g.clearRect(0, 0, w, h); return g; };
 let fxGlowOn = 0;
+// ---------- 花字质感（用户 2027-01-01 要，规则 4.3.1）：默认就是纯色，要了才加；只涂在笔画上，字后面的底板不动 ----------
+//   和发光存在同一条记录里：{mat: 渐变 / 哑光 / 金属 / 玻璃, matk 强弱 0–2}，走 fxGlow 就会带上。直接画一个词用 fxFaceText
+const FX_FACE = { 渐变: "上面亮一点，往下回到本色", 哑光: "细颗粒，不反光", 金属: "横着拉丝，中间一道反光，不做立体", 玻璃: "透亮，能看到后面的底，边上有亮线" };
+const FX_FACE_NO = ["撕纸标签", "盖章", "扫光点亮"], fxFaceOk = (k, n) => !FX_FACE_NO.includes(k === "set" && typeof MAT_SET !== "undefined" && MAT_SET[n] ? MAT_SET[n].fx : n);      // 前两个是真纸、真印章，扫光自己带光：这三种不出“质感”
+let fxFaceOff = 0;      // 正在画要存起来反复用的图：不涂质感，不然关掉了还留着
+const fxFaceBox = {}, fxFaceText = (c, ft, s, x, y, r, o) => {
+  const go = () => ft.call(c, s, x, y, ...r), q = o && FX_FACE[o.mat] && typeof c.fillStyle === "string" ? fxRgb(c.fillStyle) : null, k = o ? clamp(o.matk ?? 1, 0, 2) : 0, z = parseFloat((c.font.match(/([\d.]+)px/) || [])[1]) || 0;
+  if (!q || !k || fxFaceOff || z < 40 || !String(s).trim()) return go();      // 小字加质感看不清，照常画
+  // 上下边按“国”字量，逐字出来时每个字的明暗才对得齐
+  const id = c.font + c.textBaseline, b = (fxFaceBox[id] = fxFaceBox[id] || ((m) => [m.actualBoundingBoxAscent, m.actualBoundingBoxDescent])(c.measureText("国"))), m = c.measureText(s), y0 = y - b[0], y1 = y + b[1], x0 = x - m.actualBoundingBoxLeft, h = y1 - y0, hex = q[0], li = fxLum(hex) < 0.15 ? mxHex(hex, "#FFFFFF", 0.2) : fxLite(hex), up = (v) => mxHex(hex, li, Math.min(1, v * k)), dn = (v) => mxHex(hex, "#000000", v * k);
+  const gr = (...st) => { const g = c.createLinearGradient(x0, y0, x0 + h * 0.18, y1); st.forEach(([p, v]) => g.addColorStop(p, v)); return g; }, tile = (v, a, sx, sy) => { const p = c.createPattern(v, "repeat"); p.setTransform(new DOMMatrix([sx, 0, 0, sy, x0, y0])); c.fillStyle = p; for (; a > 0.004; a--) { c.globalAlpha = al * Math.min(1, a); go(); } c.globalAlpha = al; };
+  c.save(); const al = (c.globalAlpha *= q[1]), flat = () => { c.shadowColor = "transparent"; };
+  if (o.mat === "渐变") { c.fillStyle = gr([0, up(1)], [1, k > 1 ? dn(0.16 * (1 - 1 / k)) : hex]); go(); }
+  else if (o.mat === "哑光") { c.fillStyle = gr([0, hex], [1, dn(0.07)]); go(); flat(); tile(BGM.grain(), 0.26 * k, 1, 1); }
+  else if (o.mat === "金属") { c.fillStyle = gr([0, up(0.9)], [0.3, hex], [0.47, dn(0.13)], [0.55, up(1)], [0.7, hex], [1, dn(0.17)]); go(); flat(); tile(BGM.brush(), 0.24 * k, 1.6, 0.6); }
+  else { c.globalAlpha = al * (1 - 0.16 * k); c.fillStyle = gr([0, up(0.8)], [0.5, hex], [1, up(0.5)]); go(); flat(); c.globalAlpha = al * Math.min(1, 0.5 * k); c.fillStyle = gr([0, "rgba(255,255,255,.75)"], [0.44, "rgba(255,255,255,.12)"], [0.45, "rgba(255,255,255,0)"], [1, "rgba(255,255,255,.16)"]); go();
+    // 亮线只留在字的外沿：先描再把字里面挖掉，不然有的字体笔画交叠处会露线
+    const g = fxGlowCv("边", c.canvas.width, c.canvas.height); g.save(); g.setTransform(c.getTransform()); for (const a of ["font", "textAlign", "textBaseline", "letterSpacing"]) g[a] = c[a]; g.strokeStyle = gr([0, "#FFFFFF"], [0.5, li], [1, mxHex(li, "#FFFFFF", 0.5)]); g.lineWidth = Math.max(3, z * 0.02); g.lineJoin = "round"; g.strokeText(s, x, y, ...r); g.globalCompositeOperation = "destination-out"; g.fillStyle = "#000"; ft.call(g, s, x, y, ...r); g.restore();
+    c.setTransform(1, 0, 0, 1, 0, 0); c.globalAlpha = al * Math.min(1, 0.85 * k); c.drawImage(g.canvas, 0, 0); }
+  c.restore();
+};
+// 整段动效都带上质感：画的时候临时接管 fillText，画完还回去
+const fxFaceOn = (c, draw, o) => { const P = CanvasRenderingContext2D.prototype, ft = P.fillText, was = fxGlowOn; fxGlowOn = 1; P.fillText = function (s, x, y, ...r) { fxFaceText(this, ft, s, x, y, r, o); }; try { draw(c); } finally { P.fillText = ft; fxGlowOn = was; } };
 const fxGlow = (c, draw, o, t = 9) => {
-  const p = { ...FX_GLOW0, ...o }; if (!FX_GLOW[p.way] || !(p.k > 0) || fxGlowOn) return draw(c);
+  const p = { ...FX_GLOW0, ...o }; if (FX_FACE[p.mat] && !fxGlowOn) { const d = draw; draw = (c) => fxFaceOn(c, d, p); }
+  if (!FX_GLOW[p.way] || !(p.k > 0) || fxGlowOn) return draw(c);
   const w = c.canvas.width, h = c.canvas.height, w4 = Math.ceil(w / 4), h4 = Math.ceil(h / 4), m = c.getTransform(), z = Math.hypot(m.a, m.b) || 1, light = !!(PG().light || PAL.day), col = p.col || (light ? PG().pop : ""), on = fxGlowK(p.move, t), k = p.k * on, full = (g, v) => g.drawImage(v, 0, 0, w, h);
   const T = fxGlowCv("字", w, h); for (const a of ["font", "textAlign", "textBaseline", "fillStyle", "strokeStyle", "lineWidth", "lineJoin", "lineCap", "letterSpacing"]) T[a] = c[a]; T.save(); T.setTransform(m); fxGlowOn = 1; try { draw(T); } finally { fxGlowOn = 0; T.restore(); }
   // 光的颜色：不写就用字自己的颜色，几种颜色各发各的光；浅底上黑字发不出光，用重点色
@@ -112,9 +136,58 @@ const fxGlow = (c, draw, o, t = 9) => {
   }
   c.restore();
 };
-// 面板里改发光用：把改动并进原来的，和默认一样的不存；没选哪种光就返回 null
-const fxGlowSet = (old, x) => { const n = { ...FX_GLOW0, ...old, ...x }; if (!n.way) return null; for (const k in n) if (k !== "way" && n[k] === FX_GLOW0[k]) delete n[k]; return n; };
-// ---------- 色块质感：柱子、圆环、饼图、卡片、气泡、大数字的表面 ----------
+// 直接写的画面文字还能改颜色 ink、大小 z（倍）、位置 dx dy（像素）；动效花字用自己的 col、size、x、y，下面几种带底板或多色的不开放颜色
+const FX_COL_NO = ["反白逐块", "贴片标题", "撕纸标签", "错落弹字", "中英叠排", "译文盖行", "字演自己的意思"];
+// 面板里改发光、质感用：把改动并进原来的，和默认一样的不存；两样都没选就返回 null
+const fxGlowSet = (old, x) => { const n = { ...FX_GLOW0, ...old, ...x }; if (!n.way) for (const k of ["way", "k", "r", "col", "move"]) n[k] = FX_GLOW0[k]; if (!n.mat) n.matk = 1; if (!n.pap) { n.cut = FX_GLOW0.cut; n.rot = FX_GLOW0.rot; } for (const k in n) if (n[k] === FX_GLOW0[k]) delete n[k]; return Object.keys(n).length ? n : null; };
+// ---------- 花字加材质（用户 2027-01-01 要，规则 4.3.1）：把字放到真纸上，和质感、发光是两条路，加了纸就不涂质感、不发光 ----------
+//   也存在那条记录里：{pap: 7 种纸之一, cut: 撕边 / 裁齐, rot: 歪几度}。动效花字走 fxArt，直接写的一句字走 fxPapText
+const FX_PAP_CUT = { 撕边: "手撕的毛边，露一圈纸芯", 裁齐: "剪刀裁的直边" };
+const FX_PAP_NO = ["主体压字", "句中开窗", "数字翻牌", "大字退成标注", "左右立字", "扫光点亮", "盖章", "粒子聚字"], fxPapOk = (k, n) => k === "text" && !!FX.text[n] && !FX_PAP_NO.includes(n);      // 这几种要露画面、自己有牌子，或者字会散开、跑远，垫不住一张纸
+const FX_PAP_OWN = ["反白逐块", "贴片标题", "撕纸标签", "错落弹字", "译文盖行"];      // 自己换底板：每个字一块，或者原来的底板换成纸
+let fxPapNow = null;
+// 垫一张纸。同样比例的只画一次，放大缩小直接拉伸；Z 是存图时按多大的字画
+const fxPapSheet = (c, b, z, q, seed = 5, Z = Math.min(400, 50 * 2 ** Math.max(0, Math.ceil(Math.log2(z / 50))))) => {
+  const f = z / Z, B = { x: 0, y: 0, w: b.w / f, h: b.h / f }, was = PAPER; if (!(b.w > 1 && b.h > 1)) return;
+  c.save(); c.globalCompositeOperation = "source-over"; c.shadowColor = "rgba(0,0,0,.42)"; c.shadowBlur = 18; c.shadowOffsetX = 0; c.shadowOffsetY = 8; c.translate(b.x, b.y); c.scale(f, f); if (PAPERS[q.pap]) PAPER = q.pap;
+  try { fxKeep(c, "垫纸" + q.cut + seed, B, (g) => { const p = fxLab(); if (q.cut === "裁齐") fxCut2(g, B, (g) => g.rect(0, 0, B.w, B.h), p.col, { 料: p.料, 细: p.细, 皱: p.皱, 厚: p.厚, seed }, (g) => fxGrid(g, B, p.格)); else fxTornPaper(g, B, null, { amp: Math.min(11, Z * 0.05), seed, core: Math.min(15, Z * 0.07), 纹: seed }); }); } finally { PAPER = was; c.restore(); }
+};
+// 有纸就画纸的那份：撕边会毛出去一点，裁切放宽 m；没有照原样
+const fxPapOr = (c, [x, y, w, h], m, flat, pap) => pap ? w > 0 && h > 0 && fxClip(c, x - m, y - m, w + 2 * m, h + 2 * m, (c) => fxPapWear(c, pap, fxPapNow)) : fxClip(c, x, y, w, h, flat);
+// 纸上的字：没什么颜色的一律墨黑，有颜色的压深到看得清
+const fxPapInkC = {}, fxPapInk = (col, q) => { const p = (PAPERS[q.pap] || PAPERS[PAPER]).色, id = col + p; if (typeof col !== "string") return "#1D1A18"; if (fxPapInkC[id]) return fxPapInkC[id]; const a = fxRgb(col); if (!a) return "#1D1A18"; const v = [1, 3, 5].map((i) => parseInt(a[0].slice(i, i + 2), 16)), hi = Math.max(...v); let h = a[0]; if (!hi || (hi - Math.min(...v)) / hi < 0.3) h = "#1D1A18"; else for (let i = 0; i < 12 && fxLum(p) / fxLum(h) < 3.6; i++) h = mxHex(h, "#000000", 0.12); return (fxPapInkC[id] = h + Math.round(a[1] * 255).toString(16).padStart(2, "0")); };
+const fxPapWear = (c, draw, q) => {
+  const P = CanvasRenderingContext2D.prototype, ft = P.fillText, st = P.strokeText, was = [fxGlowOn, fxPapNow]; fxGlowOn = 1; fxPapNow = q;
+  P.fillText = function (...a) { this.save(); this.fillStyle = fxPapInk(this.fillStyle, q); this.shadowColor = "transparent"; this.globalCompositeOperation = "multiply"; ft.apply(this, a); this.restore(); };      // 正片叠底：纸纹透过墨
+  P.strokeText = function (...a) { this.save(); this.shadowColor = "transparent"; this.strokeStyle = this.lineWidth >= 10 ? (PAPERS[q.pap] || PAPERS[PAPER]).色 : fxPapInk(this.strokeStyle, q); st.apply(this, a); this.restore(); };      // 粗描边是给字隔开底的，换成纸的颜色
+  try { draw(c); } finally { P.fillText = ft; P.strokeText = st; [fxGlowOn, fxPapNow] = was; }
+};
+// 这句字演完占多大：空跑一遍，量每次写字的位置
+let fxPapCv = null; const fxPapBoxes = new Map(), fxPapBox = (draw) => {
+  fxPapCv = fxPapCv || Object.assign(document.createElement("canvas"), { width: W, height: H }).getContext("2d"); const g = fxPapCv, P = CanvasRenderingContext2D.prototype, ft = P.fillText, st = P.strokeText, was = fxGlowOn; g.reset(); let b = null, z = 0;
+  P.fillText = P.strokeText = function (s, x, y) { if (this !== g || !String(s).trim() || this.globalAlpha < 0.02) return; const m = this.measureText(s), T = this.getTransform(); z = Math.max(z, (parseFloat((this.font.match(/([\d.]+)px/) || [])[1]) || 0) * Math.hypot(T.b, T.d)); for (const X of [x - m.actualBoundingBoxLeft, x + m.actualBoundingBoxRight]) for (const Y of [y - m.actualBoundingBoxAscent, y + m.actualBoundingBoxDescent]) { const u = T.a * X + T.c * Y + T.e, v = T.b * X + T.d * Y + T.f; b = b ? [Math.min(b[0], u), Math.min(b[1], v), Math.max(b[2], u), Math.max(b[3], v)] : [u, v, u, v]; } };
+  fxGlowOn = 1; try { draw(g); } finally { P.fillText = ft; P.strokeText = st; fxGlowOn = was; }
+  return b && z ? { x: b[0] - z * 0.34, y: b[1] - z * 0.24, w: b[2] - b[0] + z * 0.68, h: b[3] - b[1] + z * 0.48, z } : null;
+};
+const fxPapFx = (c, n, s, x, t, o) => {
+  if (t < 0) return; const q = { ...FX_GLOW0, ...o }, run = (c, u) => FX.text[n](c, s, x, u); c.save(); c.shadowColor = "transparent";
+  try {
+    if (/撕纸标签|错落弹字/.test(n)) return fxPapWear(c, (c) => run(c, t), q); if (FX_PAP_OWN.includes(n)) { fxPapNow = q; try { return run(c, t); } finally { fxPapNow = null; } }
+    const live = n === "字演自己的意思" && !/去除|拉开/.test(s);      // 字自己变大变小，纸跟着一起变
+    const id = [n, s, x.x, x.y, x.size, x.sub, x.gap, Math.round(fxW(c, s, 100))].join("|"); let b = live ? fxPapBox((g) => run(g, t)) : fxPapBoxes.get(id);
+    if (!b && !live) { const wd = Math.max(...String(s).split("|").map((p) => fxW(c, p, x.size))); b = (n !== "旧词翻新词" && fxPapBox((g) => { if (n === "拆词细讲") run(g, 0.6); run(g, 9); })) || { x: x.x - wd / 2 - x.size * 0.34, y: x.y - x.size * 0.72, w: wd + x.size * 0.68, h: x.size * 1.44, z: x.size }; if (fxPapBoxes.size > 200) fxPapBoxes.clear(); fxPapBoxes.set(id, b); } if (!b) return;
+    const k = clamp(t / 0.45), e = live ? 1 : ease.outBack(k); if (e <= 0) return;
+    fxAt(c, b.x + b.w / 2, b.y + b.h / 2, (c) => { fxPapSheet(c, b, b.z, q, 5, live ? 200 : undefined); fxClip(c, b.x, b.y, b.w, b.h, (c) => fxPapWear(c, (c) => run(c, t), q)); }, e, e, live ? q.rot : lerp(q.rot - 9, q.rot, k));
+  } finally { c.restore(); }
+};
+// 一句花字的总入口：加了材质走纸，没加走质感和发光
+const fxArt = (c, n, s, x, t, o) => o && o.pap && fxPapOk("text", n) ? fxPapFx(c, n, s, x, t, o) : fxGlow(c, (c) => FX.text[n](c, s, x, t), o, t);
+// 直接写的一句字：纸垫在这句后面，跟着它一起动。ft 是原来的 fillText
+const fxPapText = (c, ft, s, x, y, r, o) => {
+  const q = { ...FX_GLOW0, ...o }, z = parseFloat((c.font.match(/([\d.]+)px/) || [])[1]) || 40, m = c.measureText(s), k = c.measureText("国"), X = x + (m.actualBoundingBoxRight - m.actualBoundingBoxLeft) / 2, Y = y + (k.actualBoundingBoxDescent - k.actualBoundingBoxAscent) / 2, w = m.actualBoundingBoxRight + m.actualBoundingBoxLeft + z * 0.5, h = z * 1.16;
+  c.save(); c.translate(X, Y); c.rotate((q.rot * Math.PI) / 180); c.translate(-X, -Y); fxPapSheet(c, { x: X - w / 2, y: Y - h / 2, w, h }, z, q); c.fillStyle = fxPapInk(c.fillStyle, q); c.shadowColor = "transparent"; c.globalCompositeOperation = "multiply"; ft.call(c, s, x, y, ...r); c.restore();
+};
+// ---------- 色块质感：柱子、圆环、饼图、卡片、气泡的表面（字的质感单独调，见 FX_FACE） ----------
 // 和配色、用纸一样，一期只选一种，在 palettes.js 的 THEME_SKIN 那一行选。真纸做的标签、真人实拍、译文条、四种保留花字不受影响
 //   fxSk(c, 颜色, [x, y, w, h, 圆角], {gr})：画一块带本期质感的色块。不是方的就把第三个参数写成画路径的函数，再给 b: [x, y, w, h]
 //   gr: [x0, y0, x1, y1, k] 同 fxGr，只给不带字的大块；上面有字的不写 gr，字色用 fxInk(颜色) 取，不要用 onCol
@@ -160,7 +233,7 @@ const fxSk = (c, col, P, o = {}) => {
   else { fill(SKIN === "箔面" && hot ? diag([0, fxLite(hex)], [0.28, hex], [0.5, mxHex(hex, "#000000", 0.2)], [0.66, mxHex(fxLite(hex), "#FFFFFF", 0.25)], [1, mxHex(hex, "#000000", 0.08)]) : G()); const p = fxPat(x, y + h); if (p) fxA(c, o.gr ? 1 : hot ? 0.6 : 0.35, () => fill(p)); if (SKIN === "箔面") rim("rgba(255,255,255,.35)", 2); }
   c.restore();
 };
-const fxT = (c, s, x, y, size, col, al = "center", font = huaOf(s, size)) => { if (s == null || s === "") return 0; c.font = `${size}px ${font}`; c.textAlign = al; c.textBaseline = "middle"; if (PAL.popLine && col === PAL.popLight && PG().light) { const m = c.measureText(s), w = m.width, x0 = x - (al === "center" ? w / 2 : al === "right" || al === "end" ? w : 0), p = size * (String(s).length > 1 ? 0.12 : 0.03), r = c.measureText("0"), a = Math.max(m.actualBoundingBoxAscent, r.actualBoundingBoxAscent), d = Math.max(r.actualBoundingBoxDescent, String(s).length > 1 ? m.actualBoundingBoxDescent : 0); c.fillStyle = col; c.fillRect(x0 - p, y - a - size * 0.12, w + 2 * p, a + d + size * 0.24); c.fillStyle = PAL.onPop; } else c.fillStyle = size >= 150 && /\d/.test(s) && (col === PG().pop || col === PG().ac) ? fxGr(c, col, 0, y - size * 0.4, 0, y + size * 0.4) : col; c.fillText(s, x, y); if (SKINS[SKIN].料 && typeof c.fillStyle !== "string") { const p = fxPat(x, y + size / 2); if (p) { c.fillStyle = p; c.fillText(s, x, y); } } return c.measureText(s).width; };
+const fxT = (c, s, x, y, size, col, al = "center", font = huaOf(s, size)) => { if (s == null || s === "") return 0; c.font = `${size}px ${font}`; c.textAlign = al; c.textBaseline = "middle"; if (PAL.popLine && col === PAL.popLight && PG().light) { const m = c.measureText(s), w = m.width, x0 = x - (al === "center" ? w / 2 : al === "right" || al === "end" ? w : 0), p = size * (String(s).length > 1 ? 0.12 : 0.03), r = c.measureText("0"), a = Math.max(m.actualBoundingBoxAscent, r.actualBoundingBoxAscent), d = Math.max(r.actualBoundingBoxDescent, String(s).length > 1 ? m.actualBoundingBoxDescent : 0); c.fillStyle = col; c.fillRect(x0 - p, y - a - size * 0.12, w + 2 * p, a + d + size * 0.24); c.fillStyle = PAL.onPop; } else c.fillStyle = col; c.fillText(s, x, y); return c.measureText(s).width; };
 const fxW = (c, s, size, font = huaOf(s, size)) => { c.save(); c.font = `${size}px ${font}`; const w = c.measureText(s).width; c.restore(); return w; };
 const fxFit = (c, s, size, max) => { if (s == null || s === "") return size; const w = fxW(c, s, size); return w > max ? (size * max) / w : size; };   // 字太长就缩到 max 宽以内
 const fxCd = () => { const g = PG(), h = (s, i) => parseInt(s.slice(i, i + 2), 16); return g.light ? "#FFFFFF" : `rgb(${[1, 3, 5].map((i) => Math.round(lerp(h(g.card, i), h(g.mu, i), 0.24))).join(",")})`; };   // 要从底色里跳出来的卡片色
@@ -235,17 +308,17 @@ const fxNum = (v, d = 0) => v.toFixed(d).replace(/\B(?=(\d{3})+(?!\d))/g, ",");
 Object.assign(FX.text, {
   逐字升起: (c, s, o, t) => charsUp(c, s, o.x - fxW(c, s, o.size) / 2, o.y, o.size, o.col || PG().fg, t, 0, 0.07),
   放大落定: (c, s, o, t) => { const e = ease.outExpo(clamp(t / 0.6)); fxA(c, t * 6, (c) => fxAt(c, o.x, o.y, (c) => fxT(c, s, o.x, o.y, o.size, o.col || PG().fg), lerp(5, 1, e))); },
-  反白逐块: (c, s, o, t) => { const g = PG(), w = o.size * 1.12, x0 = o.x - ((s.length - 1) * w) / 2; [...s].forEach((h, i) => { const e = fxS(t, i, 0.09, 0.4); if (e > 0) fxClip(c, x0 + i * w - w / 2, o.y + o.size * 0.62 - o.size * 1.24 * e, w - 6, o.size * 1.24 * e, (c) => { const r = i < s.length / 2; c.fillStyle = r ? g.fg : g.ac; c.fillRect(0, 0, W, H); fxT(c, h, x0 + i * w - 3, o.y, o.size, r ? g.bg : onCol(g.ac)); }); }); },
+  反白逐块: (c, s, o, t) => { const g = PG(), w = o.size * 1.12, x0 = o.x - ((s.length - 1) * w) / 2; [...s].forEach((h, i) => { const e = fxS(t, i, 0.09, 0.4); if (e > 0) fxPapOr(c, [x0 + i * w - w / 2, o.y + o.size * 0.62 - o.size * 1.24 * e, w - 6, o.size * 1.24 * e], o.size * 0.16, (c) => { const r = i < s.length / 2; c.fillStyle = r ? g.fg : g.ac; c.fillRect(0, 0, W, H); fxT(c, h, x0 + i * w - 3, o.y, o.size, r ? g.bg : onCol(g.ac)); }, fxPapNow && ((c) => { const z = o.size; fxPapSheet(c, { x: x0 + i * w - w / 2 + 2, y: o.y - z * 0.58, w: w - 10, h: z * 1.16 }, z, fxPapNow, 5 + i); fxT(c, h, x0 + i * w - 3, o.y, z, i < s.length / 2 ? "#1D1A18" : g.ac); })); }); },
   空心填实: (c, s, o, t) => { const g = PG(), w = fxW(c, s, o.size); fxA(c, t * 4, (c) => { c.font = `${o.size}px ${HUA}`; c.textAlign = "center"; c.textBaseline = "middle"; c.strokeStyle = g.mu; c.lineWidth = 3; c.strokeText(s, o.x, o.y); }); fxClip(c, o.x - w / 2 - 10, o.y - o.size, (w + 20) * ease.io(clamp((t - 0.4) / 0.9)), o.size * 2, (c) => fxT(c, s, o.x, o.y, o.size, o.col || g.fg)); },
   大数字小单位: (c, s, o, t) => { const m = String(s).match(/^([^\d]*)([\d.,]+)(.*)$/) || [0, "", "0", s], v = +m[2].replace(/,/g, ""), d = (m[2].split(".")[1] || "").length, e = ease.out(clamp(t / 1.1)), z = o.size * 1.5, n = m[1] + fxNum(v * e, d), w = fxW(c, m[1] + m[2], z), u = fxW(c, m[3], o.size * 0.55), x = o.x - (w + u + 14) / 2; fxT(c, n, x + w, o.y, z, o.col || PG().pop, "right"); fxA(c, (t - 0.5) * 3, (c) => fxT(c, m[3], x + w + 14, o.y + z * 0.24, o.size * 0.55, PG().fg, "left")); },
   左右立字: (c, s, o, t) => { const n = Math.ceil(s.length / 2); [[s.slice(0, n), -1], [s.slice(n), 1]].forEach(([p, d]) => { const e = ease.outExpo(clamp((t - (d > 0 ? 0.15 : 0)) / 0.8)); fxA(c, e, (c) => fxT(c, p, o.x + d * (o.gap || 560) + d * 300 * (1 - e), o.y, o.size * 1.3, o.col || PG().fg)); }); },
   竖排标题: (c, s, o, t) => { const h = o.size * 1.12, y0 = o.y - ((s.length - 1) * h) / 2; c.fillStyle = PG().ac; const L = s.length * h * ease.flow(clamp(t / 0.8)); c.fillRect(o.x - o.size * 0.8, y0 - h / 2, 8, L); [...s].forEach((q, i) => { const e = fxS(t - 0.15, i, 0.09, 0.6); fxA(c, e, (c) => fxT(c, q, o.x + 60 * (1 - e), y0 + i * h, o.size, o.col || PG().fg)); }); },
-  贴片标题: (c, s, o, t) => { const w = fxW(c, s, o.size) + o.size, h = o.size * 1.45, e = ease.flow(clamp((t - 0.15) / 0.6)), g = PG(), x = o.x - w / 2; c.fillStyle = g.ac; const a = ease.outExpo(clamp(t / 0.35)); c.fillRect(x - 22, o.y - (h / 2) * a, 22, h * a); fxClip(c, x, o.y - h / 2, w * e, h, (c) => { c.fillStyle = g.light ? "#FFFFFF" : g.fg; c.fillRect(x, o.y - h / 2, w, h); fxT(c, s, o.x - 60 * (1 - e), o.y, o.size, PAL.ink); }); },
-  撕纸标签: (c, s, o, t) => { const w = fxW(c, s, o.size) + o.size * 0.9, h = o.size * 1.42, e = ease.outBack(clamp(t / 0.45)); if (t < 0) return; fxAt(c, o.x, o.y, (c) => { c.shadowColor = "rgba(0,0,0,.42)"; c.shadowBlur = 20; c.shadowOffsetY = 9; { const B = { x: o.x - w / 2, y: o.y - h / 2, w, h }; fxKeep(c, "撕签" + s, B, (g) => fxTornPaper(g, B, null, { amp: o.size * 0.055, seed: 5, core: o.size * 0.08 }, (g) => fxT(g, s, o.x, o.y, o.size, "#1D1A18"))); } }, e, e, lerp(-14, -3, clamp(t / 0.45))); },
+  贴片标题: (c, s, o, t) => { const w = fxW(c, s, o.size) + o.size, h = o.size * 1.45, e = ease.flow(clamp((t - 0.15) / 0.6)), g = PG(), x = o.x - w / 2; c.fillStyle = g.ac; const a = ease.outExpo(clamp(t / 0.35)); if (!fxPapNow) c.fillRect(x - 22, o.y - (h / 2) * a, 22, h * a); fxPapOr(c, [x, o.y - h / 2, w * e, h], o.size * 0.16, (c) => { c.fillStyle = g.light ? "#FFFFFF" : g.fg; c.fillRect(x, o.y - h / 2, w, h); fxT(c, s, o.x - 60 * (1 - e), o.y, o.size, PAL.ink); }, fxPapNow && ((c) => { fxPapSheet(c, { x, y: o.y - h / 2, w, h }, o.size, fxPapNow); fxT(c, s, o.x - 60 * (1 - e), o.y, o.size, PAL.ink); })); },
+  撕纸标签: (c, s, o, t) => { const w = fxW(c, s, o.size) + o.size * 0.9, h = o.size * 1.42, e = ease.outBack(clamp(t / 0.45)); if (t < 0) return; fxAt(c, o.x, o.y, (c) => { c.shadowColor = "rgba(0,0,0,.42)"; c.shadowBlur = 20; c.shadowOffsetY = 9; { const B = { x: o.x - w / 2, y: o.y - h / 2, w, h }; if (fxPapNow) { fxPapSheet(c, B, o.size, fxPapNow); fxT(c, s, o.x, o.y, o.size, "#1D1A18"); } else fxKeep(c, "撕签" + s, B, (g) => fxTornPaper(g, B, null, { amp: o.size * 0.055, seed: 5, core: o.size * 0.08 }, (g) => fxT(g, s, o.x, o.y, o.size, "#1D1A18"))); } }, e, e, lerp(-14, fxPapNow ? fxPapNow.rot : -3, clamp(t / 0.45))); },
   扫光点亮: (c, s, o, t) => { const g = PG(), w = fxW(c, s, o.size), x = o.x - w / 2 + (w + 500) * ease.io(clamp((t - 0.2) / 1.2)) - 250; fxA(c, t * 3, (c) => { const q = c.createLinearGradient(x - 250, 0, x + 60, 0); q.addColorStop(0, o.col || g.fg); q.addColorStop(0.7, g.ac); q.addColorStop(1, palA(g.mu, 0.4)); fxT(c, s, o.x, o.y, o.size, q); }); },
   上下合拢: (c, s, o, t) => { const e = 1 - ease.outExpo(clamp(t / 0.7)); [-1, 1].forEach((d) => { c.save(); c.translate(d * 700 * e, 0); fxA(c, t * 5, (c) => fxClip(c, -W, d < 0 ? o.y - o.size : o.y, 3 * W, o.size, (c) => fxT(c, s, o.x, o.y, o.size, o.col || PG().fg))); c.restore(); }); },
   打字光标: (c, s, o, t) => { const n = Math.min(s.length, Math.floor(t / 0.1)), w = fxW(c, s, o.size), p = s.slice(0, n), x = o.x - w / 2, q = fxT(c, p, x, o.y, o.size, o.col || PG().fg, "left"); if (n < s.length || (t * 1.8) % 1 < 0.55) { c.fillStyle = PG().ac; c.fillRect(x + q + 10, o.y - o.size * 0.48, 10, o.size * 0.96); } },
-  错落弹字: (c, s, o, t) => { let x = o.x - fxW(c, s, o.size) / 2; [...s].forEach((h, i) => { const w = fxW(c, h, o.size), e = ease.outBack(clamp((t - i * 0.08) / 0.4)); if (t > i * 0.08) fxAt(c, x + w / 2, o.y, (c) => fxT(c, h, x + w / 2, o.y + [-0.1, 0.07, -0.03, 0.1][i % 4] * o.size, o.size, i % 3 === 1 ? PG().ac : PG().fg), e, e, [-5, 4, -2, 6][i % 4]); x += w; }); },
+  错落弹字: (c, s, o, t) => { let x = o.x - fxW(c, s, o.size) / 2; [...s].forEach((h, i) => { const w = fxW(c, h, o.size), e = ease.outBack(clamp((t - i * 0.08) / 0.4)); if (t > i * 0.08) fxAt(c, x + w / 2, o.y, (c) => { const z = o.size, Y = o.y + [-0.1, 0.07, -0.03, 0.1][i % 4] * z; if (fxPapNow && h.trim()) fxPapSheet(c, { x: x + z * 0.02, y: Y - z * 0.6, w: w - z * 0.04, h: z * 1.2 }, z, fxPapNow, 5 + i); fxT(c, h, x + w / 2, o.y + [-0.1, 0.07, -0.03, 0.1][i % 4] * o.size, o.size, i % 3 === 1 ? PG().ac : PG().fg); }, e, e, [-5, 4, -2, 6][i % 4]); x += w; }); },
   // 真翻牌：上半张绕中间的轴倒下来，背面就是新数字的下半截；越翻越慢，从左到右停住，最后一张落下时弹一下。中间经过的数字是打乱的，不是往上数
   数字翻牌: (c, s, o, t) => {
     if (t < 0) return;
@@ -518,7 +591,7 @@ const fxInkGap = (g, x, y, w, h, a = 1) => { const i = fxTex("皱"), j = fxTex("
 
 // 同一个颜色变暗（k < 1）或变亮（k > 1）
 const fxHue = (h, k) => "#" + [1, 3, 5].map((i) => { const v = parseInt(h.slice(i, i + 2), 16); return Math.round(k <= 1 ? v * k : v + (255 - v) * Math.min(1, k - 1)).toString(16).padStart(2, "0"); }).join("");
-const fxMade = {}, fxOnce = (k, w, h, draw) => { if (!fxMade[k]) { const v = (fxMade[k] = Object.assign(document.createElement("canvas"), { width: w, height: h })); draw(v.getContext("2d")); } return fxMade[k]; };
+const fxMade = {}, fxOnce = (k, w, h, draw) => { if (!fxMade[k]) { const v = (fxMade[k] = Object.assign(document.createElement("canvas"), { width: w, height: h })); fxFaceOff++; try { draw(v.getContext("2d")); } finally { fxFaceOff--; } } return fxMade[k]; };
 // 颗粒：很细的胶片噪点，盖在最上面，几层东西就像同一台机器拍的
 // 滤镜：颗粒、四角压暗、整屏暖光。默认 0，画面干净（用户 2026-12-31：“为何这四个案例都有滤镜”）；要做旧才写 FX_FILM.量 = 1
 const FX_FILM = { 量: 0 };
@@ -628,7 +701,7 @@ Object.assign(FX.text, {
     const g = PG(), [a, b = ""] = s.split("|"), z = Math.min(o.size, (W - 240) / Math.max(fxW(c, a, 1000), fxW(c, b, 1000)) * 1000), wb = fxW(c, b, z), w = Math.max(fxW(c, a, z), wb) + 36, at = o.at ?? 0.7, du = clamp([...b].length * 0.09, 0.6, 1.6), e = ease.io(clamp((t - at) / du)), r = ease.io(clamp((t - at - du) / 0.35));   // 译文比原文短：刷满后荧光条收短，回到正中
     const l = lerp(o.x - w / 2, o.x - wb / 2 - 18, r), ww = lerp(w, wb + 36, r) * e, y = o.y - z * 0.66, h = z * 1.32;
     if (e < 1) fxA(c, t * 4, (c) => fxClip(c, l + ww, o.y - z, W, z * 2, (c) => fxT(c, a, o.x, o.y, z, o.col || g.fg)));
-    if (e > 0) fxClip(c, l, y, ww, h, (c) => { c.fillStyle = g.pop; c.fillRect(l, y, ww, h); fxT(c, b, l + 18, o.y + z * 0.03, z, onCol(g.pop), "left"); });
+    if (e > 0) fxPapOr(c, [l, y, ww, h], z * 0.14, (c) => { c.fillStyle = g.pop; c.fillRect(l, y, ww, h); fxT(c, b, l + 18, o.y + z * 0.03, z, onCol(g.pop), "left"); }, fxPapNow && ((c) => { fxPapSheet(c, { x: l, y, w: wb + 36, h }, z, fxPapNow); fxT(c, b, l + 18, o.y + z * 0.03, z, "#1D1A18", "left"); }));
   },
   // 0.13 秒砸到位，印完抖两下就停。印泥永远是红的，不跟配色走。o.at 落下的秒数；底下的画面变灰由镜头自己做
   盖章: (c, s, o, t) => {

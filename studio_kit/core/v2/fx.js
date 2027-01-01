@@ -18,7 +18,8 @@ const FXE = (() => {
   o.live = (id, t, t0) => { const g = o.get(id); return !!g && t < t0 + (g.o.dur || g.s.d.dur); };                       // 出场还没演完
   o.out = (id, c, b, t, t0, draw, {dur, ...x} = {}) => { const g = o.get(id); if (!g) { if (t < t0) draw(c); return; } const du = g.o.dur || dur, a = o.when(id, t0), k = (t - a) / du; if (k >= 1 && !/当底|缩到角落/.test(g.n)) { if (!g.ch) fxOut(g.n, c, b, t, a, draw, {...x, dur: du}); return; } fxOut(g.n, c, b, t, a, draw, {...x, ...g.o, dur: du}); };
   o.cut = (id, c, t, A, B, x = {}) => { const g = o.get(id); if (!g) return B(c); const s0 = D.shots.find(q => String(q.i) === g.s.shot).start, h = o.hit(g.s.shot, g.o.word), du = g.o.dur || g.s.d.dur; fxCut(g.n, c, (t - Math.max(s0, h === null ? s0 : h - du * .5)) / du, A, B, {...(g.ch ? {} : x), ...g.o, text: g.o.s}); };
-  o.text = (id, c, s, x, t, t0) => { const g = o.get(id); if (!g) return; if (x.pin) { const {x: _x, y: _y, ...q} = g.o; g.o = q; } const u = t - o.when(id, t0, .25); if (u > 0) FONTS.as(s, () => fxGlow(c, c => FX.text[g.n](c, s, {sub: '', ...x, rate: g.ch ? 1 : g.s.d.rate, ...g.o}, u), g.o.glow, u)); };
+  const bases = {}; o.base = id => bases[id];      // 镜头里给这处花字定的位置、字号、颜色，面板按它算百分比
+  o.text = (id, c, s, x, t, t0) => { const g = o.get(id); if (!g) return; bases[id] = {x: x.x, y: x.y, size: x.size, col: x.col, pin: !!x.pin, m: c.getTransform()}; if (x.pin) { const {x: _x, y: _y, ...q} = g.o; g.o = q; } const u = t - o.when(id, t0, .25); if (u > 0) FONTS.as(s, () => fxArt(c, g.n, s, {sub: '', ...x, rate: g.ch ? 1 : g.s.d.rate, ...g.o}, u, g.o.glow)); };
   o.shift = (id, [x, y, w, h]) => { const g = o.get(id); return g && g.o.x !== undefined ? [x + g.o.x - val(g.s.d.x), y + g.o.y - g.s.d.y, w, h] : [x, y, w, h]; };       // 花字挪了位置，它的高亮跟着走
   o.hl = (id, c, t, a, b, draw, col, r, {pic, fixed, ...x} = {}) => {
     const g = o.get(id); if (!g) return false; if (!x.over && !fixed) a = o.when(id, a); const p = {...x, way: g.n}; if (g.ch) { delete p.pad; delete p.glow; if (!x.over) delete p.zoom; }
@@ -77,31 +78,32 @@ const FXE = (() => {
   const overlay = (c, s, t) => added(s).length && (ground(s) ? overlay_(c, s, t) : onVid(() => overlay_(c, s, t)));
   // 实物花字、成套花字从第几秒开始：自己占一屏的从镜头第一帧就开始
   const kitAt = o.kitAt = (e, s) => { const h = o.hit(s.i, (e.o || {}).word); return Math.max(s.start, h === null ? s.start + (KIT.full(e.k, e.n) ? 0 : .3) : h - .25); };
+  const face = (g, draw, o) => o && o.mat ? fxGlow(g, draw, {mat: o.mat, matk: o.matk}) : draw(g);      // 质感要在画字那一刻涂，先画进图层的得在图层里涂
   function overlay_(c, s, t) {                              // 花字、词云、数据、串场、高亮：盖在这一镜上面，镜头结束前 0.3 秒退掉
     for (const e of added(s)) {
       if (KIT.has(e.k, e.n)) {
         if (!KIT.ready(e.k)) { if (ED.EXPORT) throw new Error(`“${e.n}”的素材没读到`); continue; }
         const p = e.o || {}, v = t - kitAt(e, s), f = 1 - sm(clamp((t - s.end + .3) / .3)), dim = p.dim ?? KIT[e.k][e.n].d.dim ?? 0; if (v <= 0 || f <= 0) continue;
         const now = layer('kitbg', g => g.drawImage(c.canvas, 0, 0, W, H)); if (dim) { c.save(); c.fillStyle = `rgba(6,8,12,${dim * clamp(v / .35) * f})`; c.fillRect(0, 0, W, H); c.restore(); }
-        const L = layer('ov', g => KIT.draw(e.k, e.n, g, v, p, {pic: now, img: layers.kitbg})); c.save(); c.globalAlpha *= f; fxGlow(c, L, e.k === 'set' && p.glow, v); c.restore(); continue;
+        const L = layer('ov', g => face(g, g => KIT.draw(e.k, e.n, g, v, p, {pic: now, img: layers.kitbg}), e.k === 'set' && p.glow)); c.save(); c.globalAlpha *= f; fxGlow(c, L, e.k === 'set' && p.glow, v); c.restore(); continue;
       }
       if (['in', 'out', 'cut'].includes(e.k)) continue; const q = e.o || {}, h = o.hit(s.i, q.word), u = t - Math.max(s.start, h === null ? s.start + (e.k === 'hl' ? .8 : .3) : h - (e.k === 'hl' ? 0 : .25)), a = 1 - sm(clamp((t - s.end + .3) / .3)); if (u <= 0 || a <= 0) continue;
       const veil = (v, k = clamp(u / .35)) => { c.save(); c.fillStyle = `rgba(6,8,12,${v * k * a})`; c.fillRect(0, 0, W, H); c.restore(); }, put = L => { c.save(); c.globalAlpha *= a; L(c); c.restore(); };
-      if (e.k === 'text') { const L = layer('ov', g => FONTS.use(q.font, () => FX.text[e.n](g, q.s, {sub: '', gap: 620, ...(e.n === '句中开窗' ? {draw: k => k.drawImage(c.canvas, 0, 0, W, H)} : {}), ...q}, u))); c.save(); c.shadowColor = PAL.day ? 'transparent' : 'rgba(0,0,0,.85)'; c.shadowBlur = 18; c.shadowOffsetX = 4; c.shadowOffsetY = 6; put(k => fxGlow(k, L, q.glow, u)); c.restore(); }
+      if (e.k === 'text') { const pap = q.glow && q.glow.pap && fxPapOk('text', e.n), x = {sub: '', gap: 620, ...(e.n === '句中开窗' ? {draw: k => k.drawImage(c.canvas, 0, 0, W, H)} : {}), ...q}, L = layer('ov', g => FONTS.use(q.font, () => pap ? fxArt(g, e.n, q.s, x, u, q.glow) : face(g, g => FX.text[e.n](g, q.s, x, u), q.glow))); c.save(); c.shadowColor = PAL.day || pap ? 'transparent' : 'rgba(0,0,0,.85)'; c.shadowBlur = 18; c.shadowOffsetX = 4; c.shadowOffsetY = 6; put(k => fxGlow(k, L, pap ? null : q.glow, u)); c.restore(); }
       else if (e.k === 'cloud') { veil(.68); onVid(() => put(layer('ov', g => FX.cloud[e.n](g, q.ws, {x: W / 2, y: H / 2 - 20, T: 1.8, ...q}, u)))); }
       else if (e.k === 'data') { veil(.78); onVid(() => put(layer('ov', g => FX.data[e.n](g, q.rows, {x: 200, y: 110, w: 1520, h: 780, ...q}, u)))); }
       else if (e.k === 'link') { veil(.55); onVid(() => put(layer('ov', g => fxLink(e.n, g, u, 0, {...q, T: q.dur})))); }
       else if (e.k === 'hl') { if (word(s, q.on)) continue; const b = q.box || BOX, L = layer('ov', g => g.drawImage(c.canvas, 0, 0)), one = g => fxClip(g, ...b, L), t0 = t - u, t1 = Math.max(t0 + .6, s.end - .35); e.n === '涂抹' ? smear(c, t, t0, t1, one, PAL.pop, b) : popHL(c, t, t0, t1, one, PAL.pop, b, {way: e.n, zoom: q.zoom, dim: q.dim}); }
     }
   }
-  // 镜头里直接写的画面文字（没有动效名的）也能发光：doc.glows = {'原文|镜号,镜号': {way, k, r, col, move}}，画到那句字时套上
+  // 镜头里直接写的画面文字（没有动效名的）也能发光、加质感、改颜色大小位置：doc.glows = {'原文|镜号,镜号': {way, k, r, col, move, mat, matk, ink, z, dx, dy, pap, cut, rot}}，画到那句字时套上
   const glowKey = (d, text, i) => Object.keys(d.glows || {}).find(k => { const n = k.lastIndexOf('|'); return k.slice(0, n) === text && k.slice(n + 1).split(',').includes(String(i)); });
   o.glow = (text, i, d = ED.doc) => { const k = glowKey(d, text, i); return k ? d.glows[k] : null; };
   o.setGlow = (d, text, i, x) => { const k = glowKey(d, text, i), n = fxGlowSet(k && d.glows[k], x), q = ED.list.find(v => v.text === text && v.shots.includes(+i)); d.glows = d.glows || {}; if (k) delete d.glows[k]; if (n) d.glows[k || `${text}|${q ? q.shots : i}`] = n; };
   function lights(s, t, fn) {
     const M = new Map(); for (const k in ED.doc.glows || {}) { const n = k.lastIndexOf('|'), x = k.slice(0, n); if (k.slice(n + 1).split(',').includes(String(s.i))) M.set(ED.doc.texts[x] ?? x, [ED.doc.glows[k], 's:' + x]); } if (!M.size) return fn();
     for (const v of M.values()) { const w = v[0].move ? o.words(s.i).find(q => q.key === v[1]) : null; v[2] = t - (w ? w.at - .5 : s.start); }      // 从这句字出来那一刻起算
-    const ft = PR.fillText; PR.fillText = function (str, x, y, ...r) { const g = !fxGlowOn && M.get(String(str)); if (!g) return ft.call(this, str, x, y, ...r); fxGlow(this, c => ft.call(c, str, x, y, ...r), g[0], g[2]); }; try { fn(); } finally { PR.fillText = ft; }
+    const ft = PR.fillText; PR.fillText = function (str, x, y, ...r) { const g = !fxGlowOn && M.get(String(str)); if (!g) return ft.call(this, str, x, y, ...r); const q = g[0], own = q.ink || q.z || q.dx || q.dy; if (own) { const m = this.measureText(str), X = x + (m.actualBoundingBoxRight - m.actualBoundingBoxLeft) / 2, Y = y + (m.actualBoundingBoxDescent - m.actualBoundingBoxAscent) / 2, z = q.z || 1; this.save(); this.translate(X + (q.dx || 0), Y + (q.dy || 0)); this.scale(z, z); this.translate(-X, -Y); if (q.ink) { const a = typeof this.fillStyle === 'string' && fxRgb(this.fillStyle); if (a) this.globalAlpha *= a[1]; this.fillStyle = q.ink; } } if (q.pap) fxPapText(this, ft, str, x, y, r, q); else fxGlow(this, c => fxFaceText(c, ft, str, x, y, r, q), {...q, mat: ''}, g[2]); if (own) this.restore(); }; try { fn(); } finally { PR.fillText = ft; }
   }
   const content = (c, s, t) => FONTS.at(s.i, () => { lights(s, t, () => onWord(c, s, t, added(s).filter(e => e.k === 'hl' && word(s, (e.o || {}).on)))); overlay(c, s, t); });
 
