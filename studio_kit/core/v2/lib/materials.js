@@ -95,15 +95,15 @@ const MatLabel = (() => {
   // 一张纸：col 纸色，crease 褶皱多深，core 撕口露出的白芯多宽，grid 画不画格子，ink(c) 印在纸上的字
   const lean = (P, w, h, [a, b]) => P.map(([x, y]) => [x, y + (x / w) * ((1 - y / h) * a - (y / h) * b)]);   // 右头上边压下去 a、下边抬起来 b
   const sheet = (g, w, h, { taper = [0, 0], col = "#F3EFE6", seed = 1, tear = "", amp = 7, core = 0, crease = 0, grid = 0, tex = "纸纹_细", grain = 0.9, ink, own } = {}) => {
-    const Q = own || !fxTex("细") ? null : fxLab(); if (Q) { col = Q.col; grid = Q.格 ? grid || 30 : 0; }   // 本期用纸；own: true 是这张纸有自己的颜色（彩条、传单、整页原文）
-    if (core) { g.save(); path(g, lean(edge(w, h, seed, tear, amp, core), w, h, taper)); g.clip(); g.fillStyle = Q ? Q.芯 : "#F7F4EE"; g.fillRect(-M, -M, w + 2 * M, h + 2 * M); tile(g, "纸纹_细", -M, -M, w + 2 * M, h + 2 * M, 0.5, 1); g.restore(); }
+    const Q = own || !fxTex("细") ? null : fxLab(); if (Q) { col = Q.col; grid = Q.格 ? grid || 30 : 0; } const flat = Q && Q.料 === "纯";   // 纸张效果；own: true 是这张纸有自己的颜色（彩条、传单、整页原文）
+    if (core) { g.save(); path(g, lean(edge(w, h, seed, tear, amp, core), w, h, taper)); g.clip(); g.fillStyle = Q ? Q.芯 : "#F7F4EE"; g.fillRect(-M, -M, w + 2 * M, h + 2 * M); if (!flat) tile(g, "纸纹_细", -M, -M, w + 2 * M, h + 2 * M, 0.5, 1); g.restore(); }
     const P = lean(edge(w, h, seed, tear, amp, 0), w, h, taper); g.save(); path(g, P); g.clip();
     g.fillStyle = col; g.fillRect(-M, -M, w + 2 * M, h + 2 * M);
     if (grid) { g.strokeStyle = "rgba(70,95,125,.22)"; g.lineWidth = 1.2; g.beginPath(); for (let x = -M + 9; x < w + M; x += grid) { g.moveTo(x, -M); g.lineTo(x, h + M); } for (let y = -M + 4; y < h + M; y += grid) { g.moveTo(-M, y); g.lineTo(w + M, y); } g.stroke(); }
     if (ink) ink(g);
     if (Q) { fxGrit(g, { x: -M, y: -M, w: w + 2 * M, h: h + 2 * M }, Q.细, Q.料); fxGrit(g, { x: -M, y: -M, w: w + 2 * M, h: h + 2 * M }, Q.皱 * (crease ? 1 : 0.35), "皱"); } else tile(g, tex, -M, -M, w + 2 * M, h + 2 * M, 0.7, grain);                                  // 纹理盖在字上面，字才像印进去的
     if (crease && !Q) tile(g, "纸纹_揉皱", -M - seed * 7, -M - seed * 5, w + 3 * M + seed * 7, h + 3 * M + seed * 5, 0.95, crease);
-    const q = g.createLinearGradient(0, 0, w, h); q.addColorStop(0, "rgba(255,255,255,.10)"); q.addColorStop(0.5, "rgba(255,255,255,0)"); q.addColorStop(1, "rgba(0,0,0,.10)"); g.fillStyle = q; g.fillRect(-M, -M, w + 2 * M, h + 2 * M);
+    if (!flat) { const q = g.createLinearGradient(0, 0, w, h); q.addColorStop(0, "rgba(255,255,255,.10)"); q.addColorStop(0.5, "rgba(255,255,255,0)"); q.addColorStop(1, "rgba(0,0,0,.10)"); g.fillStyle = q; g.fillRect(-M, -M, w + 2 * M, h + 2 * M); }
     if (core) { g.strokeStyle = "rgba(0,0,0,.22)"; g.lineWidth = 1.6; path(g, P); g.stroke(); }
     g.restore();
   };

@@ -177,7 +177,7 @@ def adjusted(d: dict) -> list[str]:
     r += [f"字幕“{k.split('|', 1)[-1]}”：{j(v)}" for k, v in d["subs"].items()]
     r += [f"第 {k} 镜动效：{j(v)}" for k, v in d["fx"].items()]
     r += [f"音轨 {k}：{j(v)}" for k, v in d["audio"].items()]
-    r += [f"{n}：{j(d[k])}" for k, n in (("theme", "整套配色"), ("paper", "本期用纸"), ("skin", "本期质感"), ("base", "深浅底色"), ("colors", "单独调的颜色"), ("colorsLight", "浅底单独调的颜色"), ("subStyle", "字幕样式"), ("fonts", "字体"), ("glows", "画面文字的发光")) if d.get(k)]
+    r += [f"{n}：{j(d[k])}" for k, n in (("theme", "整套配色"), ("paper", "纸张效果"), ("skin", "图表和卡片质感"), ("base", "深浅底色"), ("colors", "单独调的颜色"), ("colorsLight", "浅底单独调的颜色"), ("subStyle", "字幕样式"), ("fonts", "字体"), ("glows", "画面文字的发光")) if d.get(k)]
     return r
 
 

@@ -1,4 +1,4 @@
-"""剪辑引擎按版本锁定：新项目用 v2（整镜、实物花字、本期用纸），老项目留在 v1，换动效面板两边都不丢东西。"""
+"""剪辑引擎按版本锁定：新项目用 v2（整镜、实物花字、纸张效果），老项目留在 v1，换动效面板两边都不丢东西。"""
 import json
 import os
 import re
@@ -307,6 +307,11 @@ class CoreTest(unittest.TestCase):
             self.timeline(g)
             self.assertEqual(g.evaluate(MATS), [])
             paper = g.evaluate("Object.keys(PAPERS).find(k => k !== PAPER0)")
+            # 某一处单独用一种纸，画完（哪怕中途出错）换回本期的
+            self.assertEqual(g.evaluate("k => { const a = PAPER, b = fxOnPap(k, () => [PAPER, fxLab().col === PAPERS[k].色]); try { fxOnPap(k, () => { throw 1; }); } catch (e) {} return [...b, PAPER === a]; }", paper), [paper, True, True])
+            # 纸张效果选“纯色”：整块一个颜色，没有纸纹；花字加材质里不列它
+            self.assertEqual(g.evaluate("""() => { const n = k => fxOnPap(k, () => { const v = document.createElement('canvas'); v.width = 400; v.height = 300; const c = v.getContext('2d'), p = fxLab(); fxCut2(c, {x: 0, y: 0, w: 400, h: 300}, q => q.rect(0, 0, 400, 300), p.col, {料: p.料, 细: p.细, 皱: p.皱});
+              const d = c.getImageData(20, 20, 360, 260).data, S = new Set(); for (let i = 0; i < d.length; i += 4) S.add(d[i] << 16 | d[i + 1] << 8 | d[i + 2]); return S.size; }); return [n('纯色'), n('白细纹') > 20, FX_PAPS.includes('纯色'), FX_PAPS.length]; }"""), [1, True, False, 7])
             g.evaluate("k => EDITOR.change(d => { d.paper = k; })", paper)
             g.wait_for_timeout(1500)
             self.assertEqual(json.loads((new_root / "工程" / "edits.json").read_text(encoding="utf-8")).get("paper"), paper)

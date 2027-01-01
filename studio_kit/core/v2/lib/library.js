@@ -542,9 +542,10 @@ const fxSheet = (c, b, i, o = {}, doc = false) => {
 // k：细 细纤维多重，皱 折痕多深（合同、报告、表格用默认 0.1，平整；吊牌、票 0.3；撕下来的 0.5），料 "细" 或 "牛皮"（厚卡纸、吊牌、文件夹），seed 换一块纹理，边 false 不画受光的边
 const fxTex = (n) => (typeof TEX !== "undefined" && TEX.ok ? TEX[n] : null);
 const fxStock = (col, k) => fxOnce(["纸", col, k.料, k.细, k.皱].join("|"), 1200, 1200, (g) => { g.fillStyle = col; g.fillRect(0, 0, 1200, 1200); g.globalCompositeOperation = "hard-light"; const lay = (n, w, h, a) => { g.globalAlpha = a; for (let x = 0; x < 1200; x += w) for (let y = 0; y < 1200; y += h) g.drawImage(fxTex(n), x, y, w, h); }; lay(k.料, 600, k.料 === "细" ? 400 : 600, k.细); if (k.皱) lay("皱", 1200, 1200, k.皱); });
-// 本期用纸：和配色一样，一期只选一种，全片的撕纸、便签、纸标签都用它。在 palettes.js 的 THEME_PAPER 那一行选
+// 纸张效果：没单独指定时，撕纸、便签、纸标签用它；一期可以用多种，同一处不混搭（用户 2027-01-01）。在 palettes.js 的 THEME_PAPER 那一行选
 //   色 纸面，料 用 texture.js 里哪张照片，细 / 皱 纹理和折痕多重，芯 撕口露出来的颜色，厚 纸板厚度，格 印不印格子；页 合同、账单这类文件页跟着偏一点的纸色（文件页始终是平整的薄纸）
 const PAPERS = {
+  纯色: { 色: "#F4ECDA", 料: "纯", 细: 0, 皱: 0, 芯: "#FFFDF7", 用: "不带纸纹，平整干净" },
   白细纹: { 色: "#F1ECE1", 料: "细", 细: 0.6, 皱: 0.3, 芯: "#FBF9F3", 用: "通用，默认这种" },
   揉皱白纸: { 色: "#EFEDE8", 料: "细", 细: 0.45, 皱: 0.72, 芯: "#FCFBF8", 用: "手稿、草稿、翻车、吐槽" },
   方格稿纸: { 色: "#F7F6F0", 料: "细", 细: 0.45, 皱: 0.25, 芯: "#FCFBF8", 格: "rgba(60,95,140,.42)", 用: "测算、教程、笔记" },
@@ -553,13 +554,17 @@ const PAPERS = {
   牛皮包装纸: { 色: "#CC9E69", 料: "横纹", 细: 0.75, 皱: 0.2, 芯: "#E8CCA2", 页: "#F6EDDF", 用: "电商、快递、手工、开箱" },
   瓦楞纸板: { 色: "#C79B70", 料: "瓦楞", 细: 0.95, 皱: 0, 芯: "#DDBB92", 厚: 7, 页: "#F6EDDF", 用: "搬家、硬件、仓库、开箱" },
 };
+const FX_PAPS = Object.keys(PAPERS).filter((k) => PAPERS[k].料 !== "纯");   // 花字“加材质”能选的真纸；不勾就是纯色，所以不列纯色
 let PAPER = typeof THEME_PAPER !== "undefined" && PAPERS[THEME_PAPER] ? THEME_PAPER : "白细纹"; const PAPER0 = PAPER;
 const setPaper = (k) => { if (!PAPERS[k]) throw new Error("没有这种纸：" + k); PAPER = k; };   // 给预览切换用
+// 这一处单独用一种纸：fxOnPap("牛皮包装纸", () => { 画价签 })，画完换回本期的
+const fxOnPap = (k, draw) => { const was = PAPER; setPaper(k); try { return draw(); } finally { PAPER = was; } };
 // fxLab() 给撕纸、便签、标签用；文件页不写 料，只跟着偏一点纸色
 const fxLab = () => { const p = PAPERS[PAPER]; return { col: p.色, 芯: p.芯, 厚: p.厚 || 0, 格: p.格, 料: p.料, 细: p.细, 皱: p.皱 }; };
 const fxPage = (col) => { const p = PAPERS[PAPER].页, h = (s, i) => parseInt(s.slice(i, i + 2), 16); return p && /^#[0-9a-f]{6}$/i.test(col) && Math.min(h(col, 1), h(col, 3), h(col, 5)) > 200 ? "#" + [1, 3, 5].map((i) => Math.round((h(col, i) * h(p, i)) / 255).toString(16).padStart(2, "0")).join("") : col; };
 const fxGrid = (c, b, col, s = 30) => { if (!col) return; c.strokeStyle = col; c.lineWidth = 1.4; c.beginPath(); for (let x = b.x + s * 0.4; x < b.x + b.w; x += s) { c.moveTo(x, b.y); c.lineTo(x, b.y + b.h); } for (let y = b.y + s * 0.3; y < b.y + b.h; y += s) { c.moveTo(b.x, y); c.lineTo(b.x + b.w, y); } c.stroke(); };
 const fxPaper = (c, x, y, w, h, col = "#F5F1E7", o = {}) => {
+  if (o.料 === "纯") { c.fillStyle = col; c.fillRect(x, y, w, h); return; }
   if (!o.料) col = fxPage(col);
   const k = { 料: "细", 细: 0.42, 皱: 0.1, seed: 0, ...o }; if (w <= 0 || h <= 0) return; if (!fxTex("细")) { c.fillStyle = col; c.fillRect(x, y, w, h); return; }
   const s = Math.max(1, w / 1200, h / 1200), a = w / s, b = h / s; c.fillStyle = col; c.fillRect(x, y, w, h);
@@ -571,6 +576,7 @@ const fxKeep = (c, key, b, draw) => { const S = 1.5, m = 50, w = b.w + 2 * m, h 
 // 有形状的纸：p(c) 画外形路径，厚 是纸板厚度。影子由外面设好；字画在 ink 里，画完再压一层纤维，像印上去的
 const fxCut2 = (c, b, p, col, o = {}, ink) => {
   const d = o.厚 || 0; c.fillStyle = d ? fxHue(col, 0.55) : col; if (d) { c.save(); c.translate(d * 0.6, d); c.beginPath(); p(c); c.fill("evenodd"); c.restore(); c.fillStyle = col; } c.beginPath(); p(c); c.fill("evenodd");
+  if (o.料 === "纯") { if (ink) { c.save(); c.shadowColor = "transparent"; c.beginPath(); p(c); c.clip("evenodd"); ink(c); c.restore(); } return; }   // 纯色：不压纹理、不打光
   c.save(); c.shadowColor = "transparent"; c.beginPath(); p(c); c.clip("evenodd"); fxPaper(c, b.x, b.y, b.w, b.h, col, { ...o, 边: false }); if (ink) ink(c); fxGrit(c, b, o.印 ?? 0.3);
   const q = c.createLinearGradient(b.x, b.y, b.x + b.w, b.y + b.h); q.addColorStop(0, "rgba(255,255,255,.09)"); q.addColorStop(0.45, "rgba(255,255,255,0)"); q.addColorStop(1, "rgba(0,0,0,.2)"); c.fillStyle = q; c.fillRect(b.x, b.y, b.w, b.h);
   c.lineWidth = 5; c.strokeStyle = "rgba(255,255,255,.2)"; c.beginPath(); p(c); c.stroke(); c.restore();
@@ -581,7 +587,7 @@ const fxGrit = (c, b, a = 0.3, n = "细") => { const i = fxTex(n); if (!i || a <
 const fxTornN = (x, s) => { const i = Math.floor(x), f = x - i, u = f * f * (3 - 2 * f); return lerp(fxR(i + s), fxR(i + 1 + s), u) * 2 - 1; };
 const fxTorn = (c, b, amp = 8, seed = 1, grow = 0) => { const { x, y, w, h } = b, f = (v, k) => amp * (fxTornN(v / 150, seed + k) + 0.5 * fxTornN(v / 46, seed + k + 91) + 0.32 * fxTornN(v / 15, seed + k + 173) + 0.2 * fxTornN(v / 5, seed + k + 311)) + (grow ? grow * (0.35 + 0.65 * Math.abs(fxTornN(v / 40, seed + k + 700))) + 1.4 * fxTornN(v / 4, seed + k + 800) : 0); let v; c.moveTo(x, y - f(0, 0)); for (v = 0; v <= w; v += 4) c.lineTo(x + v, y - f(v, 0)); for (v = 0; v <= h; v += 4) c.lineTo(x + w + f(v, 1000), y + v); for (v = w; v >= 0; v -= 4) c.lineTo(x + v, y + h + f(v, 2000)); for (v = h; v >= 0; v -= 4) c.lineTo(x - f(v, 3000), y + v); c.closePath(); };
 // col 传 null 就用本期的纸
-const fxTornPaper = (c, b, col, { amp = 8, seed = 1, core = 9, ...o } = {}, ink) => { const q = fxLab(), 芯 = col ? "#FBF9F3" : q.芯, 厚 = col ? 0 : q.厚; if (!col) { col = q.col; o = { 料: q.料, 细: q.细, 皱: q.皱, ...o }; const k = ink; ink = (g) => { fxGrid(g, b, q.格); if (k) k(g); }; } const B = { x: b.x - 40, y: b.y - 40, w: b.w + 80, h: b.h + 80 }; fxCut2(c, B, (c) => fxTorn(c, b, amp, seed, core), 芯, { 料: "细", 细: 0.7, 皱: 0.2, 印: 0, 厚 }); c.save(); c.shadowColor = "transparent"; fxCut2(c, B, (c) => fxTorn(c, b, amp, seed), col, { 皱: 0.5, seed: o.纹 || 0, ...o }, ink); c.restore(); };
+const fxTornPaper = (c, b, col, { amp = 8, seed = 1, core = 9, ...o } = {}, ink) => { const q = fxLab(), 芯 = col ? "#FBF9F3" : q.芯, 厚 = col ? 0 : q.厚; if (!col) { col = q.col; o = { 料: q.料, 细: q.细, 皱: q.皱, ...o }; const k = ink; ink = (g) => { fxGrid(g, b, q.格); if (k) k(g); }; } const B = { x: b.x - 40, y: b.y - 40, w: b.w + 80, h: b.h + 80 }; fxCut2(c, B, (c) => fxTorn(c, b, amp, seed, core), 芯, { 料: o.料 === "纯" ? "纯" : "细", 细: 0.7, 皱: 0.2, 印: 0, 厚 }); c.save(); c.shadowColor = "transparent"; fxCut2(c, B, (c) => fxTorn(c, b, amp, seed), col, { 皱: 0.5, seed: o.纹 || 0, ...o }, ink); c.restore(); };
 // 一段美纹胶带，k 0–1 从左抹到右
 const fxTape = (c, x, y, w, h, k = 1) => { if (k <= 0) return; const i = fxTex("胶带"); if (!i) { c.fillStyle = "rgba(222,203,152,.88)"; c.fillRect(x, y, w * k, h); return; } fxClip(c, x - 12, y - 12, (w + 24) * k, h + 30, (c) => { c.shadowColor = "rgba(0,0,0,.3)"; c.shadowBlur = 7; c.shadowOffsetY = 3; c.globalAlpha *= 0.95; c.drawImage(i, x, y, w, h); }); };
 // 麻绳：两股拧在一起
