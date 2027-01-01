@@ -4977,7 +4977,7 @@ $("#mplus").onclick=e=>{
   items.push(["添加文件或文件夹",()=>pickFiles(view)]);
   items.push(["引用别的对话（@）",()=>menuButton($("#text"),"ref")]);
   if(isNew){
-    const at=$("#dir").value||freshAt||defAt()||latest.cwd||"~";
+    const at=$("#dir").value||freshAt||defAt()||"~";
     const skipOn=$("#skip").checked,kinds=activeKinds(),multi=freshMulti&&kinds.length>1;
     items.push(null,["项目目录："+nameOf(at),()=>openBrowse("dir",at,p=>{freshAt=p;composer();$("#text").focus()})]);
     if(isGitDir(at))items.push(["分支 / Worktree："+(gitBranchOf(at)||"Git"),ev=>openWorktreeMenu(ev,at,"new")]);
@@ -7024,7 +7024,7 @@ async function fetchGit(dir,fresh=false,manual=false){
     gitCache[dir]=d;
     if(d.repo&&d.root&&d.root!==dir)gitCache[d.root]=d;
     if(current()?.cwd===dir){headKey="";head()}
-    if(view==="new"&&($("#dir")?.value||freshAt||defAt()||latest.cwd)===dir)composer();
+    if(view==="new"&&($("#dir")?.value||freshAt||defAt()||"~")===dir)composer();
     if(!view&&proj===dir)draw();
     if(doc==="git"&&gitDir===dir){
       gitErr="";
@@ -9128,11 +9128,11 @@ function fresh(cwd,kind,keepEdit=false){
   freshMulti=false;freshKinds=[];
   freshAt=cwd||"";freshModel=freshModels[k]??null;freshFocus=true;const h="#new-"+k;
   if(location.hash===h){headKey="";showFiles("new");head()}else goHash(h)}
-/* 新对话的目录：左侧点选了项目就用它；没点选时用设置里的默认目录；没设默认才跟着自动定位标出的项目，再没有就用上次的。已经在新对话页就沿用正选着的 */
-const newAt=()=>page==="files"?where:proj||(view==="new"?freshAt:defAt()||(magnet()&&aimed&&!(current()?.missing&&current().cwd===aimed)?aimed:""));
+/* 新对话的目录：左侧点选了项目就用它；没点选时用设置里的默认目录，没设就用个人目录。不看正开着哪个对话、上次选过哪个目录，各个新对话入口结果才一致 */
+const newAt=()=>page==="files"?where:proj||defAt();
 function defAt(){return localStorage.newDir||""}
 function setDefAt(p){prefSet("newDir",p||"");drawDefAt();if(view==="new"){freshAt=proj;composer()}}
-function drawDefAt(){const p=defAt();$("#newdirn").textContent=p?(p==="~"?"~（个人目录）":p)+"。左侧点选了项目时，仍用那个项目":"还没设。现在用左侧标出的项目，没有就用上次的目录";$("#newdiroff").hidden=!p}
+function drawDefAt(){const p=defAt();$("#newdirn").textContent=p?(p==="~"?"~（个人目录）":p)+"。左侧点选了项目时，仍用那个项目":"还没设。现在用左侧点选的项目，没点选就用个人目录";$("#newdiroff").hidden=!p}
 drawDefAt();$("#newdirgo").onclick=()=>openBrowse("dir",defAt()||"~",setDefAt);$("#newdiroff").onclick=()=>setDefAt("");
 function recentDirs(limit=8,skipPinned=false){
   const seen=new Set(skipPinned?places.filter(x=>!x.missing).map(x=>x.path):[]),out=[];
@@ -9225,7 +9225,7 @@ function drawNewMeta(at,canMod,mine){
 function drawHomeExtra(){
   const ex=$("#homeextra");if(!ex||view!=="new")return;
   const kinds=activeKinds(),multi=freshMulti&&kinds.length>1;
-  const isCC=!multi&&fam(freshKind)==="claude",at=$("#dir").value||freshAt||defAt()||latest.cwd||"~";
+  const isCC=!multi&&fam(freshKind)==="claude",at=$("#dir").value||freshAt||defAt()||"~";
   const recent=homePool().filter(r=>!r.arch&&!r.auto&&!r.running&&!r.side&&!r.trashed&&kindOn(r.kind))
     .sort((a,b)=>(b.ts||"").localeCompare(a.ts||"")).slice(0,4);
   let rightKind=isCC?"skills":"dirs",rightList=[];
@@ -9271,7 +9271,7 @@ function drawHomeExtra(){
   ex.replaceChildren(...cols)}
 function drawNew(){
   const kinds=activeKinds(),multi=freshMulti&&kinds.length>1;
-  const isCC=fam(freshKind)==="claude",canMod=hasModel(freshKind),who=agentName(freshKind),mine=latest[freshKind]||"",t=$("#text"),d=$("#dir"),shut=$("#say").hidden||$("#box").hidden,at=freshAt||defAt()||latest.cwd||"~";
+  const isCC=fam(freshKind)==="claude",canMod=hasModel(freshKind),who=agentName(freshKind),mine=latest[freshKind]||"",t=$("#text"),d=$("#dir"),shut=$("#say").hidden||$("#box").hidden,at=freshAt||defAt()||"~";
   $("#say").hidden=$("#box").hidden=$("#newmeta").hidden=false;$("#where").hidden=true;$("#editnote").hidden=inside||!editBanner.new;if(shut)grow();$("#why").textContent="";
   if(focusEnd==="new"){focusEnd="";freshFocus=false;t.focus();const len=t.value.length;try{t.setSelectionRange(len,len)}catch{}}for(const x of["#esc","#stop","#show","#squeeze","#model"])$(x).hidden=true;
   const canSkill=multi?kinds.every(hasSkill):hasSkill(freshKind);
